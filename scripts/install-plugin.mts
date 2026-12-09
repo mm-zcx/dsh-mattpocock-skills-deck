@@ -1,16 +1,16 @@
 #!/usr/bin/env node
 /**
- * scripts/install-plugin.mts —— 一键将构建好的 MattSkillsDeck 安装到本机 Antigravity 插件目录
+ * scripts/install-plugin.mts —— 一键将单核构建后的 MattSkillsDeck 安装到本机 Antigravity 插件目录
  *
  * 默认安装目录：~/.gemini/config/plugins/mattpocock-skills-deck
- * 用法：
- *   node scripts/install-plugin.mts
- *   node scripts/install-plugin.mts --target /custom/plugins/mattpocock-skills-deck
+ * 支持覆盖参数：
+ *   - 命令行：node scripts/install-plugin.mts --target /custom/plugins/mattpocock-skills-deck
+ *   - 环境变量：MATT_DECK_INSTALL_TARGET=/custom/plugins/mattpocock-skills-deck
  */
 
 import { cpSync, existsSync, mkdirSync, rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -19,6 +19,10 @@ function parseTarget(argv: string[]): string {
   for (let i = 0; i < argv.length; i++) {
     if (argv[i].startsWith('--target=')) return resolve(argv[i].slice('--target='.length))
     if (argv[i] === '--target' && argv[i + 1]) return resolve(argv[++i])
+  }
+  const envTarget = process.env.MATT_DECK_INSTALL_TARGET || process.env.PLUGIN_INSTALL_TARGET
+  if (envTarget && envTarget.trim()) {
+    return resolve(envTarget.trim())
   }
   return join(homedir(), '.gemini', 'config', 'plugins', 'mattpocock-skills-deck')
 }
@@ -42,7 +46,6 @@ function main(): void {
     'skills',
     'skills-zh',
     'dist/mcp-server.mjs',
-    'dist/ui-deck.html',
     'dist/ui-suggest.html',
     'dist/ui-status.html',
     'sidecars/deck_pane/sidecar.json',
@@ -53,7 +56,7 @@ function main(): void {
 
   mkdirSync(targetDir, { recursive: true })
 
-  // 仅覆盖插件代码与资源目录，不触碰用户其他配置
+  // 仅覆盖插件代码与资源目录，不触碰用户其他配置，且绝不复制遗留全页壳或缓存目录
   const copyEntries = [
     'plugin.json',
     'mcp_config.json',
@@ -80,8 +83,20 @@ function main(): void {
         if (err?.code !== 'EPERM' && err?.code !== 'EBUSY') throw err
       }
     }
-    cpSync(src, dst, { recursive: true, force: true })
+    cpSync(src, dst, {
+      recursive: true,
+      force: true,
+      filter: (sourcePath: string) => {
+        const name = basename(sourcePath)
+        if (name === 'ui-deck.html' || name === '.dsh-mattskillsdeck-cache') return false
+        return true
+      },
+    })
   }
+
+  // 显式清理目标安装目录可能残留的旧版全页壳 dist/ui-deck.html 与侧栏缓存目录
+  rmSync(join(targetDir, 'dist', 'ui-deck.html'), { force: true })
+  rmSync(join(targetDir, 'sidecars', 'deck_pane', '.dsh-mattskillsdeck-cache'), { recursive: true, force: true })
 
   // 图标单独拷贝到 assets/logo.svg，避免把 README 截图一起拷进插件目录
   const dstAssets = join(targetDir, 'assets')
@@ -89,18 +104,16 @@ function main(): void {
   cpSync(join(ROOT, 'assets', 'logo.svg'), join(dstAssets, 'logo.svg'))
 
   const serverSize = (statSync(join(targetDir, 'dist', 'mcp-server.mjs')).size / 1024).toFixed(1)
-  const deckSize = (statSync(join(targetDir, 'dist', 'ui-deck.html')).size / 1024).toFixed(1)
   const suggestSize = (statSync(join(targetDir, 'dist', 'ui-suggest.html')).size / 1024).toFixed(1)
   const statusSize = (statSync(join(targetDir, 'dist', 'ui-status.html')).size / 1024).toFixed(1)
   const sidecarServerSize = (statSync(join(targetDir, 'sidecars', 'deck_pane', 'main.mjs')).size / 1024).toFixed(1)
   const sidecarHtmlSize = (statSync(join(targetDir, 'sidecars', 'deck_pane', 'index.html')).size / 1024).toFixed(1)
 
   console.log(`[install-plugin] 安装完成 → ${targetDir}`)
-  console.log(`  - mcp-server.mjs              : ${serverSize} KiB`)
-  console.log(`  - ui-deck.html                : ${deckSize} KiB`)
-  console.log(`  - ui-suggest.html             : ${suggestSize} KiB`)
-  console.log(`  - ui-status.html              : ${statusSize} KiB`)
-  console.log(`  - sidecars/deck_pane/main.mjs : ${sidecarServerSize} KiB`)
+  console.log(`  - mcp-server.mjs               : ${serverSize} KiB`)
+  console.log(`  - ui-suggest.html              : ${suggestSize} KiB`)
+  console.log(`  - ui-status.html               : ${statusSize} KiB`)
+  console.log(`  - sidecars/deck_pane/main.mjs  : ${sidecarServerSize} KiB`)
   console.log(`  - sidecars/deck_pane/index.html: ${sidecarHtmlSize} KiB`)
 }
 

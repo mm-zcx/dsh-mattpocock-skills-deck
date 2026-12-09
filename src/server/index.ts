@@ -1,5 +1,5 @@
 // src/server/index.ts —— Sidecar 服务端核心子模块统一出口。
-// 注意：此处仅转出端口契约、启动期运行时校验与唯一静态装配入口，不反向深引任何 refresh / snapshot 实现细节。
+// 注意：此处仅转出端口契约、启动期运行时校验、唯一静态装配入口、7 大应用服务与主入口类型，不反向深引任何房间细节或兼容桥。
 
 export {
   createNativeHostPorts,
@@ -40,3 +40,27 @@ export type {
   SidecarSkillsService,
   SidecarSnapshotLibrary,
 } from './assembly.js'
+
+export { createSidecarServices } from './services/index.js'
+export type {
+  ChecksSkillsService,
+  HealthService,
+  SettingsLogsService,
+  SettingsLogsServiceOptions,
+  ShellService,
+  ShellServiceOptions,
+  SidecarServices,
+  SidecarServicesOptions,
+  SnapshotService,
+  TicketsService,
+  WorkspaceService,
+} from './services/index.js'
+
+export {
+  parseSidecarMainArgs,
+  resolveSidecarPluginRoot,
+  resolveSidecarPluginVersion,
+  startSidecarDaemon,
+  type RunningSidecarDaemon,
+  type SidecarMainOptions,
+} from './sidecar-main.js'

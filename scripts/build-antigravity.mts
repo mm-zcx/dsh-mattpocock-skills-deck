@@ -2,17 +2,18 @@
 /**
  * scripts/build-antigravity.mts —— MattSkillsDeck 原生 Antigravity 插件统一构建脚本
  *
- * 产出四份自包含产物到 dist/：
- *   1. dist/mcp-server.mjs  —— Node 24 ESM 单进程 MCP 服务（内含完整宿主、三后端房间、SQLite 快照库与 deck 工具）
- *   2. dist/ui-deck.html    —— 单文件自包含 MCP App 主面板（满足 default-src 'none' CSP 且 < 10 MiB）
- *   3. dist/ui-suggest.html —— 单文件自包含「下一步建议」内联气泡 MCP App
- *   4. dist/ui-status.html  —— 单文件自包含「快捷状态条」对话内联 MCP App
+ * 产出单核 Antigravity 插件构建产物：
+ *   1. dist/mcp-server.mjs         —— Node 24 ESM 无状态薄 MCP 代理（压缩后严格 < 350 KiB）
+ *   2. dist/ui-suggest.html        —— 单文件自包含「下一步建议」内联气泡 MCP App
+ *   3. dist/ui-status.html         —— 单文件自包含「快捷状态条」对话内联 MCP App
+ *   4. sidecars/deck_pane/main.mjs —— 唯一 Sidecar 守护进程（承接内部 IPC + Web /api/v1/* + 临时兼容桥）
+ *   5. sidecars/deck_pane/index.html —— 原生右侧辅助面板页面
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { spawnSync } from 'node:child_process'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { execFileSync, spawnSync } from 'node:child_process'
 import * as esbuild from 'esbuild'
 
 import { deriveClient as deriveLogClient } from './derive-log-from-package.mts'
@@ -32,6 +33,7 @@ const DIST_DIR = join(ROOT, 'dist')
 const SIDECAR_DIR = join(ROOT, 'sidecars', 'deck_pane')
 const TMP_DIR = join(ROOT, '.tmp')
 const MAX_HTML_BYTES = Math.floor(9.5 * 1024 * 1024)
+const MAX_MCP_SERVER_BYTES = 350 * 1024
 
 function runNodeScript(relPath: string): void {
   const r = spawnSync(process.execPath, [join(ROOT, relPath)], {
@@ -253,20 +255,76 @@ const tsExtensionResolverPlugin: esbuild.Plugin = {
   },
 }
 
-/** 打包 Node 24 MCP Server → dist/mcp-server.mjs */
+const THIN_MCP_DECK_TOOL_FILES = [
+  'context',
+  'issue-get',
+  'map-snapshot',
+  'issue-list',
+  'issue-create',
+  'map-plan-create',
+  'map-link',
+  'issue-patch',
+  'issue-report',
+  'work-route',
+] as const
+
+/**
+ * 构建期从 src/deck/tools/*.ts 真源提取 10 个工单工具的纯 JSON Schema `definition`，
+ * 避免 `src/mcp/server.ts` 在仅读取元数据时连带把后端会话、yaml 解析器与领域运行期打进薄 MCP 产物。
+ */
+function createThinMcpToolDefPlugin(): esbuild.Plugin {
+  const targetPaths = THIN_MCP_DECK_TOOL_FILES.map((name) => join(ROOT, 'src', 'deck', 'tools', `${name}.ts`))
+  const script = `
+    const files = JSON.parse(process.argv[1]);
+    const out = {};
+    for (const f of files) {
+      const mod = await import(f.url);
+      out[f.abs] = mod.definition;
+    }
+    process.stdout.write(JSON.stringify(out));
+  `
+  const payload = JSON.stringify(
+    targetPaths.map((abs) => ({ abs, url: pathToFileURL(abs).href })),
+  )
+  const raw = execFileSync(
+    process.execPath,
+    ['--import', pathToFileURL(join(ROOT, 'scripts', 'ts-hook.mts')).href, '--input-type=module', '-e', script, payload],
+    { cwd: ROOT, encoding: 'utf8' },
+  )
+  const defsByAbs = JSON.parse(raw) as Record<string, unknown>
+  const normalizedLookup = new Map<string, string>()
+  for (const [abs, def] of Object.entries(defsByAbs)) {
+    const norm = process.platform === 'win32' ? resolve(abs).toLowerCase() : resolve(abs)
+    normalizedLookup.set(norm, `export const definition = ${JSON.stringify(def)};\n`)
+  }
+
+  return {
+    name: 'thin-mcp-tool-definitions',
+    setup(build) {
+      build.onLoad({ filter: /[/\\]src[/\\]deck[/\\]tools[/\\].*\.ts$/ }, (args) => {
+        const norm = process.platform === 'win32' ? resolve(args.path).toLowerCase() : resolve(args.path)
+        const contents = normalizedLookup.get(norm)
+        if (!contents) return null
+        return { contents, loader: 'js' }
+      })
+    },
+  }
+}
+
+/** 打包 Node 24 无状态薄 MCP 代理 → dist/mcp-server.mjs（严格压缩并守住 350 KiB 上限） */
 async function buildMcpServer(): Promise<void> {
   mkdirSync(DIST_DIR, { recursive: true })
   const outfile = join(DIST_DIR, 'mcp-server.mjs')
   await esbuild.build({
-    entryPoints: [join(ROOT, 'src/antigravity/mcp-server.ts')],
+    entryPoints: [join(ROOT, 'src/mcp/server.ts')],
     bundle: true,
     platform: 'node',
     format: 'esm',
     target: 'node24',
     outfile,
-    minify: false,
+    minify: true,
     sourcemap: false,
-    plugins: [tsExtensionResolverPlugin],
+    plugins: [tsExtensionResolverPlugin, createThinMcpToolDefPlugin()],
     external: ['node:*'],
     banner: {
       js: [
@@ -277,15 +335,21 @@ async function buildMcpServer(): Promise<void> {
     },
   })
   const bytes = readFileSync(outfile).length
-  console.log(`[build-antigravity] dist/mcp-server.mjs (${(bytes / 1024).toFixed(1)} KiB)`)
+  const kib = bytes / 1024
+  console.log(`[build-antigravity] dist/mcp-server.mjs (${kib.toFixed(1)} KiB / ${bytes} B)`)
+  if (bytes >= MAX_MCP_SERVER_BYTES) {
+    throw new Error(
+      `[build-antigravity] dist/mcp-server.mjs 体积 ${kib.toFixed(1)} KiB (${bytes} B) 超过 350 KiB 单核瘦身红线`,
+    )
+  }
 }
 
-/** 打包原生 Antigravity Sidecar 后端 → sidecars/deck_pane/main.mjs */
+/** 打包唯一 Sidecar 守护进程 → sidecars/deck_pane/main.mjs */
 async function buildSidecarServer(): Promise<void> {
   mkdirSync(SIDECAR_DIR, { recursive: true })
   const outfile = join(SIDECAR_DIR, 'main.mjs')
   await esbuild.build({
-    entryPoints: [join(ROOT, 'src/antigravity/sidecar-server.ts')],
+    entryPoints: [join(ROOT, 'src/server/sidecar-main.ts')],
     bundle: true,
     platform: 'node',
     format: 'esm',
@@ -304,7 +368,7 @@ async function buildSidecarServer(): Promise<void> {
     },
   })
   const bytes = readFileSync(outfile).length
-  console.log(`[build-antigravity] sidecars/deck_pane/main.mjs (${(bytes / 1024).toFixed(1)} KiB)`)
+  console.log(`[build-antigravity] sidecars/deck_pane/main.mjs (${(bytes / 1024).toFixed(1)} KiB / ${bytes} B)`)
 }
 
 function wrapSingleFileHtml(title: string, jsBundle: string, headScripts: string[] = []): string {
@@ -391,7 +455,7 @@ async function buildSingleFileHtmlApp(opts: {
 
 async function main(): Promise<void> {
   const t0 = Date.now()
-  console.log('[build-antigravity] 1/6 生成中央配置与派生文件...')
+  console.log('[build-antigravity] 1/7 生成中央配置与派生文件...')
   runNodeScript('scripts/generate-locale-config.mts')
   runNodeScript('scripts/generate-prompt-config.mts')
   runNodeScript('scripts/generate-time-config.mts')
@@ -403,38 +467,34 @@ async function main(): Promise<void> {
 
   const meta = readPluginMeta()
 
-  console.log('[build-antigravity] 2/6 打包 Node 24 MCP Server...')
+  // 彻底移除旧版左侧全页重复 HTML 壳与构建目录残留的旧缓存，禁止在产物目录残留
+  rmSync(join(DIST_DIR, 'ui-deck.html'), { force: true })
+  rmSync(join(SIDECAR_DIR, '.dsh-mattskillsdeck-cache'), { recursive: true, force: true })
+
+  console.log('[build-antigravity] 2/7 打包 Node 24 无状态薄 MCP 代理 (dist/mcp-server.mjs)...')
   await buildMcpServer()
 
-  console.log('[build-antigravity] 3/6 拼接原版 React 面板闭包...')
+  console.log('[build-antigravity] 3/7 拼接原版右侧面板客户端闭包...')
   const clientModulePath = buildSplicedClientModule(meta)
 
-  console.log('[build-antigravity] 4/6 打包单文件主面板 MCP App (ui-deck.html)...')
-  await buildSingleFileHtmlApp({
-    entry: 'src/antigravity/deck-app.tsx',
-    title: 'MattSkillsDeck',
-    outFile: 'ui-deck.html',
-    clientModulePath,
-  })
-
-  console.log('[build-antigravity] 5/6 打包单文件下一步建议气泡 MCP App (ui-suggest.html)...')
+  console.log('[build-antigravity] 4/7 打包单文件下一步建议气泡 MCP App (ui-suggest.html)...')
   await buildSingleFileHtmlApp({
     entry: 'src/antigravity/suggest-app.tsx',
     title: 'MattSkillsDeck Suggestions',
     outFile: 'ui-suggest.html',
   })
 
-  console.log('[build-antigravity] 6/8 打包单文件快捷状态条 MCP App (ui-status.html)...')
+  console.log('[build-antigravity] 5/7 打包单文件快捷状态条 MCP App (ui-status.html)...')
   await buildSingleFileHtmlApp({
     entry: 'src/antigravity/status-app.tsx',
     title: 'MattSkillsDeck StatusBar',
     outFile: 'ui-status.html',
   })
 
-  console.log('[build-antigravity] 7/8 打包原生 Antigravity Sidecar 后端 (sidecars/deck_pane/main.mjs)...')
+  console.log('[build-antigravity] 6/7 打包唯一 Sidecar 守护进程 (sidecars/deck_pane/main.mjs)...')
   await buildSidecarServer()
 
-  console.log('[build-antigravity] 8/8 打包原生 Antigravity Sidecar 右侧面板 (sidecars/deck_pane/index.html)...')
+  console.log('[build-antigravity] 7/7 打包原生 Antigravity Sidecar 右侧面板 (sidecars/deck_pane/index.html)...')
   await buildSingleFileHtmlApp({
     entry: 'src/antigravity/sidecar-app.tsx',
     title: 'MattSkillsDeck',
