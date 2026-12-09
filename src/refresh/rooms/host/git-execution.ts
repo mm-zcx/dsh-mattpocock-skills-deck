@@ -25,6 +25,8 @@ import { onceRelease, abandonCommand, startWaitTimeout, DISPOSED_MESSAGE } from 
 import { PROC_GRACE_MS } from '../../../shared/time-config/src/values.js'
 // #1566：第三级要扫 .git/config 里的全部远端，解析那一小段归 tracker/kernel（GitHub/GitLab 两边共用）。
 import { remoteUrlsOfGitConfig } from '../../../tracker/kernel/git-remote.js'
+// 阶段一 #01：统一插件持久化缓存目录归口（${PLUGIN_DATA}/cache），永久替代基于 process.cwd() 写盘。
+import { resolvePluginCacheDir } from '../../../shared/plugin-data-dir.js'
 
 // ---------------------------------------------------------------------------
 // 类型（#1155 类型标注，只写类型不写实现）。
@@ -38,8 +40,8 @@ import { remoteUrlsOfGitConfig } from '../../../tracker/kernel/git-remote.js'
 // ---------------------------------------------------------------------------
 
 // 运行时的 process 兜底声明：本 tsconfig 有意不加载任何类型包（types 为空），Node 运行时保证 process 存在；
-// 只声明本文件实际用到的 cwd（先例见 src/tracker/rooms/markdown/write-queue.ts），不产生运行时代码。
-declare const process: { cwd(): string } | undefined
+// 只声明本文件实际用到的字段（先例见 src/tracker/rooms/markdown/write-queue.ts），不产生运行时代码。
+declare const process: { cwd(): string; env?: Record<string, string | undefined>; platform?: string } | undefined
 
 /** 仓库身份：owner 与 name 两个字段，parseGithubRepo 与缓存文件名都只认这两个。 */
 interface RepoKey { owner: string; name: string }
@@ -143,13 +145,17 @@ interface RepoKeysDeps {
   logCtx: LogCtx
   gate?: OutboundGateLike | null
   getGate?: () => OutboundGateLike | null | undefined
+  /** 可选显式宿主缓存目录（由 Sidecar 装配点注入 `${PLUGIN_DATA}/cache`）。 */
+  cacheDir?: string
+  /** 可选动态宿主缓存目录解析器（注入优先级高于默认环境变量推导）。 */
+  resolveCacheDir?: () => string | null | Promise<string | null>
 }
 
 /** 工作区钥匙模块（动态 import 进来的 .js）：本文件只按这两条读法用它，别的导出不管。 */
 type WorkspaceKeyModule = typeof import('../../../host/workspaceKey.js')
 
 export function createRepoKeys(deps: RepoKeysDeps) {
-  const { subprocess, timer, fs, DEFAULT_CWD, TIMEOUT_MS, repoKeys, repoRoots, getGhPath, setGhPath, getGhLastError, setGhLastError, getPlatform, getWorkspaceStore, setCache, clearWorkspaceStore, namingSweepSoon, getChainBackoff, parseGithubRepo, logCtx, gate, getGate } = deps
+  const { subprocess, timer, fs, DEFAULT_CWD, TIMEOUT_MS, repoKeys, repoRoots, getGhPath, setGhPath, getGhLastError, setGhLastError, getPlatform, getWorkspaceStore, setCache, clearWorkspaceStore, namingSweepSoon, getChainBackoff, parseGithubRepo, logCtx, gate, getGate, cacheDir, resolveCacheDir } = deps
   // #1429（C8/gh 拆分）：gh 执行体已并入 gh-execution.ts，这里只做组装——gh 专属依赖连同
   // 三个共享小件（reportOutbound、hash8、canonicalKey，两边共用、只许有一份）一起传过去；
   // 出去的 resolveGh/resetGhCache/runGh 三个字段名与原来一字不差，老调用方不用改。
@@ -328,14 +334,42 @@ export function createRepoKeys(deps: RepoKeysDeps) {
       }
       return root
     }
-    // 缓存目录：<DSH 进程 cwd>/.dsh-mattskillsdeck-cache/（T9 修复：fs 沙箱 workspace-write 只允许 cwd 下，
-    //   ~/.dsh 在沙箱外被拒 → 缓存永不写入；改用 process.cwd() 落点，跨重启秒开；v1.6.17 更名 waystation → MattSkillsDeck）
+    // 缓存目录（阶段一 #01 归口）：统一落到 `${PLUGIN_DATA}/cache`，彻底封杀基于 `process.cwd()` 写盘
+    // 导致的插件安装目录（`sidecars/deck_pane/.dsh-mattskillsdeck-cache/`）与项目根目录污染。
+    // 优先级：显式注入 `cacheDir` / `resolveCacheDir` → 共享四级环境变量与主目录推导。
     async function getCacheDir() {
       if (cacheDirResolved) return cacheDirResolved
       const platform = await getPlatform()
-      const cwd0 = (typeof process !== 'undefined' && process.cwd) ? process.cwd() : DEFAULT_CWD
-      if (!cwd0) return null
-      cacheDirResolved = platform.path.join(cwd0, '.dsh-mattskillsdeck-cache')
+
+      let nextDir = typeof cacheDir === 'string' ? cacheDir.trim() : ''
+      if (!nextDir && typeof resolveCacheDir === 'function') {
+        const provided = await resolveCacheDir()
+        if (typeof provided === 'string') nextDir = provided.trim()
+      }
+      if (!nextDir) {
+        const procEnv = typeof process !== 'undefined' && process && process.env ? process.env : undefined
+        const envLookup = {
+          get(name: string): string | undefined {
+            const fromPlatform = platform && platform.env && typeof platform.env.get === 'function'
+              ? platform.env.get(name)
+              : undefined
+            if (typeof fromPlatform === 'string' && fromPlatform.trim()) return fromPlatform
+            return procEnv ? procEnv[name] : undefined
+          },
+        }
+        let homeDir = ''
+        try {
+          const h = platform && typeof platform.getHome === 'function' ? await platform.getHome() : ''
+          if (typeof h === 'string') homeDir = h.trim()
+        } catch {}
+        const platHint: 'win32' | 'posix' | undefined =
+          typeof process !== 'undefined' && process && typeof process.platform === 'string'
+            ? (process.platform === 'win32' ? 'win32' : 'posix')
+            : undefined
+        nextDir = resolvePluginCacheDir({ env: envLookup, homeDir, platform: platHint })
+      }
+      if (!nextDir) return null
+      cacheDirResolved = nextDir
       try { const pfs = platform.fs; if (pfs !== undefined && typeof pfs.mkdir === 'function') await pfs.mkdir(cacheDirResolved) } catch (e) { /* 已存在或不可建，writeText 会自建 */ }
       return cacheDirResolved
     }

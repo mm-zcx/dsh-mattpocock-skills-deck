@@ -15,7 +15,7 @@
     "build:force": "node scripts/build-antigravity.mts --force",
     "install:local": "node scripts/install-plugin.mts",
     "generate:config": "node scripts/generate-locale-config.mts && node scripts/generate-prompt-config.mts && node scripts/generate-time-config.mts && node scripts/generate-md-format-config.mts",
-    "test": "node --test tests/antigravity-mcp.test.mts && node --import ./scripts/ts-hook.mts --test tests/gitea-t1-base.test.mts tests/gitea-t2-issues.test.mts tests/gitea-t3-labels-project.test.mts tests/gitea-t4-graph.test.mts",
+    "test": "node --test tests/antigravity-mcp.test.mts && node --import ./scripts/ts-hook.mts --test tests/gitea-t1-base.test.mts tests/gitea-t2-issues.test.mts tests/gitea-t3-labels-project.test.mts tests/gitea-t4-graph.test.mts tests/phase1-t1-contract-ports-paths.test.mts",
     "sync:matt": "node scripts/sync-matt-skills.mts --verify"
   },
   "dependencies": {

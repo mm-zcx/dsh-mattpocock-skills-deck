@@ -16,6 +16,48 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 
 const AUTO_INLINE_BAR_KEY = 'matt-deck:auto-inline-bar'
+const PLUGIN_DATA_ID = 'mattpocock-skills-deck'
+
+/**
+ * 与 src/shared/plugin-data-dir.ts 保持完全一致的四级优先级推导，
+ * 确保 Hooks、薄 MCP 代理与 Sidecar 永远读写同一份 host-workspace.json / ui-prefs.json。
+ */
+function deriveAppDataFromExecutableDataDir(executableDataDir) {
+  const raw = String(executableDataDir || '').trim()
+  if (!raw) return ''
+  const resolved = path.resolve(raw)
+  const parsed = path.parse(resolved)
+  const rest = resolved.slice(parsed.root.length)
+  const parts = rest.split(path.sep).filter(Boolean)
+  const isWin = process.platform === 'win32'
+  let targetIndex = -1
+  for (let i = parts.length - 1; i >= 0; i--) {
+    if ((isWin ? parts[i].toLowerCase() : parts[i]) === 'sidecar_data') {
+      targetIndex = i
+      break
+    }
+  }
+  if (targetIndex < 0) return ''
+  return path.join(parsed.root, ...parts.slice(0, targetIndex))
+}
+
+function resolvePluginDataDir() {
+  const explicit = String(process.env.PLUGIN_DATA || '').trim()
+  if (explicit) return path.resolve(explicit)
+
+  const sidecarAppData = String(process.env.ANTIGRAVITY_SIDECAR_APP_DATA_DIR || '').trim()
+  if (sidecarAppData) {
+    return path.join(path.resolve(sidecarAppData), 'plugin_data', PLUGIN_DATA_ID)
+  }
+
+  const execDataDir = String(process.env.ANTIGRAVITY_EXECUTABLE_DATA_DIR || '').trim()
+  if (execDataDir) {
+    const appData = deriveAppDataFromExecutableDataDir(execDataDir)
+    if (appData) return path.join(appData, 'plugin_data', PLUGIN_DATA_ID)
+  }
+
+  return path.join(os.homedir(), '.gemini', 'antigravity', 'plugin_data', PLUGIN_DATA_ID)
+}
 
 function readStdinSync() {
   try {
@@ -93,7 +135,7 @@ function main() {
     validDirs.push(dir)
   }
 
-  const dataDir = process.env.PLUGIN_DATA || path.join(os.homedir(), '.mattpocock-skills-deck')
+  const dataDir = resolvePluginDataDir()
 
   if (validDirs.length > 0) {
     const statePath = path.join(dataDir, 'host-workspace.json')

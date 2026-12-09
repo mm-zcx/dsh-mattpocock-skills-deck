@@ -19,6 +19,7 @@ import { SidecarApp, Response } from 'sidecar_sdk'
 
 import { bootAntigravityHostRuntime, type HostRuntime } from './host-runtime.js'
 import { WorkspaceResolver, fileUriToLocalPath } from './workspace-resolver.js'
+import { resolvePluginDataDir } from '../shared/plugin-data-dir.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -35,13 +36,11 @@ function resolvePluginRoot(): string {
 }
 
 function resolveDataDir(): string {
-  if (process.env.PLUGIN_DATA) {
-    return path.resolve(process.env.PLUGIN_DATA)
-  }
-  const appData =
-    process.env.ANTIGRAVITY_SIDECAR_APP_DATA_DIR ||
-    path.join(os.homedir(), '.gemini', 'antigravity')
-  return path.join(appData, 'plugin_data', 'mattpocock-skills-deck')
+  return resolvePluginDataDir({
+    env: process.env,
+    homeDir: os.homedir(),
+    platform: process.platform === 'win32' ? 'win32' : 'posix',
+  })
 }
 
 function isExistingDir(p: string): boolean {

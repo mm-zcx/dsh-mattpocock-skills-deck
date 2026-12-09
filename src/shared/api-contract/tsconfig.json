@@ -1,0 +1,18 @@
+{
+  // 三方共享 API 契约包的类型检查配置（阶段一 #01）。
+  //
+  // 为什么单独建域配置：src/shared/api-contract/ 是 Sidecar 服务端、薄 MCP 代理与未来原生前端
+  // 共用的唯一接口类型真源，保持与其它 src/shared/<域>/ 一致的「零宿主/零 Node 依赖、纯 ES2020 严格模式」
+  // 约束，确保三端均可零障碍静态引用。
+  "compilerOptions": {
+    "target": "ES2020",
+    "lib": ["ES2020"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "noEmit": true,
+    "strict": true,
+    "types": [],
+    "skipLibCheck": true
+  },
+  "include": ["index.ts"]
+}
