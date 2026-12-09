@@ -22,16 +22,28 @@ import {
 import { z } from 'zod'
 
 export type SendMode = 'send' | 'context'
+export type WorkspaceView = 'aux_pane' | 'global'
+export type WorkspaceMode = 'follow' | 'pinned'
 
 export interface WorkspaceOption {
   cwd: string
   name: string
-  source: 'mcp-root' | 'recent' | 'active'
+  source: 'host' | 'mcp-root' | 'pinned' | 'recent' | 'active'
+}
+
+export interface WorkspaceSnapshot {
+  activeCwd: string
+  hostCwd: string
+  mode: WorkspaceMode
+  view: WorkspaceView
+  workspaces: WorkspaceOption[]
 }
 
 export interface InitialDeckPayload {
   version?: string
   activeCwd?: string
+  hostCwd?: string
+  mode?: WorkspaceMode
   workspaces?: WorkspaceOption[]
   initialTab?: string
   initialIssueNumber?: number
@@ -59,14 +71,18 @@ export interface AntigravityUiBridge {
   getSendMode(): SendMode
   setSendMode(mode: SendMode): void
   getCapabilities(): { canMessage: boolean; canContext: boolean; canOpenLink: boolean }
+  getViewMode(): WorkspaceView
+  getWorkspaceMode(): WorkspaceMode
+  getHostCwd(): string
   getActiveCwd(): string
   setActiveCwd(cwd: string): void
   getLocale(): string
   setLocale(lang: string): void
   deliverPrompt(text: string, opts?: { newSession?: boolean; label?: string }): Promise<{ ok: boolean; via: string }>
   openExternalOrFile(target: string): Promise<void>
-  listWorkspaces(): Promise<{ activeCwd: string; workspaces: WorkspaceOption[] }>
-  selectWorkspace(cwd: string): Promise<{ activeCwd: string; workspaces: WorkspaceOption[] }>
+  listWorkspaces(): Promise<WorkspaceSnapshot>
+  selectWorkspace(cwd: string): Promise<WorkspaceSnapshot>
+  unpinWorkspace(): Promise<WorkspaceSnapshot>
   subscribe(fn: () => void): () => void
   onInitialPayload(fn: (payload: InitialDeckPayload) => void): () => void
 }
@@ -135,12 +151,16 @@ export async function createAntigravityUiBridge(
 
   let currentTheme: 'light' | 'dark' = 'dark'
   let activeCwd = ''
+  let hostCwd = ''
+  let workspaceMode: WorkspaceMode = 'follow'
+  let knownWorkspaces: WorkspaceOption[] = []
   let currentLocale = 'zh'
   let userPickedLocale = false
   let sendMode: SendMode = 'send'
   const listeners = new Set<() => void>()
   const payloadListeners = new Set<(p: InitialDeckPayload) => void>()
   let lastInitialPayload: InitialDeckPayload | null = null
+  let syncWorkspacesNow: (() => Promise<WorkspaceSnapshot>) | null = null
 
   const notify = () => {
     for (const fn of listeners) {
@@ -178,6 +198,15 @@ export async function createAntigravityUiBridge(
       if (typeof sc.activeCwd === 'string' && sc.activeCwd) {
         activeCwd = sc.activeCwd
       }
+      if (typeof sc.hostCwd === 'string') {
+        hostCwd = sc.hostCwd
+      }
+      if (sc.mode === 'follow' || sc.mode === 'pinned') {
+        workspaceMode = sc.mode
+      }
+      if (Array.isArray(sc.workspaces)) {
+        knownWorkspaces = sc.workspaces
+      }
       for (const fn of payloadListeners) {
         try { fn(sc) } catch {}
       }
@@ -187,6 +216,9 @@ export async function createAntigravityUiBridge(
 
   app.onhostcontextchanged = (hostCtx: any) => {
     applyThemeFromContext(hostCtx)
+    if (syncWorkspacesNow) {
+      void syncWorkspacesNow().catch(() => {})
+    }
   }
 
   await app.connect()
@@ -252,14 +284,6 @@ export async function createAntigravityUiBridge(
     userPickedLocale = true
   }
 
-  // 拉取初始工作区
-  try {
-    const wsRes = await callAppTool('deck_ui_workspaces', { op: 'list' })
-    if (!activeCwd && typeof wsRes?.activeCwd === 'string') {
-      activeCwd = wsRes.activeCwd
-    }
-  } catch {}
-
   const getCapabilities = () => {
     const caps = (app.getHostCapabilities?.() || {}) as Record<string, unknown>
     return {
@@ -268,6 +292,53 @@ export async function createAntigravityUiBridge(
       canOpenLink: Boolean(caps.openLinks),
     }
   }
+
+  // 根据宿主开放能力可靠区分当前视图：aux_pane 具备对话发送/上下文能力，global 全页无绑定对话
+  const getViewMode = (): WorkspaceView => {
+    const caps = getCapabilities()
+    return caps.canMessage || caps.canContext ? 'aux_pane' : 'global'
+  }
+
+  const applyWorkspaceSnapshot = (res: any): WorkspaceSnapshot => {
+    const view = getViewMode()
+    const nextActive = typeof res?.activeCwd === 'string' ? res.activeCwd : ''
+    const nextHost = typeof res?.hostCwd === 'string' ? res.hostCwd : ''
+    const nextMode: WorkspaceMode = res?.mode === 'pinned' ? 'pinned' : 'follow'
+    const nextList: WorkspaceOption[] = Array.isArray(res?.workspaces) ? res.workspaces : knownWorkspaces
+
+    const changed =
+      nextActive !== activeCwd ||
+      nextHost !== hostCwd ||
+      nextMode !== workspaceMode ||
+      nextList.length !== knownWorkspaces.length ||
+      nextList.some((w, i) => w.cwd !== knownWorkspaces[i]?.cwd || w.source !== knownWorkspaces[i]?.source)
+
+    activeCwd = nextActive
+    hostCwd = nextHost
+    workspaceMode = nextMode
+    knownWorkspaces = nextList
+    if (changed) notify()
+
+    return {
+      activeCwd,
+      hostCwd,
+      mode: workspaceMode,
+      view,
+      workspaces: knownWorkspaces,
+    }
+  }
+
+  const fetchWorkspaces = async (): Promise<WorkspaceSnapshot> => {
+    const view = getViewMode()
+    const res = await callAppTool('deck_ui_workspaces', { op: 'list', view })
+    return applyWorkspaceSnapshot(res)
+  }
+  syncWorkspacesNow = fetchWorkspaces
+
+  // 拉取初始工作区（aux_pane 默认自动跟随当前对话项目，global 默认最近使用记录）
+  try {
+    await fetchWorkspaces()
+  } catch {}
 
   const copyToClipboard = async (text: string): Promise<boolean> => {
     try {
@@ -542,9 +613,18 @@ export async function createAntigravityUiBridge(
 
   const workspacesService = {
     getSnapshot() {
-      return {
-        items: activeCwd ? [{ id: 'ag-workspace-active', path: activeCwd, cwd: activeCwd }] : [],
+      const items: Array<{ id: string; path: string; cwd: string; name?: string }> = []
+      const seen = new Set<string>()
+      const add = (p: string, name?: string) => {
+        if (!p) return
+        const key = p.toLowerCase()
+        if (seen.has(key)) return
+        seen.add(key)
+        items.push({ id: `ag-ws-${items.length}`, path: p, cwd: p, name })
       }
+      if (activeCwd) add(activeCwd)
+      for (const w of knownWorkspaces) add(w.cwd, w.name)
+      return { items }
     },
     async create(arg?: { path?: string; cwd?: string }) {
       return { id: 'ag-workspace-active', path: arg?.path || arg?.cwd || activeCwd }
@@ -603,6 +683,9 @@ export async function createAntigravityUiBridge(
       notify()
     },
     getCapabilities,
+    getViewMode,
+    getWorkspaceMode: () => workspaceMode,
+    getHostCwd: () => hostCwd,
     getActiveCwd: () => activeCwd,
     setActiveCwd(cwd: string) {
       activeCwd = cwd
@@ -620,24 +703,17 @@ export async function createAntigravityUiBridge(
     },
     deliverPrompt,
     openExternalOrFile,
-    async listWorkspaces() {
-      const res = await callAppTool('deck_ui_workspaces', { op: 'list' })
-      if (typeof res?.activeCwd === 'string' && res.activeCwd && !activeCwd) {
-        activeCwd = res.activeCwd
-      }
-      return {
-        activeCwd: String(res?.activeCwd || activeCwd || ''),
-        workspaces: Array.isArray(res?.workspaces) ? res.workspaces : [],
-      }
-    },
+    listWorkspaces: fetchWorkspaces,
     async selectWorkspace(cwd: string) {
-      const res = await callAppTool('deck_ui_workspaces', { op: 'select', cwd })
-      activeCwd = String(res?.activeCwd || cwd)
-      notify()
-      return {
-        activeCwd,
-        workspaces: Array.isArray(res?.workspaces) ? res.workspaces : [],
-      }
+      const view = getViewMode()
+      const op = view === 'global' ? 'select' : 'pin'
+      const res = await callAppTool('deck_ui_workspaces', { op, cwd, view })
+      return applyWorkspaceSnapshot(res)
+    },
+    async unpinWorkspace() {
+      const view = getViewMode()
+      const res = await callAppTool('deck_ui_workspaces', { op: 'unpin', view })
+      return applyWorkspaceSnapshot(res)
     },
     subscribe(fn: () => void) {
       listeners.add(fn)

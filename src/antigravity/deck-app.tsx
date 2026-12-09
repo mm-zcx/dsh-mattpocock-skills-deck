@@ -127,6 +127,35 @@ html, body, #root {
   border-color: var(--dsw-focus-ring-color);
   color: var(--dsw-alias-state-business-primary);
 }
+.ag-deck-btn.pinned {
+  border-color: var(--dsw-alias-state-warning-primary);
+  color: var(--dsw-alias-state-warning-primary);
+}
+.ag-deck-follow-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ag-deck-follow-pill:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+.ag-deck-follow-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dsw-alias-state-success-primary);
+  flex: none;
+}
 .ag-deck-main {
   flex: 1 1 auto;
   min-height: 0;
@@ -135,11 +164,58 @@ html, body, #root {
   overflow: hidden;
   position: relative;
 }
+.ag-deck-settings-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px;
+  background: var(--dsw-alias-bg-base);
+}
 .ag-deck-footer {
   border-top: 1px solid var(--dsw-alias-border-l1);
   background: var(--dsw-alias-bg-layer-2);
-  padding: 4px 8px;
+  padding: 5px 8px 6px;
   flex-shrink: 0;
+}
+/* 方案 A：适配窄侧栏（320~480px）的吸底紧凑胶囊快捷条，不截断、不误关整个插件 */
+.ag-deck-footer .dsws-capsule {
+  flex-wrap: wrap !important;
+  justify-content: flex-start !important;
+  white-space: normal !important;
+  gap: 3px 5px !important;
+  padding: 5px 8px !important;
+  border-radius: 10px !important;
+  background: var(--dsw-alias-bg-layer-1) !important;
+  border: 1px solid var(--dsw-alias-border-l1) !important;
+  color: var(--dsw-alias-label-secondary) !important;
+  cursor: default !important;
+}
+.ag-deck-footer .dsws-capsule .dsws-capsule-word,
+.ag-deck-footer .dsws-capsule [data-log="status.capsule.fold"],
+.ag-deck-footer .dsws-capsule [data-log="status.capsule.deckclose"] {
+  display: none !important;
+}
+.ag-deck-footer .dsws-capsule [data-fold-priority].dsws-folded {
+  display: inline !important;
+}
+.ag-deck-footer .dsws-capsule .dsws-seg {
+  padding: 2px 6px !important;
+  font-size: 11.5px !important;
+  line-height: 1.45 !important;
+}
+.ag-deck-footer .dsws-capsule .dsws-split .dsws-split-part {
+  padding: 2px 6px !important;
+  font-size: 11.5px !important;
+  line-height: 1.45 !important;
+}
+.ag-deck-footer .dsws-capsule .dsws-timebtn {
+  padding: 2px 6px !important;
+  font-size: 11px !important;
+  margin-left: auto;
+}
+.ag-deck-footer .dsws-capsule .dsws-num {
+  min-width: auto !important;
+  padding-left: 1px;
 }
 .ag-deck-empty {
   padding: 28px 20px;
@@ -180,33 +256,74 @@ function DeckShell({ bridge }: { bridge: AntigravityUiBridge }) {
   const [, forceUpdate] = React.useReducer((x: number) => x + 1, 0)
   const [workspaces, setWorkspaces] = React.useState<WorkspaceOption[]>([])
   const [activeCwd, setActiveCwd] = React.useState<string>(bridge.getActiveCwd())
+  const [wsMode, setWsMode] = React.useState<'follow' | 'pinned'>(bridge.getWorkspaceMode())
   const [manualPath, setManualPath] = React.useState<string>('')
   const [showPathEditor, setShowPathEditor] = React.useState<boolean>(false)
   const [showSettings, setShowSettings] = React.useState<boolean>(false)
   const [showStatusBar, setShowStatusBar] = React.useState<boolean>(true)
   const [toast, setToast] = React.useState<string>('')
+  const syncInFlightRef = React.useRef<boolean>(false)
 
   const flashToast = React.useCallback((msg: string) => {
     setToast(msg)
     window.setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 2600)
   }, [])
 
+  const syncWorkspaces = React.useCallback(async () => {
+    if (syncInFlightRef.current) return
+    syncInFlightRef.current = true
+    try {
+      const res = await bridge.listWorkspaces()
+      setWorkspaces(res.workspaces)
+      setActiveCwd(res.activeCwd)
+      setWsMode(res.mode)
+    } catch {
+      // 轮询或切回焦点时的瞬时异常静默忽略
+    } finally {
+      syncInFlightRef.current = false
+    }
+  }, [bridge])
+
   React.useEffect(() => {
     const off1 = bridge.subscribe(() => {
       setActiveCwd(bridge.getActiveCwd())
+      setWsMode(bridge.getWorkspaceMode())
       forceUpdate()
     })
     const off2 = bridge.onInitialPayload((payload) => {
       if (Array.isArray(payload.workspaces)) setWorkspaces(payload.workspaces)
-      if (payload.activeCwd) setActiveCwd(payload.activeCwd)
+      if (typeof payload.activeCwd === 'string') setActiveCwd(payload.activeCwd)
+      if (payload.mode === 'follow' || payload.mode === 'pinned') setWsMode(payload.mode)
       if (payload.initialTab === 'settings') setShowSettings(true)
     })
-    bridge.listWorkspaces().then((res) => {
-      setWorkspaces(res.workspaces)
-      if (res.activeCwd) setActiveCwd(res.activeCwd)
-    }).catch(() => {})
-    return () => { off1(); off2() }
-  }, [bridge])
+    void syncWorkspaces()
+
+    const onFocus = () => {
+      void syncWorkspaces()
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void syncWorkspaces()
+      }
+    }
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onVisibility)
+
+    // aux_pane 在页面可见时每 2 秒检查一次宿主工作区变化（切对话后自动跟上）
+    const timerId = window.setInterval(() => {
+      if (bridge.getViewMode() === 'aux_pane' && document.visibilityState === 'visible') {
+        void syncWorkspaces()
+      }
+    }, 2000)
+
+    return () => {
+      off1()
+      off2()
+      window.removeEventListener('focus', onFocus)
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.clearInterval(timerId)
+    }
+  }, [bridge, syncWorkspaces])
 
   const handleSelectWorkspace = async (cwd: string) => {
     const clean = cwd.trim()
@@ -215,8 +332,24 @@ function DeckShell({ bridge }: { bridge: AntigravityUiBridge }) {
       const res = await bridge.selectWorkspace(clean)
       setWorkspaces(res.workspaces)
       setActiveCwd(res.activeCwd)
+      setWsMode(res.mode)
       setShowPathEditor(false)
       setManualPath('')
+      if (bridge.getViewMode() === 'aux_pane' && res.mode === 'pinned') {
+        flashToast('已临时固定该项目，点击「恢复跟随」可切回跟随当前对话')
+      }
+    } catch (err) {
+      flashToast(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  const handleUnpinWorkspace = async () => {
+    try {
+      const res = await bridge.unpinWorkspace()
+      setWorkspaces(res.workspaces)
+      setActiveCwd(res.activeCwd)
+      setWsMode(res.mode)
+      flashToast(res.activeCwd ? `已恢复跟随当前对话：${res.activeCwd}` : '已恢复跟随当前对话')
     } catch (err) {
       flashToast(err instanceof Error ? err.message : String(err))
     }
@@ -262,6 +395,7 @@ function DeckShell({ bridge }: { bridge: AntigravityUiBridge }) {
 
   const { DeckSidebarTab, StatusBar, SettingsPage } = bridge.components
   const caps = bridge.getCapabilities()
+  const viewMode = bridge.getViewMode()
   const sendMode = bridge.getSendMode()
   const locale = bridge.getLocale()
 
@@ -277,10 +411,37 @@ function DeckShell({ bridge }: { bridge: AntigravityUiBridge }) {
           {workspaces.length === 0 && <option value="">未选择工作区…</option>}
           {workspaces.map((w) => (
             <option key={w.cwd} value={w.cwd}>
-              {w.name} — {w.cwd}
+              {w.source === 'host' || w.source === 'mcp-root' ? `[当前对话] ${w.name}` : w.name} — {w.cwd}
             </option>
           ))}
         </select>
+
+        {viewMode === 'aux_pane' ? (
+          wsMode === 'pinned' ? (
+            <button
+              className="ag-deck-btn pinned"
+              onClick={() => void handleUnpinWorkspace()}
+              title="当前为手动固定项目，点击恢复自动跟随中间当前对话的工作区"
+            >
+              已固定 · 恢复跟随
+            </button>
+          ) : (
+            <button
+              className="ag-deck-follow-pill"
+              onClick={() => {
+                void syncWorkspaces().then(() => flashToast('已同步当前对话工作区'))
+              }}
+              title="正在自动跟随当前对话工作区，点击可立即重新检测"
+            >
+              <span className="ag-deck-follow-dot" />
+              <span>跟随当前</span>
+            </button>
+          )
+        ) : (
+          <span className="ag-deck-follow-pill" style={{ cursor: 'default' }} title="独立全局视图：使用最近工作区或手动切换">
+            全局视图
+          </span>
+        )}
 
         <button className="ag-deck-btn" onClick={() => void handlePickDirectory()} title="选择或输入工作区目录">
           切换目录
@@ -372,7 +533,7 @@ function DeckShell({ bridge }: { bridge: AntigravityUiBridge }) {
             </form>
           </div>
         ) : showSettings && SettingsPage ? (
-          <div style={{ padding: '12px' }}>
+          <div className="ag-deck-settings-scroll">
             <SettingsPage sessionId={sessionId} cwd={activeCwd} />
           </div>
         ) : DeckSidebarTab ? (

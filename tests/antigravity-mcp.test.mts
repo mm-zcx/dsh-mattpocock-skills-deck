@@ -13,6 +13,7 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import * as fsp from 'node:fs/promises'
 import * as os from 'node:os'
 import * as path from 'node:path'
@@ -107,6 +108,10 @@ test('Antigravity MCP Server 端到端全流程验证', async (t) => {
     assert.ok(suggestTool, '缺少 suggest_next_steps')
     assert.equal(suggestTool._meta?.ui?.resourceUri, 'ui://matt-skills-deck/suggest.html')
 
+    const statusBarTool = byName.get('deck_status_bar') as any
+    assert.ok(statusBarTool, '缺少 deck_status_bar')
+    assert.equal(statusBarTool._meta?.ui?.resourceUri, 'ui://matt-skills-deck/status.html')
+
     for (const appTool of ['deck_ui_rpc', 'deck_ui_storage', 'deck_ui_workspaces']) {
       const def = byName.get(appTool) as any
       assert.ok(def, `缺少 app-only 工具：${appTool}`)
@@ -114,13 +119,18 @@ test('Antigravity MCP Server 端到端全流程验证', async (t) => {
     }
   })
 
-  await t.test('2. 双 MCP App UI 资源 MIME 与内联 CSP 校验', async () => {
+  await t.test('2. 三套 MCP App UI 资源 MIME 与内联 CSP 校验', async () => {
     const resList = await client.listResources()
     const uris = resList.resources.map((r) => r.uri)
     assert.ok(uris.includes('ui://matt-skills-deck/app.html'))
     assert.ok(uris.includes('ui://matt-skills-deck/suggest.html'))
+    assert.ok(uris.includes('ui://matt-skills-deck/status.html'))
 
-    for (const uri of ['ui://matt-skills-deck/app.html', 'ui://matt-skills-deck/suggest.html']) {
+    for (const uri of [
+      'ui://matt-skills-deck/app.html',
+      'ui://matt-skills-deck/suggest.html',
+      'ui://matt-skills-deck/status.html',
+    ]) {
       const read = await client.readResource({ uri })
       assert.equal(read.contents.length, 1)
       const item = read.contents[0] as any
@@ -251,5 +261,106 @@ test('Antigravity MCP Server 端到端全流程验证', async (t) => {
     const items = res.structuredContent?.items || []
     assert.equal(items.length, 2)
     assert.equal(items[0].intro, '发起新探索地图')
+  })
+
+  await t.test('8. deck_status_bar 对话内联快捷状态条返回实时计数', async () => {
+    const res = (await client.callTool({
+      name: 'deck_status_bar',
+      arguments: { cwd: mdWorkspace, force: true },
+    })) as any
+    assert.ok(!res.isError)
+    const sc = res.structuredContent
+    assert.equal(sc?.ok, true)
+    assert.equal(sc?.backendId, 'markdown')
+    assert.ok(Number(sc?.takeableCount) >= 1, `预期至少 1 张可接工单，实得：${JSON.stringify(sc)}`)
+    assert.ok(typeof res.content?.[0]?.text === 'string' && res.content[0].text.includes('可接'))
+  })
+
+  await t.test('9. hooks 同步、aux_pane 自动跟随当前对话、手动固定/取消固定与 global 视图隔离', async () => {
+    const projectA = path.join(tempRoot, 'project-alpha')
+    const projectB = path.join(tempRoot, 'project-beta')
+    await fsp.mkdir(projectA, { recursive: true })
+    await fsp.mkdir(projectB, { recursive: true })
+
+    const hookScript = path.join(ROOT, 'hooks', 'sync-workspace.mjs')
+    const runHook = (payload: Record<string, unknown>) => {
+      const r = spawnSync(process.execPath, [hookScript], {
+        input: JSON.stringify(payload),
+        encoding: 'utf8',
+        env: { ...process.env, PLUGIN_DATA: dataDir },
+      })
+      assert.equal(r.status, 0, `钩子退出码异常：${r.stderr}`)
+      assert.equal(r.stdout.trim(), '{}', `钩子必须输出合法空 JSON，实得：${r.stdout}`)
+    }
+
+    // 1) global 视图先选定 mdWorkspace（写入 workspaces.json），绝不应锁死 aux_pane
+    await client.callTool({
+      name: 'deck_ui_workspaces',
+      arguments: { op: 'select', view: 'global', cwd: mdWorkspace },
+    })
+
+    // 2) 对话 A 启动，钩子上报 projectA → aux_pane 自动跟随 projectA
+    runHook({
+      hookEventName: 'SessionStart',
+      conversationId: 'conv-a',
+      cwd: projectA,
+      workspacePaths: [projectA],
+    })
+    const listA = (await client.callTool({
+      name: 'deck_ui_workspaces',
+      arguments: { op: 'list', view: 'aux_pane' },
+    })) as any
+    assert.equal(listA.structuredContent?.activeCwd, path.resolve(projectA))
+    assert.equal(listA.structuredContent?.hostCwd, path.resolve(projectA))
+    assert.equal(listA.structuredContent?.mode, 'follow')
+
+    // 3) 切到对话 B（PreInvocation invocationNum=0 上报 projectB）→ aux_pane 自动切到 projectB
+    // 确保 mtimeMs 推进，避免文件系统时间戳同毫秒缓存
+    await new Promise((r) => setTimeout(r, 30))
+    runHook({
+      hookEventName: 'PreInvocation',
+      invocationNum: 0,
+      conversationId: 'conv-b',
+      cwd: projectB,
+      workspacePaths: [projectB],
+    })
+    const listB = (await client.callTool({
+      name: 'deck_ui_workspaces',
+      arguments: { op: 'list', view: 'aux_pane' },
+    })) as any
+    assert.equal(listB.structuredContent?.activeCwd, path.resolve(projectB))
+    assert.equal(listB.structuredContent?.hostCwd, path.resolve(projectB))
+    assert.equal(listB.structuredContent?.mode, 'follow')
+
+    // 4) 用户在 aux_pane 手动固定到 projectA → 进入 pinned 态，不被 projectB 覆盖
+    const pinned = (await client.callTool({
+      name: 'deck_ui_workspaces',
+      arguments: { op: 'pin', view: 'aux_pane', cwd: projectA },
+    })) as any
+    assert.equal(pinned.structuredContent?.activeCwd, path.resolve(projectA))
+    assert.equal(pinned.structuredContent?.mode, 'pinned')
+
+    // 5) 点击「恢复跟随」→ 立刻切回宿主当前对话 projectB
+    const unpinned = (await client.callTool({
+      name: 'deck_ui_workspaces',
+      arguments: { op: 'unpin', view: 'aux_pane' },
+    })) as any
+    assert.equal(unpinned.structuredContent?.activeCwd, path.resolve(projectB))
+    assert.equal(unpinned.structuredContent?.mode, 'follow')
+
+    // 6) global 全页切换不影响 aux_pane 的 follow 模式
+    const globalSwitched = (await client.callTool({
+      name: 'deck_ui_workspaces',
+      arguments: { op: 'select', view: 'global', cwd: mdWorkspace },
+    })) as any
+    assert.equal(globalSwitched.structuredContent?.activeCwd, path.resolve(mdWorkspace))
+    assert.equal(globalSwitched.structuredContent?.view, 'global')
+
+    const auxAfterGlobal = (await client.callTool({
+      name: 'deck_ui_workspaces',
+      arguments: { op: 'list', view: 'aux_pane' },
+    })) as any
+    assert.equal(auxAfterGlobal.structuredContent?.activeCwd, path.resolve(projectB))
+    assert.equal(auxAfterGlobal.structuredContent?.mode, 'follow')
   })
 })

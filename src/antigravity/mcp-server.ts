@@ -41,7 +41,7 @@ import {
 } from '../deck/tools/suggest-next-steps.js'
 
 import { bootAntigravityHostRuntime, type HostRuntime } from './host-runtime.js'
-import { WorkspaceResolver } from './workspace-resolver.js'
+import { WorkspaceResolver, type WorkspaceView } from './workspace-resolver.js'
 
 // 保护 MCP Stdio stdout：将所有 console 输出重定向到 stderr
 function redirectConsoleToStderr(): void {
@@ -61,6 +61,7 @@ redirectConsoleToStderr()
 
 const DECK_APP_URI = 'ui://matt-skills-deck/app.html'
 const SUGGEST_APP_URI = 'ui://matt-skills-deck/suggest.html'
+const STATUS_APP_URI = 'ui://matt-skills-deck/status.html'
 const MCP_APP_MIME = 'text/html;profile=mcp-app'
 
 interface CliConfig {
@@ -290,6 +291,17 @@ async function main(): Promise<void> {
           },
         },
       },
+      {
+        uri: STATUS_APP_URI,
+        name: 'MattSkillsDeck 对话内联快捷状态条',
+        description: '在对话流中渲染紧凑胶囊快捷条（可接 / 故障 / 诊断 / 沉淀 / 交接 / 环境 / 打开面板）。',
+        mimeType: MCP_APP_MIME,
+        _meta: {
+          ui: {
+            prefersBorder: false,
+          },
+        },
+      },
     ],
   }))
 
@@ -314,6 +326,19 @@ async function main(): Promise<void> {
         contents: [
           {
             uri: SUGGEST_APP_URI,
+            mimeType: MCP_APP_MIME,
+            text: html,
+            _meta: { ui: { prefersBorder: false } },
+          },
+        ],
+      }
+    }
+    if (uri === STATUS_APP_URI) {
+      const html = readHtmlResource(config.pluginRoot, 'ui-status.html', 'STATUS_UI_HTML_PATH')
+      return {
+        contents: [
+          {
+            uri: STATUS_APP_URI,
             mimeType: MCP_APP_MIME,
             text: html,
             _meta: { ui: { prefersBorder: false } },
@@ -379,6 +404,35 @@ async function main(): Promise<void> {
       },
     }
 
+    const statusBarTool = {
+      name: 'deck_status_bar',
+      title: 'MattSkills 快捷状态条',
+      description:
+        '在当前对话流下方渲染一条紧凑的 MattSkills 胶囊快捷状态条（展示当前项目的可接 / 故障 / 诊断 / 环境计数，并支持一键触发故障排查、诊断分诊、沉淀记录、交接上下文或打开右侧任务板）。参数均可省略。',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          cwd: {
+            type: 'string',
+            description: '可选：目标工作区目录绝对路径；省略时自动跟随当前 Antigravity 对话工作区。',
+          },
+          force: {
+            type: 'boolean',
+            description: '可选：是否强制跳过缓存重新拉取快照与环境链，默认 false。',
+          },
+          note: {
+            type: 'string',
+            description: '可选：在快捷条右侧显示的简短提示说明。',
+          },
+        },
+      },
+      _meta: {
+        ui: {
+          resourceUri: STATUS_APP_URI,
+        },
+      },
+    }
+
     const appOnlyTools = [
       {
         name: 'deck_ui_rpc',
@@ -413,12 +467,13 @@ async function main(): Promise<void> {
       },
       {
         name: 'deck_ui_workspaces',
-        description: '内部接口：供 MattSkillsDeck 面板列出与切换当前工作区。',
+        description: '内部接口：供 MattSkillsDeck 面板列出、跟随、固定或切换当前工作区。',
         inputSchema: {
           type: 'object',
           properties: {
-            op: { type: 'string', enum: ['list', 'select', 'refreshRoots'] },
+            op: { type: 'string', enum: ['list', 'select', 'pin', 'unpin', 'refreshRoots'] },
             cwd: { type: 'string' },
+            view: { type: 'string', enum: ['aux_pane', 'global'] },
           },
           required: ['op'],
         },
@@ -429,7 +484,7 @@ async function main(): Promise<void> {
     ]
 
     return {
-      tools: [...deckTools, suggestTool, openDeckTool, ...appOnlyTools],
+      tools: [...deckTools, suggestTool, statusBarTool, openDeckTool, ...appOnlyTools],
     }
   })
 
@@ -446,12 +501,15 @@ async function main(): Promise<void> {
       if (name === 'open_matt_skills_deck') {
         await refreshMcpRoots()
         if (typeof rawArgs.cwd === 'string' && rawArgs.cwd.trim()) {
-          try { await workspaces.setActiveCwd(rawArgs.cwd) } catch {}
+          await workspaces.recordToolCwd(rawArgs.cwd)
+          await workspaces.unpinCwd()
         }
-        const wsList = await workspaces.listWorkspaces()
+        const wsList = await workspaces.listWorkspaces({ view: 'aux_pane' })
         const payload = {
           version,
           activeCwd: wsList.activeCwd,
+          hostCwd: wsList.hostCwd,
+          mode: wsList.mode,
           workspaces: wsList.workspaces,
           initialTab: typeof rawArgs.tab === 'string' ? rawArgs.tab : undefined,
           initialIssueNumber: typeof rawArgs.issueNumber === 'number' ? rawArgs.issueNumber : undefined,
@@ -466,6 +524,108 @@ async function main(): Promise<void> {
             },
           ],
           structuredContent: payload,
+        }
+      }
+
+      // 1b. 对话内联快捷状态条（方案 B）
+      if (name === 'deck_status_bar') {
+        await refreshMcpRoots()
+        const explicitCwd = typeof rawArgs.cwd === 'string' && rawArgs.cwd.trim() ? rawArgs.cwd.trim() : undefined
+        if (explicitCwd) await workspaces.recordToolCwd(explicitCwd)
+        const cwd = await workspaces.resolveCwd(explicitCwd, { view: 'aux_pane' })
+        const force = rawArgs.force === true
+        const note = typeof rawArgs.note === 'string' ? rawArgs.note.trim() : ''
+
+        let backendId = ''
+        let repoName = cwd ? path.basename(cwd) || cwd : ''
+        let takeableCount = 0
+        let bugCount = 0
+        let triageCount = 0
+        let openTotal = 0
+        let envPassed = 0
+        let envTotal = 0
+        let updatedAt = ''
+
+        if (cwd) {
+          const host = await getHostRuntime()
+          const [snapRes, chainRes] = await Promise.all([
+            host.callHost('wf.snapshot', { cwd, force }).catch(() => null) as Promise<any>,
+            host.callHost('wf.chain', { cwd, force }).catch(() => null) as Promise<any>,
+          ])
+
+          const snap = snapRes && snapRes.ok ? snapRes : null
+          if (snap) {
+            backendId = String(snap.selection?.backendId || snap.backendId || '')
+            if (typeof snap.repo === 'string' && snap.repo.trim()) repoName = snap.repo.trim()
+            const issues: any[] = Array.isArray(snap.issues) ? snap.issues : []
+            const openIssues = issues.filter((it) => {
+              if (!it || it.pull_request || it.isPullRequest) return false
+              const st = String(it.state || 'open').toLowerCase()
+              return st !== 'closed' && st !== 'merged'
+            })
+            openTotal = openIssues.length
+            const labelsOf = (it: any): string[] => {
+              if (!Array.isArray(it?.labels)) return []
+              return it.labels.map((l: any) => (typeof l === 'string' ? l : String(l?.name || ''))).filter(Boolean)
+            }
+            bugCount = openIssues.filter((it) => labelsOf(it).includes('bug')).length
+            triageCount = openIssues.filter((it) => labelsOf(it).includes('needs-triage')).length
+            const blockedSet = new Set<string>()
+            for (const it of openIssues) {
+              const blockers = Array.isArray(it?.blockedBy) ? it.blockedBy : []
+              if (blockers.some((b: any) => String(b?.state || 'open').toLowerCase() !== 'closed')) {
+                blockedSet.add(String(it.id ?? it.number ?? ''))
+              }
+            }
+            const countsTakeable = Number(snap.counts?.takeable)
+            if (Number.isFinite(countsTakeable) && countsTakeable >= 0) {
+              takeableCount = countsTakeable
+            } else {
+              takeableCount = openIssues.filter((it) => {
+                const key = String(it.id ?? it.number ?? '')
+                if (blockedSet.has(key)) return false
+                const lbls = labelsOf(it)
+                if (lbls.includes('wayfinder:map')) return false
+                return lbls.includes('ready-for-agent') || (!lbls.includes('needs-info') && !lbls.includes('ready-for-human') && !lbls.includes('wontfix'))
+              }).length
+            }
+            const genMs = Number(snap.generatedMs || 0)
+            if (genMs > 0) {
+              const d = new Date(genMs)
+              const pad = (n: number) => String(n).padStart(2, '0')
+              updatedAt = `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+            }
+          }
+
+          const chain = chainRes && chainRes.ok ? chainRes : null
+          const steps: any[] = Array.isArray(chain?.steps) ? chain.steps : []
+          const measurable = steps.filter((st) => st && st.status !== 'pending' && st.status !== 'skipped')
+          envTotal = measurable.length
+          envPassed = measurable.filter((st) => st.status === 'ok' || st.status === 'pass' || st.ok === true).length
+        }
+
+        const statusPayload = {
+          ok: true,
+          cwd,
+          repoName,
+          backendId,
+          takeableCount,
+          bugCount,
+          triageCount,
+          openTotal,
+          envPassed,
+          envTotal,
+          updatedAt,
+          note,
+        }
+
+        const summaryText = cwd
+          ? `MattSkills 状态（${repoName}）：可接 ${takeableCount} · 故障 ${bugCount} · 诊断 ${triageCount} · 环境 ${envPassed}/${envTotal}`
+          : 'MattSkills 快捷状态条已加载（尚未检测到当前工作区，可在右侧面板选择项目）。'
+
+        return {
+          content: [{ type: 'text', text: summaryText }],
+          structuredContent: statusPayload,
         }
       }
 
@@ -491,9 +651,13 @@ async function main(): Promise<void> {
 
       // 3. 10 个 deck_* 工单追踪工具
       if (deckToolNames.has(name)) {
-        const explicitCwd = typeof rawArgs.cwd === 'string' ? rawArgs.cwd : undefined
-        if (!explicitCwd) await refreshMcpRoots()
-        const cwd = await workspaces.resolveCwd(explicitCwd)
+        const explicitCwd = typeof rawArgs.cwd === 'string' && rawArgs.cwd.trim() ? rawArgs.cwd.trim() : undefined
+        if (explicitCwd) {
+          await workspaces.recordToolCwd(explicitCwd)
+        } else {
+          await refreshMcpRoots()
+        }
+        const cwd = await workspaces.resolveCwd(explicitCwd, { view: 'aux_pane' })
         if (!cwd) {
           return {
             content: [
@@ -585,15 +749,23 @@ async function main(): Promise<void> {
         }
       }
 
-      // 6. 仅界面可见：工作区列表与切换
+      // 6. 仅界面可见：工作区列表、自动跟随、固定与切换
       if (name === 'deck_ui_workspaces') {
         const op = String(rawArgs.op || 'list')
-        if (op === 'refreshRoots') {
+        const view: WorkspaceView = rawArgs.view === 'global' ? 'global' : 'aux_pane'
+        if (op === 'list' || op === 'refreshRoots' || op === 'unpin') {
           await refreshMcpRoots()
-        } else if (op === 'select' && typeof rawArgs.cwd === 'string' && rawArgs.cwd.trim()) {
-          await workspaces.setActiveCwd(rawArgs.cwd)
         }
-        const wsList = await workspaces.listWorkspaces()
+        if (op === 'unpin') {
+          await workspaces.unpinCwd()
+        } else if ((op === 'select' || op === 'pin') && typeof rawArgs.cwd === 'string' && rawArgs.cwd.trim()) {
+          if (view === 'global') {
+            await workspaces.selectGlobalCwd(rawArgs.cwd)
+          } else {
+            await workspaces.pinCwd(rawArgs.cwd)
+          }
+        }
+        const wsList = await workspaces.listWorkspaces({ view })
         return {
           content: [{ type: 'text', text: wsList.activeCwd || '' }],
           structuredContent: { ok: true, ...wsList },

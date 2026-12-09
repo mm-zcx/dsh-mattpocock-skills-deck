@@ -2,10 +2,11 @@
 /**
  * scripts/build-antigravity.mts —— MattSkillsDeck 原生 Antigravity 插件统一构建脚本
  *
- * 产出三份自包含产物到 dist/：
+ * 产出四份自包含产物到 dist/：
  *   1. dist/mcp-server.mjs  —— Node 24 ESM 单进程 MCP 服务（内含完整宿主、三后端房间、SQLite 快照库与 deck 工具）
  *   2. dist/ui-deck.html    —— 单文件自包含 MCP App 主面板（满足 default-src 'none' CSP 且 < 10 MiB）
  *   3. dist/ui-suggest.html —— 单文件自包含「下一步建议」内联气泡 MCP App
+ *   4. dist/ui-status.html  —— 单文件自包含「快捷状态条」对话内联 MCP App
  */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -353,7 +354,7 @@ async function buildSingleFileHtmlApp(opts: {
 
 async function main(): Promise<void> {
   const t0 = Date.now()
-  console.log('[build-antigravity] 1/5 生成中央配置与派生文件...')
+  console.log('[build-antigravity] 1/6 生成中央配置与派生文件...')
   runNodeScript('scripts/generate-locale-config.mts')
   runNodeScript('scripts/generate-prompt-config.mts')
   runNodeScript('scripts/generate-time-config.mts')
@@ -365,13 +366,13 @@ async function main(): Promise<void> {
 
   const meta = readPluginMeta()
 
-  console.log('[build-antigravity] 2/5 打包 Node 24 MCP Server...')
+  console.log('[build-antigravity] 2/6 打包 Node 24 MCP Server...')
   await buildMcpServer()
 
-  console.log('[build-antigravity] 3/5 拼接原版 React 面板闭包...')
+  console.log('[build-antigravity] 3/6 拼接原版 React 面板闭包...')
   const clientModulePath = buildSplicedClientModule(meta)
 
-  console.log('[build-antigravity] 4/5 打包单文件主面板 MCP App (ui-deck.html)...')
+  console.log('[build-antigravity] 4/6 打包单文件主面板 MCP App (ui-deck.html)...')
   await buildSingleFileHtmlApp({
     entry: 'src/antigravity/deck-app.tsx',
     title: 'MattSkillsDeck',
@@ -379,11 +380,18 @@ async function main(): Promise<void> {
     clientModulePath,
   })
 
-  console.log('[build-antigravity] 5/5 打包单文件下一步建议气泡 MCP App (ui-suggest.html)...')
+  console.log('[build-antigravity] 5/6 打包单文件下一步建议气泡 MCP App (ui-suggest.html)...')
   await buildSingleFileHtmlApp({
     entry: 'src/antigravity/suggest-app.tsx',
     title: 'MattSkillsDeck Suggestions',
     outFile: 'ui-suggest.html',
+  })
+
+  console.log('[build-antigravity] 6/6 打包单文件快捷状态条 MCP App (ui-status.html)...')
+  await buildSingleFileHtmlApp({
+    entry: 'src/antigravity/status-app.tsx',
+    title: 'MattSkillsDeck StatusBar',
+    outFile: 'ui-status.html',
   })
 
   console.log(`[build-antigravity] OK (v${meta.version}, ${Date.now() - t0}ms)`)

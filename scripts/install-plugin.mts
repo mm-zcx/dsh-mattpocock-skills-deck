@@ -35,6 +35,8 @@ function main(): void {
   const required = [
     'plugin.json',
     'mcp_config.json',
+    'hooks.json',
+    'hooks/sync-workspace.mjs',
     'assets/logo.svg',
     'rules/AGENTS.md',
     'skills',
@@ -42,6 +44,7 @@ function main(): void {
     'dist/mcp-server.mjs',
     'dist/ui-deck.html',
     'dist/ui-suggest.html',
+    'dist/ui-status.html',
   ]
   for (const item of required) assertExists(item)
 
@@ -51,6 +54,8 @@ function main(): void {
   const copyEntries = [
     'plugin.json',
     'mcp_config.json',
+    'hooks.json',
+    'hooks',
     'README.md',
     'rules',
     'skills',
@@ -76,11 +81,13 @@ function main(): void {
   const serverSize = (statSync(join(targetDir, 'dist', 'mcp-server.mjs')).size / 1024).toFixed(1)
   const deckSize = (statSync(join(targetDir, 'dist', 'ui-deck.html')).size / 1024).toFixed(1)
   const suggestSize = (statSync(join(targetDir, 'dist', 'ui-suggest.html')).size / 1024).toFixed(1)
+  const statusSize = (statSync(join(targetDir, 'dist', 'ui-status.html')).size / 1024).toFixed(1)
 
   console.log(`[install-plugin] 安装完成 → ${targetDir}`)
   console.log(`  - mcp-server.mjs : ${serverSize} KiB`)
   console.log(`  - ui-deck.html   : ${deckSize} KiB`)
   console.log(`  - ui-suggest.html: ${suggestSize} KiB`)
+  console.log(`  - ui-status.html : ${statusSize} KiB`)
 }
 
 main()
