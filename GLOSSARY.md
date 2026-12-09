@@ -528,3 +528,10 @@
 - **真机验证场景（scenario）**: 插件自己写的端到端验证脚本，用 `dsh-verify run` 跑一次就走完一条真实使用路径；真机验证检查是场景里的断言。本仓的场景脚本在 `verify/scenarios/` 下。 _Avoid_: 把它简称为「场景」，或与清单票里登记的「场景块」混用（那是登记进票、要人执行的验证条目，不是脚本）
 - **报告（report）**: 一次验证运行留下的记录（`run.json` 和摘要文件），列出每条真机验证检查的结果、退出码和证据位置。 _Avoid_: 把报告当证据本身（报告说跑了什么、结果如何，证据是能自己复核的原始材料）
 - **隔离（isolation）**: 真机验证用的实例与真实环境分开——复制 profile 起实例，真实 home 只读不写。 _Avoid_: 与「后端物理隔离」「空工作区隔离」混用（那两个说的是别的领域）
+
+## Sidecar 单核进程拓扑词条（2026-12-09 定版 · 地图 sidecar-refactor #00，讨论 #05）
+
+- **Sidecar Web 通道（Sidecar Web channel）**: 由 Antigravity 的 `SidecarApp` 托管、仅服务于右侧辅助面板的本机 HTTP 通道；端口由宿主动态分配、受宿主 Web 令牌管控，不承载内部工具转发接口。 _Avoid_: Sidecar 唯一接口、拿它同时给 MCP 代理调用
+- **Sidecar 内部 IPC 通道（Sidecar internal IPC channel）**: 由唯一 Sidecar 守护进程额外监听在 `127.0.0.1` 随机空闲端口、仅服务于同插件薄 MCP 代理的本机 HTTP 通道；与 Sidecar Web 通道在端口、鉴权令牌与协议面上完全隔离。 _Avoid_: 复用 Web 端口、进程内直调
+- **发现文件（IPC discovery file）**: 唯一 Sidecar 守护进程在启动就绪后原子写入插件持久化数据目录的运行实例名片，记录该次运行的进程号、实例标识、监听地址与当次随机鉴权令牌，供薄 MCP 代理定位与防进程号复用校验。 _Avoid_: 静态端口配置、持久不变的密钥文件
+- **薄 MCP 代理（thin MCP proxy）**: 不再包含宿主引擎、仅负责向大模型声明工具并将工单与状态栏请求经 Sidecar 内部 IPC 通道转发给唯一 Sidecar 守护进程的无状态 MCP 服务进程；Sidecar 不可达时只做短时建连退避后诚实报错，绝不回退为双核进程。 _Avoid_: 第二套宿主、带本地引擎兜底的 MCP Server
