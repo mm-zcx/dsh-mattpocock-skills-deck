@@ -33,7 +33,7 @@ type ChoiceStore = { rememberWorkspace(cwd: unknown, backendId: unknown): Promis
 type DecisionOutlet = { decideBackend(cwd: string, opts: unknown): Promise<any>; selectionFromOutlet?(o: unknown, describe: (id: string) => unknown): unknown }
 type DetExec = (cmd: any, args: any, opts: any, via: any) => Promise<any> // 只转交不读：真签名唯一在平台通道 detectionExec（platformChannel.ts），这里写 any 透传；写 typeof 查值会多出一条同层边
 type LogCtx = { fire(level: string, event: string, fields?: unknown): void; isEnabled(level: string): boolean } | null
-type Deps = { ctx: Ctx; DEFAULT_CWD: string; getPlatform(): Promise<Platform | null>; getTrackerRegistry(): Promise<Registry | null>; getWorkspaceStore(): Promise<WorkspaceStore>; getChoiceStore(): Promise<ChoiceStore | null>; getDecisionFn(): Promise<any>; getDetectionService?: unknown; canonicalKey(raw: string): Promise<string>; setCache(v: unknown): void; logCtx: LogCtx; timer?: any; detectionExec: DetExec; openSession?: (cwd: string, opts?: any) => Promise<any>; forgetWorkspaceRootCache?: () => Promise<unknown> | unknown }
+type Deps = { ctx?: Ctx | null; fs?: FsSvc | null; resolveSandboxPolicy?: (args: WfArgs | null, cwd: string) => { policy: unknown; sessionId: string }; DEFAULT_CWD: string; getPlatform(): Promise<Platform | null>; getTrackerRegistry(): Promise<Registry | null>; getWorkspaceStore(): Promise<WorkspaceStore>; getChoiceStore(): Promise<ChoiceStore | null>; getDecisionFn(): Promise<any>; getDetectionService?: unknown; canonicalKey(raw: string): Promise<string>; setCache(v: unknown): void; logCtx: LogCtx; timer?: any; detectionExec: DetExec; openSession?: (cwd: string, opts?: any) => Promise<any>; forgetWorkspaceRootCache?: () => Promise<unknown> | unknown }
 // timer 为什么还留着这个字段：装配点（src/host/index.ts）现在仍然把宿主计时器服务传进来，
 // 本文件自己不再用它——#1445 起上下文由会话组装，会话的公共上下文自带 timers（hostTimers 那一份）。
 // 字段留着是为了不改装配点的调用形状；等装配点一并收掉这个参数，这里再删。
@@ -50,7 +50,11 @@ type Deps = { ctx: Ctx; DEFAULT_CWD: string; getPlatform(): Promise<Platform | n
  * 反例：若 `handleBind` 在工作区只读或沙箱拒绝写入 `docs/agents/workspace.yaml` 时只写了本机记忆 `~/.dsh/mattskillsdeck/choices.json` 就返回 `ok: true`，界面会欺骗用户显示「已切换」，而下一轮判定不读本机记忆，刷新后又跳回旧后端。
  */
 export function createWorkspaceCwd(deps: Deps) {
-  const { ctx, DEFAULT_CWD, getPlatform, getTrackerRegistry, getWorkspaceStore, getChoiceStore, getDecisionFn, getDetectionService, canonicalKey, setCache, logCtx, openSession, forgetWorkspaceRootCache } = deps
+  const { ctx, fs: injectedFs, resolveSandboxPolicy: injectedResolveSandboxPolicy, DEFAULT_CWD, getPlatform, getTrackerRegistry, getWorkspaceStore, getChoiceStore, getDecisionFn, getDetectionService, canonicalKey, setCache, logCtx, openSession, forgetWorkspaceRootCache } = deps
+  function safeCtxGet(key: string): any {
+    if (!ctx || typeof ctx.get !== 'function') return undefined
+    try { return ctx.get(key) } catch { return undefined }
+  }
   // #176 + #190 修复：cwd 归一（绝对直通 + 相对尝试 fs.resolve + home 试探）
   // 根因：workspaces 服务在 client runtime 暴露的 item.path 可能是相对名（如 "matt-demo-markdown"），
   // 传给 wf.selection 后 select() 三级联中 markdown.matches 收到相对 cwd，plat.join(cwd,...) 仍是相对，
@@ -157,7 +161,7 @@ export function createWorkspaceCwd(deps: Deps) {
   async function handleSetupLayout(args: WfArgs) {
     const raw = (args && typeof args.cwd === 'string' && args.cwd.trim()) ? args.cwd : ''; if (!raw) { const v0 = args ? args.layout : undefined; return v0 == null ? { ok: true, cwd: '', layout: null, pickedAt: 0 } : { ok: false, cwd: '', error: 'not-stored' } }
     const cwd = await normCwd(raw); const v = args ? args.layout : undefined
-    const plat = await getPlatform().catch(function () { return null }); let f: FsSvc | null = ((plat && plat.fs) as FsSvc | null) || null; if (!f && ctx && typeof ctx.get === 'function') { try { f = ctx.get('fs') } catch (eG) { f = null } }
+    const plat = await getPlatform().catch(function () { return null }); let f: FsSvc | null = ((plat && plat.fs) as FsSvc | null) || injectedFs || null; if (!f) { f = (safeCtxGet('fs') as FsSvc | null) || null }
     const usable = !!(f && typeof f.resolve === 'function' && typeof f.readText === 'function' && typeof f.writeText === 'function'); let target = null; let rec = null
     if (usable && f) { /* usable 已含 f 非空，写出来只是过类型检查 */ try { target = await f.resolve(WORKSPACE_FILE_REL, { cwd: cwd }); rec = parseWorkspaceFile(await f.readText(target)) } catch (eR) {} }
     if (v == null) {
@@ -189,7 +193,7 @@ export function createWorkspaceCwd(deps: Deps) {
   async function readWorkspaceRecord(cwd: string) {
     let fsSvc: FsSvc | null = null
     try { const platform = await getPlatform(); fsSvc = ((platform && platform.fs) as FsSvc | null) || null } catch (eP) { fsSvc = null }
-    if (!fsSvc && ctx && typeof ctx.get === 'function') { try { fsSvc = ctx.get('fs') } catch (eG) { fsSvc = null } }
+    if (!fsSvc) fsSvc = injectedFs || (safeCtxGet('fs') as FsSvc | null) || null
     if (!fsSvc || typeof fsSvc.resolve !== 'function' || typeof fsSvc.readText !== 'function') return null
     // 新路径优先、老文件兼容读，与判定出口（src/tracker/detection/backendDecision.ts 的 readFileLayer）同一顺序。
     for (const rel of [WORKSPACE_FILE_REL, WORKSPACE_FILE_LEGACY_REL]) {
@@ -252,7 +256,9 @@ export function createWorkspaceCwd(deps: Deps) {
       }
       // #1048 收口补做：把日志出口一并递进去，这条电话的判定才留下结论线（与面板、deck 工具同源同形）。
       //   不递的后果是「用户在设置页选了后端、事后想查为什么是这个」，日志里查不到这一趟判定。
-      const o = await outlet.decideBackend(cwd, { registry: reg, platform: await getPlatform(), fs: ctx.get('fs'), caller: 'wf.selection', logCtx: logCtx }).catch(function () { return null })
+      const selectionPlat = await getPlatform().catch(function () { return null })
+      const selectionFs = ((selectionPlat && selectionPlat.fs) as FsSvc | null) || injectedFs || safeCtxGet('fs') || null
+      const o = await outlet.decideBackend(cwd, { registry: reg, platform: selectionPlat, fs: selectionFs, caller: 'wf.selection', logCtx: logCtx }).catch(function () { return null })
       const describeOf = function (id: string) { try { return reg.describe({ cwd: cwd }, id) } catch (eD) { return null } }
       // (#1625) 映射函数由 #1003 的装配约定挂在 decideBackend 函数自己身上（探测服务也是这么读的），
       //   装配结果这一层只带了 decideBackend 一格。两种形状都读：对象上直接给了就用对象的，没给就读函数身上那份。
@@ -304,8 +310,7 @@ export function createWorkspaceCwd(deps: Deps) {
     let fsSvc: FsSvc | null = null
     try {
       const platform = await getPlatform()
-      fsSvc = ((platform && platform.fs) as FsSvc | null) || null
-      if (!fsSvc && ctx && typeof ctx.get === 'function') { try { fsSvc = ctx.get('fs') } catch (eG) { fsSvc = null } }
+      fsSvc = ((platform && platform.fs) as FsSvc | null) || injectedFs || (safeCtxGet('fs') as FsSvc | null) || null
       if (!fsSvc || typeof fsSvc.resolve !== 'function' || typeof fsSvc.readText !== 'function' || typeof fsSvc.writeText !== 'function') {
         // 拿不到文件通道属于持久化边界的入口失败：记工作区散列与原因档，方便与外层 wf.bind 那一行对上。
         try { if (logCtx && typeof logCtx.fire === 'function') logCtx.fire('warn', 'host.call.fail', { method: _method, kind: 'bind', errorHash: hash8('no-fs'), cwdHash: hash8(String(cwd)), errorKind: 'no-channel' }) } catch (eL) {}
@@ -367,7 +372,7 @@ export function createWorkspaceCwd(deps: Deps) {
     const _migT0 = Date.now()
     try {
       const platform = await getPlatform().catch(function () { return null })
-      const fsSvc: FsSvc | null = ((platform && platform.fs) as FsSvc | null) || (ctx && typeof ctx.get === 'function' ? (function () { try { return ctx.get('fs') } catch (eG) { return null } })() : null)
+      const fsSvc: FsSvc | null = ((platform && platform.fs) as FsSvc | null) || injectedFs || (safeCtxGet('fs') as FsSvc | null) || null
       if (fsSvc && typeof fsSvc.resolve === 'function' && typeof fsSvc.readText === 'function') {
         try {
           const target = await fsSvc.resolve(WORKSPACE_FILE_REL, { cwd: key })
@@ -405,7 +410,7 @@ export function createWorkspaceCwd(deps: Deps) {
   function sessionById(sid: unknown) {
     if (!sid) return null
     try {
-      const svc = ctx.get('sessions')
+      const svc = safeCtxGet('sessions')
       if (!svc || typeof svc.get !== 'function') return null
       return svc.get(String(sid)) || null
     } catch (e) { return null }
@@ -415,7 +420,7 @@ export function createWorkspaceCwd(deps: Deps) {
   //   包含只在精确一个都没有时才用——顺序反了会让根会话被下面的子目录会话挤掉。
   function sessionsOfWorkspace(cwd: unknown, inside: unknown) {
     try {
-      const svc = ctx.get('sessions')
+      const svc = safeCtxGet('sessions')
       if (!svc || typeof svc.list !== 'function') return []
       const want = pathKeyOf(cwd)
       if (!want) return []
@@ -438,8 +443,11 @@ export function createWorkspaceCwd(deps: Deps) {
   // #652：传进来的 cwd 现在是工作区根，而子目录会话自己仍挂在子目录上，所以「按同一条目录找」之外
   //   还要能「按这个根找它下面的会话」（sessionsOfWorkspace 的第二个参数），否则子目录会话写文件拿不到政策。
   function resolveSandboxPolicy(args: WfArgs | null, cwd: string) {
+    if (typeof injectedResolveSandboxPolicy === 'function') {
+      try { return injectedResolveSandboxPolicy(args, cwd) } catch { return { policy: undefined, sessionId: '' } }
+    }
     try {
-      const svc = ctx.get('sandboxPolicy')
+      const svc = safeCtxGet('sandboxPolicy')
       if (!svc || typeof svc.resolve !== 'function') return { policy: undefined, sessionId: '' }
       const _sid = args && args.sessionId // #1305：调用方给了会话号就只认它；宿主不认识它当没许可，不拿「唯一活会话」顶替（顶替等于把别的会话的许可借给这次写）
       let session = sessionById(_sid)

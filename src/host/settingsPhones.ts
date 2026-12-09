@@ -120,31 +120,29 @@ export function createSettingsPhones(deps?: any): any {
   const writeLocalSettings = input.writeLocalSettings
   const logCtx = input.logCtx || null
   const fsPort = input.fs || null
+  const onSettingsChanged = typeof input.onSettingsChanged === 'function' ? input.onSettingsChanged : null
+  const disableGlobalBus = input.disableGlobalBus === true || onSettingsChanged !== null
+  // 注入内存事件总线回调或 disableGlobalBus 时绝不碰 DECK_SETTINGS_BUS_SLOT，仅旧宿主沿用。
+  function emitSettingsSnapshot(value?: any): void {
+    if (onSettingsChanged) { try { onSettingsChanged(value) } catch (eListen) {} }
+    if (!disableGlobalBus) publishSettingsSnapshot(value)
+  }
 
-  // 系统文件直连的默认实现，门禁可以传假文件进来替换它。
-  // 读映射成读文件，写映射成写文件，建目录映射成递归建目录，删文件映射成删文件。
+  // 系统文件直连的默认实现，门禁可传假文件替换，也兼容 Native FsPort（readText/writeText）。
   const sysFs = fsPort || { readFile: nodeReadFile, writeFile: nodeWriteFile, mkdir: nodeMkdir, unlink: nodeUnlink }
-
-  // 给适配器用的文件读写口，形状与测试里的内存假文件系统一致。
-  // 这里只做映射，不吞错，缺席与否由适配器按两种失败码判定。
   function buildIo() {
     return {
-      async readText(absPath?: any) {
-        return sysFs.readFile(String(absPath), 'utf8')
-      },
+      async readText(absPath?: any) { return typeof sysFs.readFile === 'function' ? sysFs.readFile(String(absPath), 'utf8') : sysFs.readText(String(absPath)) },
       async writeText(absPath?: any, text?: any) {
-        await sysFs.writeFile(String(absPath), String(text), 'utf8')
+        if (typeof sysFs.writeFile === 'function') await sysFs.writeFile(String(absPath), String(text), 'utf8')
+        else await sysFs.writeText(String(absPath), String(text))
       },
-      async mkdir(dirPath?: any) {
-        await sysFs.mkdir(String(dirPath), { recursive: true })
-      },
-      async rm(absPath?: any) {
-        await sysFs.unlink(String(absPath))
-      },
+      async mkdir(dirPath?: any) { await sysFs.mkdir(String(dirPath), { recursive: true }) },
+      async rm(absPath?: any) { await sysFs.unlink(String(absPath)) },
       // #1802：只在文件不存在时创建（WX 独占创建），用来做跨进程写设置的文件锁。
-      // 假文件系统不一定实现 flag 语义，但写文件与删文件照样能跑，锁退化成进程内串行，不影响正确性。
       async createExclusive(absPath?: any, text?: any) {
-        await sysFs.writeFile(String(absPath), String(text), { encoding: 'utf8', flag: 'wx' })
+        if (typeof sysFs.writeFile === 'function') await sysFs.writeFile(String(absPath), String(text), { encoding: 'utf8', flag: 'wx' })
+        else await nodeWriteFile(String(absPath), String(text), { encoding: 'utf8', flag: 'wx' })
       },
     }
   }
@@ -196,7 +194,7 @@ export function createSettingsPhones(deps?: any): any {
     buildIo: buildIo,
     readLocalSettings: readLocalSettings,
     writeLocalSettings: writeLocalSettings,
-    publishSettingsSnapshot: publishSettingsSnapshot,
+    publishSettingsSnapshot: emitSettingsSnapshot,
     mapSettingsKind: mapSettingsKind,
     readonlyUpgrade: readonlyUpgrade,
   })
@@ -213,7 +211,7 @@ export function createSettingsPhones(deps?: any): any {
     }
     if (raw && raw.ok === true) {
       // #1612：读成功就把这份归一后的设置文档发布给 deck 工具闸门（闸门据此决定哪些工作区要收掉 deck 工具）。
-      publishSettingsSnapshot(raw.value)
+      emitSettingsSnapshot(raw.value)
       return { ok: true, value: raw.value, warnings: raw.warnings || [], readonly: raw.readonly === true, from: raw.from || 'yaml', contentHash: settingsContentHash(raw.value) }
     }
     const reason = String((raw && raw.reason) || 'env')
@@ -251,7 +249,7 @@ export function createSettingsPhones(deps?: any): any {
       }
       if (made && made.ok === true) {
         // #1612：写成功同样发布一次 —— 用户刚改的 deckTools 要让闸门立刻跟上，不必等下一次读设置。
-        publishSettingsSnapshot(inputValue)
+        emitSettingsSnapshot(inputValue)
         return { ok: true, from: made.from || 'yaml', warnings: made.warnings || [] }
       }
       const reason = String((made && made.reason) || 'env')

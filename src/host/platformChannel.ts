@@ -57,7 +57,7 @@ interface WorkspaceHandle { cwd?: string; refId?: string }
 interface TrackerRegistry {
   register(mod: unknown): unknown
   select(handle: WorkspaceHandle, ctx: unknown): Promise<unknown>
-  on(event: string, fn: (evt: { id?: string }) => void): unknown
+  on(event: any, fn: (evt: any) => void): unknown
 }
 /** 工作区选择结果的缓存（src/tracker/detection/workspaceStore.ts 的产出）：本文件只用到这几个成员。 */
 interface WorkspaceStore {
@@ -102,12 +102,19 @@ interface DecisionFnModule { decideBackend: ((...a: unknown[]) => unknown) | nul
 /** 宿主侧那份「人选的后端」记忆（src/host/choiceStore.ts 的产出）：本文件只把它原样转交给接线处。 */
 type ChoiceStore = Awaited<ReturnType<typeof import('./choiceStore.js')['createChoiceStoreForHost']>>
 
-/** 接线处注入的依赖。 */
+/** 接线处注入的依赖：同时支持直接注入原生端口与实例（A 组去壳）及旧版 HostCtx。 */
 interface Deps {
-  ctx: { get(key: string): unknown; set?(key: string, value: unknown): unknown }
-  subprocess: { spawn(opts: { argv: string[]; cwd: string; stdio: unknown; graceMs: number }): SpawnHandle }
-  timer: HostTimerService
+  ctx?: { get(key: string): unknown; set?(key: string, value: unknown): unknown } | null
+  subprocess: {
+    spawn(opts: { argv: string[]; cwd: string; stdio: any; graceMs: number }): SpawnHandle
+    resolveExecutable?(name: string): Promise<string | null>
+  }
+  timer: HostTimerService | { setTimeout(fn: () => void, ms: number): () => void; setInterval(fn: () => void, ms: number): () => void; delay?(ms: number): Promise<void> }
   fs?: unknown
+  platform?: PlatformService | null
+  trackerRegistry?: TrackerRegistry | null
+  homedir?: () => string
+  envVars?: Record<string, string | undefined>
   DEFAULT_CWD: string
   TIMEOUT_MS: number
   getMattSkillProbeNames(): Promise<string[]> | string[]
@@ -149,7 +156,45 @@ export function selectSkillProbeNames(allNames: unknown, chainNames: unknown, sc
  * 反例：若在 `workspaceCwd.ts` 和 `platformChannel.ts` 里各自调用 `createChoiceStoreForHost` 新建本机记忆实例，两个窗口同时切换后端时就会绕开单队列串行化，后写的一方直接覆盖先写一方的 `~/.dsh/mattskillsdeck/choices.json`。
  */
 export function createPlatformChannel(deps: Deps) {
-  const { ctx, subprocess, timer, fs, DEFAULT_CWD, TIMEOUT_MS, getMattSkillProbeNames, getChainSkillNames, probeSkill, logCtx, gate, getGate } = deps
+  const { ctx, subprocess, timer, fs, platform: injectedPlatform, trackerRegistry: injectedRegistry, homedir, envVars, DEFAULT_CWD, TIMEOUT_MS, getMattSkillProbeNames, getChainSkillNames, probeSkill, logCtx, gate, getGate } = deps
+  function safeCtxGet(key: string): unknown {
+    if (!ctx || typeof ctx.get !== 'function') return undefined
+    try { return ctx.get(key) } catch { return undefined }
+  }
+  function safeCtxSet(key: string, value: unknown): void {
+    if (!ctx || typeof ctx.set !== 'function') return
+    try { ctx.set(key, value) } catch {}
+  }
+  const normalizedTimer: HostTimerService = (timer && typeof (timer as HostTimerService).timeout === 'function')
+    ? (timer as HostTimerService)
+    : ({
+        timeout(fnOrMs: number | (() => void), ms?: number) {
+          if (typeof fnOrMs === 'number') {
+            if (timer && typeof (timer as { delay?: (ms: number) => Promise<void> }).delay === 'function') {
+              return (timer as { delay: (ms: number) => Promise<void> }).delay(fnOrMs)
+            }
+            return new Promise<void>(function (resolve) {
+              if (timer && typeof (timer as { setTimeout?: (fn: () => void, ms: number) => unknown }).setTimeout === 'function') {
+                (timer as { setTimeout: (fn: () => void, ms: number) => unknown }).setTimeout(resolve, fnOrMs)
+              } else {
+                globalThis.setTimeout(resolve, fnOrMs)
+              }
+            })
+          }
+          if (timer && typeof (timer as { setTimeout?: (fn: () => void, ms: number) => () => void }).setTimeout === 'function') {
+            return (timer as { setTimeout: (fn: () => void, ms: number) => () => void }).setTimeout(fnOrMs, ms ?? 0)
+          }
+          const id = globalThis.setTimeout(fnOrMs, ms ?? 0)
+          return () => globalThis.clearTimeout(id)
+        },
+        interval(fn: () => void, ms: number) {
+          if (timer && typeof (timer as { setInterval?: (fn: () => void, ms: number) => () => void }).setInterval === 'function') {
+            return (timer as { setInterval: (fn: () => void, ms: number) => () => void }).setInterval(fn, ms)
+          }
+          const id = globalThis.setInterval(fn, ms)
+          return () => globalThis.clearInterval(id)
+        },
+      } as unknown as HostTimerService)
   // #494 O1：旧文本通道退役——backend.diagnostic 不再产生（github 房内零调用；残留 ctx.log.* 调用自动静默，gitlab 房由本房 O 票另行结构化）。房内埋点只走 logEvent/isEnabled。
   // #927：闸可能比本通道晚一步就位（刷新接线要到插件起步时才建好），所以每次报账现问一次：
   // 拿到就用，还没有就什么都不做。写成一次性快照的话，先建好的那一路会永远拿不到闸。
@@ -179,7 +224,11 @@ export function createPlatformChannel(deps: Deps) {
       if (_trackerRegistryInit) return _trackerRegistryInit
       _trackerRegistryInit = (async () => {
         try {
-          const injected = ctx.get('trackerRegistry') as TrackerRegistry | null | undefined
+          if (injectedRegistry && typeof injectedRegistry.select === 'function') {
+            _trackerRegistry = injectedRegistry
+            return _trackerRegistry
+          }
+          const injected = safeCtxGet('trackerRegistry') as TrackerRegistry | null | undefined
           if (injected && typeof injected.select === 'function') { _trackerRegistry = injected; return _trackerRegistry }
         } catch {}
         try {
@@ -197,7 +246,7 @@ export function createPlatformChannel(deps: Deps) {
           const builtinModules = await builtinsMod.loadBuiltinBackendModules()
           for (const m of builtinModules) try { reg.register(m) } catch {}
           _trackerRegistry = reg
-          try { ctx.set && ctx.set('trackerRegistry', reg) } catch {}
+          safeCtxSet('trackerRegistry', reg)
           return reg
         } catch (e) {
           // 回落：空 registry（仅 explicit 能力）
@@ -225,12 +274,18 @@ export function createPlatformChannel(deps: Deps) {
       if (_platform) return _platform
       if (_platformInit) return _platformInit
       _platformInit = (async () => {
-        const injected = ctx.get('platform') as PlatformService | null | undefined
+        if (injectedPlatform && typeof injectedPlatform.getHome === 'function' && injectedPlatform.path) {
+          return injectedPlatform
+        }
+        const injected = safeCtxGet('platform') as PlatformService | null | undefined
         if (injected && typeof injected.getHome === 'function' && injected.path) return injected
         try {
           const platMod = await import('./platform/index.js')
           const createPlatform = platMod.createPlatform || (platMod as { default?: unknown }).default
-          if (typeof createPlatform === 'function') return createPlatform(ctx) as unknown as PlatformService
+          if (typeof createPlatform === 'function') {
+            const platInput = ctx ?? { subprocess, fs, timer: normalizedTimer, homedir, envVars }
+            return createPlatform(platInput) as unknown as PlatformService
+          }
         } catch {}
         let nodePath: PathModule | null = null
         let nodeOs: OsModule | null = null
@@ -246,8 +301,10 @@ export function createPlatformChannel(deps: Deps) {
         }
         const osName = (nodeOs.platform ? nodeOs.platform() : 'win32')
         const pathImpl = osName === 'win32' ? nodePath.win32 : nodePath.posix
-        const envSrc: Record<string, string | undefined> = (typeof process !== 'undefined' && process.env) ? process.env : {}
-        const homedirFn = () => { try { return nodeOs.homedir() } catch { return '' } }
+        const envSrc: Record<string, string | undefined> = envVars || ((typeof process !== 'undefined' && process.env) ? process.env : {})
+        const homedirFn = () => {
+          try { return typeof homedir === 'function' ? homedir() : nodeOs.homedir() } catch { return '' }
+        }
         const WIN32_GUARD_RE = /^[A-Za-z]:/
         let cachedHome: string | null | undefined
         const getHomeInner = async (): Promise<string | null> => {
@@ -278,12 +335,14 @@ export function createPlatformChannel(deps: Deps) {
         })
         async function resolveExec(name: string): Promise<string | null> {
           const mapped = osName === 'win32' && name === 'cmd' ? 'cmd.exe' : name
-          const subprocessSvc = ctx.get('subprocess') as { resolveExecutable(name: string): Promise<string | null> } | null | undefined
+          const subprocessSvc = (subprocess && typeof subprocess.resolveExecutable === 'function'
+            ? subprocess
+            : safeCtxGet('subprocess')) as { resolveExecutable(name: string): Promise<string | null> } | null | undefined
           try { return await subprocessSvc!.resolveExecutable(mapped) } catch (e) {
             if (name === 'gh') {
               const fb = envSrc.DSH_GH_PATH || ''
               if (!fb) throw e
-              const fss = ctx.get('fs') as { lstat?(p: string): Promise<unknown> } | null | undefined
+              const fss = (fs ?? safeCtxGet('fs')) as { lstat?(p: string): Promise<unknown> } | null | undefined
               if (!fss || typeof fss.lstat !== 'function') throw e
               try { const info = await fss.lstat(fb); if (info) return fb } catch {}
             }
@@ -291,7 +350,7 @@ export function createPlatformChannel(deps: Deps) {
           }
         }
         const resolveExecutable = async (name: string): Promise<string | null> => { try { return await resolveExec(name) } catch { return null } }
-        const fss = ctx.get('fs')
+        const fss = fs ?? safeCtxGet('fs')
         const envView = Object.freeze({ get(k: string): string | undefined { return envSrc[k] }, has(k: string): boolean { return k in envSrc } })
         return Object.freeze({ os: osName, getHome: getHomeInner, path: pathObj, resolveExecutable, fs: fss, env: envView })
       })()
@@ -395,7 +454,7 @@ export function createPlatformChannel(deps: Deps) {
       try {
         outcome = await Promise.race([
           handle.done,
-          timer.timeout(timeoutMs).then(function () { try { handle.terminate() } catch (e2) {} return { exitCode: -1, signal: 'timeout' } }),
+          normalizedTimer.timeout(timeoutMs).then(function () { try { handle.terminate() } catch (e2) {} return { exitCode: -1, signal: 'timeout' } }),
           abortP,
         ])
       } catch (e) {
@@ -423,7 +482,7 @@ export function createPlatformChannel(deps: Deps) {
       const registry = await getTrackerRegistry()
       const platform = await getPlatform()
       const ws = await getWorkspaceStore()
-      const fsSvc = ctx.get('fs')
+      const fsSvc = fs ?? (platform && (platform as { fs?: unknown }).fs) ?? safeCtxGet('fs')
       try {
         const mod = await import('../tracker/detection/detectionService.js')
         // 动态 import 的那份模块，工厂签名在编译期拿不到；这里按「收一个依赖对象」收着用，
@@ -458,7 +517,7 @@ export function createPlatformChannel(deps: Deps) {
         }
         // #683（F1）：判定链要读宿主侧那份记忆（用户选的后端按工作区记着），实例由 index.js 单点持有 ——
         //   那条读-改-写队列必须全进程只有一条，不能在这里另建一份。
-        _detectionService = create({ registry, getPlatform, getFs: () => fsSvc, getTimers: () => hostTimers(timer), workspaceStore: ws, skillProbe, resolveRepoHandle: async (h: WorkspaceHandle) => ({ cwd: h.cwd || '', refId: h.refId || '' }), exec: detectionExec, getChoiceStore: getChoiceStore, logCtx: logCtx, decideBackend: decideBackend })
+        _detectionService = create({ registry, getPlatform, getFs: () => fsSvc, getTimers: () => hostTimers(normalizedTimer), workspaceStore: ws, skillProbe, resolveRepoHandle: async (h: WorkspaceHandle) => ({ cwd: h.cwd || '', refId: h.refId || '' }), exec: detectionExec, getChoiceStore: getChoiceStore, logCtx: logCtx, decideBackend: decideBackend })
       } catch (e) {
         // 兜底：最小二联（explicit → matches）不含 preflight/skill
         _detectionService = {
@@ -468,7 +527,7 @@ export function createPlatformChannel(deps: Deps) {
             const expFn = (expMod.detectExplicit || (expMod as { default?: unknown }).default) as (h: WorkspaceHandle, c: unknown, r: unknown) => Promise<{ selection?: unknown; raw?: unknown; parsed?: unknown }>
             const exp = await expFn(handle, { platform: plat, cwd: handle.cwd, fs: fsSvc }, registry)
             let sel = exp.selection as { ref?: { refId?: string } } | null | undefined
-            if (!sel) { const ctx2 = { cwd: handle.cwd, platform: plat, fs: fsSvc, caller: 'detect', timers: hostTimers(timer) }; sel = await registry!.select(handle, ctx2) as { ref?: { refId?: string } } | null }
+            if (!sel) { const ctx2 = { cwd: handle.cwd, platform: plat, fs: fsSvc, caller: 'detect', timers: hostTimers(normalizedTimer) }; sel = await registry!.select(handle, ctx2) as { ref?: { refId?: string } } | null }
             return { handle, selection: sel, repoHandle: { cwd: handle.cwd || '', refId: (sel && sel.ref && sel.ref.refId) || '' }, explicit: { raw: exp.raw, parsed: exp.parsed }, preflight: null, skillProbes: null, at: Date.now() }
           }
         }

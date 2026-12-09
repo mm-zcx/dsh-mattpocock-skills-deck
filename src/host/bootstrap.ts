@@ -18,9 +18,12 @@ declare const process: { cwd?: () => string } | undefined
 // 为什么标成这样：进来的依赖只有 ctx 一件（读技能服务、日志服务与副作用托管），形状按本文件实际用到的三个成员写成最小；技能名单是字符串数组，读不到时用内联兜底顶上；随包目录的解析全走动态引用的 Node 内建模块，类型用 any 接住，运行时行为一字不变。
 // ---------------------------------------------------------------------------
 
-/** 组装函数收到的依赖：只有宿主上下文 ctx 一件（技能服务、日志服务与副作用托管都从它现取）。 */
+/** 组装函数收到的依赖：同时兼容旧版宿主上下文 ctx 与新版原生直传（A 组去壳）。 */
 interface BootstrapDeps {
-  ctx: any
+  ctx?: any
+  skills?: any
+  logger?: any
+  pluginRoot?: string
 }
 
 /** 组装产出的两个惰性加载器：技能名单与链条三项，都只在第一次调用时读文件。 */
@@ -30,19 +33,25 @@ export interface BootstrapPhones {
 }
 
 /**
- * 组装启动技底与技能名单（依赖全显式传入，只有 ctx）。
+ * 组装启动技底与技能名单（依赖全显式传入，无 ctx 也可纯工作）。
  *
  * 为什么：随包技能来源要在启动时尽早注册，而技能名单很大，惰性读能让不需要它的启动路径不付这笔钱。
  * 什么约定不能改：返回对象的两个字段名是调用点按名取的，改名调用点就拿不到。
  */
-export function createBootstrap(deps: BootstrapDeps): BootstrapPhones {
-  const { ctx } = deps as { ctx: any }
+export function createBootstrap(deps?: BootstrapDeps): BootstrapPhones {
+  const input = deps || {}
+  const ctx = input.ctx
+  function safeCtxGet(key: string): any {
+    if (!ctx || typeof ctx.get !== 'function') return undefined
+    try { return ctx.get(key) } catch { return undefined }
+  }
+  const injectedLogger = input.logger ?? safeCtxGet('logger')
     // === T2 #389 bundled 优先 provider（rank 350，盖过家目录旧副本，trustedHost，ctx.effect 托管）===
     // 零代码声明：无需 env 晚置，直接 registerProvider；list 返回 package/bundled-skills 的 27 个，rank 350 优先（家目录 400/500 旧副本被盖住，删项残留需手动清），bundled 随包消失
     // 选择 provider 而非 env 的依据见 R1 研究（env 构造时一次性读，晚置失效）；参见 docs/adr/20260828-skill-probe-union-channels.md 的 trustedHost 约束
     ;(() => {
       try {
-        const skills: any = ctx.get('skills')
+        const skills: any = input.skills ?? safeCtxGet('skills')
         if (!skills || typeof skills.registerProvider !== 'function') return
         ;(async () => {
           let bundledDir: string | null = null
@@ -51,6 +60,10 @@ export function createBootstrap(deps: BootstrapDeps): BootstrapPhones {
             const fsSync: any = await import('node:fs')
             const osMod: any = await import('node:os')
             const candidates: string[] = []
+            if (typeof input.pluginRoot === 'string' && input.pluginRoot.trim()) {
+              candidates.push(pathMod.resolve(input.pluginRoot.trim(), 'skills'))
+              candidates.push(pathMod.resolve(input.pluginRoot.trim(), 'package/bundled-skills'))
+            }
             try {
               const envRoot = (typeof process !== 'undefined' && (process as any)?.env?.MATT_DECK_PLUGIN_ROOT) ? String((process as any).env.MATT_DECK_PLUGIN_ROOT).trim() : ''
               if (envRoot) candidates.push(pathMod.resolve(envRoot, 'skills'))
@@ -97,7 +110,7 @@ export function createBootstrap(deps: BootstrapDeps): BootstrapPhones {
             }
           } catch (e: unknown) { bundledDir = null }
           if (!bundledDir) {
-            try { ctx.get('logger')?.warn?.('[bundled] dir not found, skip provider') } catch {}
+            try { injectedLogger?.warn?.('[bundled] dir not found, skip provider') } catch {}
             return
           }
           function parseSkillRaw(raw: unknown): any {
@@ -174,7 +187,7 @@ export function createBootstrap(deps: BootstrapDeps): BootstrapPhones {
                   out.sort((a: any, b: any) => a.name.localeCompare(b.name))
                   return out
                 } catch (e: unknown) {
-                  try { ctx.get('logger')?.warn?.('[bundled] list failed: ' + String((e as any) && (e as any).message || e)) } catch {}
+                  try { injectedLogger?.warn?.('[bundled] list failed: ' + String((e as any) && (e as any).message || e)) } catch {}
                   return []
                 }
               },
@@ -213,8 +226,10 @@ export function createBootstrap(deps: BootstrapDeps): BootstrapPhones {
           let dispose: any = null
           try {
             dispose = skills.registerProvider(createBundledProvider)
-            try { ctx.effect(() => () => { try { dispose && dispose() } catch {} }) } catch {}
-            try { ctx.get('logger')?.info?.('[bundled] provider registered at ' + bundledDir + ' rank ' + BUNDLED_RANK) } catch {}
+            if (ctx && typeof ctx.effect === 'function') {
+              try { ctx.effect(() => () => { try { dispose && dispose() } catch {} }) } catch {}
+            }
+            try { injectedLogger?.info?.('[bundled] provider registered at ' + bundledDir + ' rank ' + BUNDLED_RANK) } catch {}
             console.log('[bundled] provider registered at ' + bundledDir + ' rank ' + BUNDLED_RANK + ' (27 skills expected)')
           } catch (e: unknown) {
             try { console.warn('[bundled] registerProvider failed ' + String((e as any) && (e as any).message || e)) } catch {}

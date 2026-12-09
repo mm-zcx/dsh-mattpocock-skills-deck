@@ -83,7 +83,7 @@ function blockedByRefsOf(blockers: any[]): any[] {
 }
 
 export function createMapTickets(deps?: any): any {
-  const { canonicalKey, selectEarly, isComposerSelection, getTrackerRegistry, getPlatform, ctx, DEFAULT_CWD, logCtx, groupTickets, getMapBody, detectionExec, openSession } = deps
+  const { canonicalKey, selectEarly, isComposerSelection, getTrackerRegistry, getPlatform, ctx, fs: injectedFs, DEFAULT_CWD, logCtx, groupTickets, getMapBody, detectionExec, openSession } = deps || {}
 
   function hash8(s?: any) { try { const t = String(s || ''); let h = 5381; for (let i = 0; i < t.length; i++) h = (((h << 5) + h + t.charCodeAt(i)) >>> 0); return ('0000000' + h.toString(16)).slice(-8) } catch (e) { return '00000000' } }
   // #1052 续：这一趟操作的编号，用来把宿主这一层的日志行与房间那一层的日志行串起来。
@@ -199,7 +199,9 @@ export function createMapTickets(deps?: any): any {
     // 进房之后一条房内日志都落不了（gh.exec、read.degraded、preflight.gate 全静默）。实测：宿主那层
     // host.call 记下了 opId，房间那层 0 行。两个钩子的形状与 src/host/issuePage.js 给 listPage 的那一份一致
     // （没有 logCtx 时：logEvent 静默、isEnabled 只放行错误与告警）。
-    const ctx2 = { cwd, opId: opId, platform: await getPlatform(), fs: ctx.get('fs'), exec: function(c?: any, a?: any, o?: any) { return detectionExec(c, a, o, 'map-tickets') }, logEvent: backendLogEvent, isEnabled: backendLogEnabled }
+    const plat2 = await getPlatform().catch(function () { return null })
+    const fsSvc2 = injectedFs ?? (plat2 && plat2.fs) ?? (ctx && typeof ctx.get === 'function' ? ctx.get('fs') : undefined)
+    const ctx2 = { cwd, opId: opId, platform: plat2, fs: fsSvc2, exec: function(c?: any, a?: any, o?: any) { return detectionExec(c, a, o, 'map-tickets') }, logEvent: backendLogEvent, isEnabled: backendLogEnabled }
     const res = await tracker.listSubIssues(repoRef, key, {}, ctx2)
     if (!res || res.ok !== true) {
       const err = (res && res.error) || { kind: 'network', message: '子票没取回来' }

@@ -64,7 +64,9 @@ type ReadDocResult = {
 // 中文译文（兄弟目录 bundled-skills-zh 下的同名文件）有就一起回：弹窗上的「中文」按钮据此出现，没有译文就不出现。
 // 英文原文照旧必回；译文缺失、读不动、超长都只是「没有译文」，不影响英文那一份。
 // 注意分寸：路径可以给界面显示与复制，但**日志里永远不写路径原文**（日志纪律另有其要求，两件事不冲突）。
-export function createSkillDoc(deps?: any): any {
+export function createSkillDoc(deps?: { pluginRoot?: string; homeDir?: string } | any): any {
+  const injectedPluginRoot = (deps && typeof deps.pluginRoot === 'string') ? deps.pluginRoot.trim() : ''
+  const injectedHomeDir = (deps && typeof deps.homeDir === 'string') ? deps.homeDir.trim() : ''
   const MAX_BYTES = 200000
   // #1522 方案 C（2026-10-25 人拍板）的三张表。它们是「正文里怎么写」到「随包里哪一份」的翻译，
   // 不是内容缓存；随包文件改名了这里就要跟着改，tests/verify-1522-skill-md-refs.ts 会当场报红。
@@ -111,6 +113,11 @@ export function createSkillDoc(deps?: any): any {
     const pathMod = mods.pathMod
     const osMod = mods.osMod
     const candidates: any[] = []
+    if (injectedPluginRoot) {
+      candidates.push(pathMod.resolve(injectedPluginRoot, 'skills'))
+      candidates.push(pathMod.resolve(injectedPluginRoot, 'bundled-skills'))
+      candidates.push(pathMod.resolve(injectedPluginRoot, 'package/bundled-skills'))
+    }
     try {
       const envRoot = (typeof process !== 'undefined' && process && process.env && typeof process.env.MATT_DECK_PLUGIN_ROOT === 'string') ? process.env.MATT_DECK_PLUGIN_ROOT.trim() : ''
       if (envRoot) {
@@ -131,6 +138,9 @@ export function createSkillDoc(deps?: any): any {
         }
       }
     } catch {}
+    if (injectedHomeDir) {
+      candidates.push(pathMod.join(injectedHomeDir, '.gemini/config/plugins/mattpocock-skills-deck/skills'))
+    }
     try {
       const home = osMod.homedir()
       if (home) {

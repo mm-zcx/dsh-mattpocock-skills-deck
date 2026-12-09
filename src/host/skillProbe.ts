@@ -34,7 +34,17 @@ import { isSkillCardValid, probeFsExists, directSkillCardRead, directPathExists,
 // 路径走域构建产物写法，值由 tests/verify-time-config.ts 看守一致。
 import { SKILL_LIST_CACHE_TTL_MS } from '../shared/time-config/src/values.js'
 export function createSkillProbe(deps?: any): any {
-  const { ctx, getPlatform, getWorkspaceStore, resetChainCache, resetChainCacheForKey, logCtx } = deps
+  const { ctx, skills: injectedSkills, fs: injectedFs, getPlatform, getWorkspaceStore, resetChainCache, resetChainCacheForKey, logCtx, onDispose } = deps || {}
+  function safeCtxGet(key: string): any {
+    if (!ctx || typeof ctx.get !== 'function') return undefined
+    try { return ctx.get(key) } catch { return undefined }
+  }
+  function dispose(): void {
+    try { if (typeof _skillsInvalidateSub === 'function') _skillsInvalidateSub() } catch {}
+    _skillsInvalidateSub = null
+    _disposeRegistered = false
+  }
+  let _disposeRegistered = false
     // 工作区与技能名只记短指纹，不记原始路径（日志白名单纪律，与仓里别处同一种取法）。
     function hash8(s?: any) { try { const t = String(s || ''); let h = 5381; for (let i = 0; i < t.length; i++) h = (((h << 5) + h + t.charCodeAt(i)) >>> 0); return ('0000000' + h.toString(16)).slice(-8) } catch { return '00000000' } }
     // #968 问到的结果短时记住多久（毫秒）。这里有一条不能改的约定：只记问到的（绿），问不到（红）
@@ -133,7 +143,7 @@ export function createSkillProbe(deps?: any): any {
     function ensureSkillsInvalidateSubscription() {
       if (_skillsInvalidateSub) return
       try {
-        const skills = ctx.get('skills')
+        const skills = injectedSkills ?? safeCtxGet('skills')
         if (!skills) return
         let off: any = null
         if (typeof skills.onDidInvalidate === 'function') {
@@ -149,7 +159,13 @@ export function createSkillProbe(deps?: any): any {
           try { off = skills.subscribe((detail?: any) => { invalidateSkillProbeCaches(detail) }); _skillsInvalidateSub = off } catch {}
         }
         if (_skillsInvalidateSub) {
-          try { ctx.effect(() => () => { try { if (typeof _skillsInvalidateSub === 'function') _skillsInvalidateSub(); } catch {} _skillsInvalidateSub = null }) } catch {}
+          if (ctx && typeof ctx.effect === 'function') {
+            try { ctx.effect(() => () => { dispose() }) } catch {}
+          }
+          if (!_disposeRegistered && typeof onDispose === 'function') {
+            _disposeRegistered = true
+            try { onDispose(dispose) } catch {}
+          }
         }
       } catch {}
     }
@@ -205,16 +221,19 @@ export function createSkillProbe(deps?: any): any {
         }
       } catch (eL) {}
     }
-    function safeHostFs() { try { return ctx.get('fs') } catch { return null } }
+    function safeHostFs() { return injectedFs ?? safeCtxGet('fs') ?? null }
     async function probeSkillInner(skillName?: any, lang?: any, cwd?: any) {
       try { ensureSkillsInvalidateSubscription() } catch {}
-      const skills = ctx.get('skills')
+      const skills = injectedSkills ?? safeCtxGet('skills')
       let found: any = null
       let foundPath: any = null
       let skillsError: any = null
       if (skills !== undefined && skills !== null) {
         try {
-          const res = await skills.get(skillName, cwd ? { cwd } : undefined)
+          // 新版原生 SkillLocatorPort 暴露 locate(name, { cwd })，旧版宿主 ctx.get('skills') 暴露 get(name, { cwd })
+          const res = typeof skills.locate === 'function'
+            ? await skills.locate(skillName, cwd ? { cwd } : undefined)
+            : await skills.get(skillName, cwd ? { cwd } : undefined)
           if (res) {
             found = res
             if (typeof res === 'object') {
@@ -297,5 +316,5 @@ export function createSkillProbe(deps?: any): any {
       return { ok: false, level: 'bad', detail: reason.detail + ev, hint: reason.hint, repo: null, reason: 'missing', channels: allCh }
     }
     // #968 失效广播收口对外可调用：带工作区只清那一桶，不带才全清（调用方把广播里带来的范围原样传进来即可）。
-    return { probeSkill, lightProbeReason, probeFsExists, directSkillCardRead, directPathExists, findProjectRootDir, probeCardViaFs, probeCardViaDirect, evidenceSummary, isSkillCardValid, invalidateSkillProbeCaches }
+    return { probeSkill, lightProbeReason, probeFsExists, directSkillCardRead, directPathExists, findProjectRootDir, probeCardViaFs, probeCardViaDirect, evidenceSummary, isSkillCardValid, invalidateSkillProbeCaches, dispose }
 }

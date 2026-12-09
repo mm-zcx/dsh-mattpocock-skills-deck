@@ -39,7 +39,8 @@ interface IssuePageDeps {
   getTrackerRegistry: any
   getPlatform: any
   getRepoKey: any
-  ctx: any
+  ctx?: any
+  fs?: any
   DEFAULT_CWD: any
   detectionExec: any
   logCtx: any
@@ -54,7 +55,7 @@ interface IssuePageDeps {
  * 什么约定不能改：返回对象的两个字段名（handleIssuesPage 给调用点按名取，clientRowOf 给测试按名取），改名就拿不到。
  */
 export function createIssuePage(deps: IssuePageDeps): any {
-  const { normCwd, selectEarly, getTrackerRegistry, getPlatform, getRepoKey, ctx, DEFAULT_CWD, detectionExec, logCtx, openSession } = deps as any
+  const { normCwd, selectEarly, getTrackerRegistry, getPlatform, getRepoKey, ctx, fs: injectedFs, DEFAULT_CWD, detectionExec, logCtx, openSession } = deps as any
 
   // 在途去重表：key → Promise<回包>。settle 之后立即清掉（同一页翻第二次是要重新取的）。
   const inflight: Map<any, any> = new Map()
@@ -133,10 +134,12 @@ export function createIssuePage(deps: IssuePageDeps): any {
     if (!repoRef || !repoRef.refId) return { ok: false, error: { kind: 'env', message: '认不出这个工作区对应的仓库（缺远端信息），按页取票用不了' } }
     // 工作单元（effort）是寻址范围：带上就放进 ref（不带 = 全仓库，单工作单元的后端行为不变）。
     if (a.effortId !== undefined && a.effortId !== null && a.effortId !== '') repoRef.effortId = String(a.effortId)
+    const plat = await getPlatform().catch(function () { return null })
+    const fsSvc = injectedFs ?? (plat && plat.fs) ?? (ctx && typeof ctx.get === 'function' ? ctx.get('fs') : undefined)
     const opCtx: any = {
       cwd,
-      platform: await getPlatform(),
-      fs: ctx.get('fs'),
+      platform: plat,
+      fs: fsSvc,
       exec: function (c: any, ar: any, o: any): any { return detectionExec(c, ar, o, 'issuesPage') },
       logEvent: backendLogEvent,
       isEnabled: backendLogEnabled,

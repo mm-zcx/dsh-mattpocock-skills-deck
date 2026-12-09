@@ -42,13 +42,15 @@ interface LogSwitchSource {
   [key: string]: unknown
 }
 
-/** 建日志库时递进去的五件套，另加两格：开关来源（不传就沿用日志包自己的开关文件）与清理遗留文件用的文件口。 */
+/** 建日志库时递进去的五件套，另加开关来源、缓存目录直传、版本号与清理遗留文件用的文件口。 */
 interface LogFromPackageDeps {
   fs?: unknown
   timer?: unknown
   getCacheDir?: unknown
+  cacheDir?: string
   getPlatform?: unknown
   DEFAULT_CWD?: unknown
+  pluginVersion?: string
   switchSource?: LogSwitchSource
   fsPort?: LogFsPort
   [key: string]: unknown
@@ -136,11 +138,24 @@ export async function createLogFromPackage(deps: LogFromPackageDeps): Promise<un
   // 版本号只有一个出口（rpcChannel 的清单读取）：由装配处 index.ts 读好递进来（#1305）。
   //   本文件不自己去 import rpcChannel —— 宿主层的同层互引被 .dependency-cruiser.ts 的 same-layer-import-host 禁着。
   const pluginVersion = (typeof input.pluginVersion === 'string') ? input.pluginVersion : ''
+  const resolvedGetCacheDir = typeof input.getCacheDir === 'function'
+    ? input.getCacheDir
+    : (typeof input.cacheDir === 'string' && input.cacheDir ? () => input.cacheDir as string : input.getCacheDir)
+  // 原生 TimerPort 暴露 setTimeout/setInterval，而 dsh-log 认 timeout(fn, ms)；在此做无侵入适配。
+  const rawTimer = input.timer as { timeout?: unknown; setTimeout?: (fn: (...args: unknown[]) => void, ms: number) => unknown; setInterval?: (fn: (...args: unknown[]) => void, ms: number) => unknown } | null | undefined
+  const resolvedTimer = (rawTimer && typeof rawTimer.timeout !== 'function' && typeof rawTimer.setTimeout === 'function')
+    ? {
+        timeout: (fn: (...args: unknown[]) => void, ms: number) => rawTimer.setTimeout!(fn, ms),
+        ...(typeof rawTimer.setInterval === 'function'
+          ? { interval: (fn: (...args: unknown[]) => void, ms: number) => rawTimer.setInterval!(fn, ms) }
+          : {}),
+      }
+    : input.timer
   // #1432：开关来源接上了才把它递给日志包（包认得这一格之后，loadSwitch 调 get、setSwitch 调 set，完全不碰自己的开关文件）。
   const storeDeps: any = {
     fs: input.fs as never,
-    timer: input.timer as never,
-    getCacheDir: input.getCacheDir as never,
+    timer: resolvedTimer as never,
+    getCacheDir: resolvedGetCacheDir as never,
     getPlatform: input.getPlatform as never,
     DEFAULT_CWD: input.DEFAULT_CWD as never,
   }
@@ -198,7 +213,7 @@ export async function createLogFromPackage(deps: LogFromPackageDeps): Promise<un
     if (cacheDirRead) return cacheDirForLog
     cacheDirRead = true
     try {
-      cacheDirForLog = (typeof input.getCacheDir === 'function') ? await (input.getCacheDir as any)() : ''
+      cacheDirForLog = (typeof resolvedGetCacheDir === 'function') ? await (resolvedGetCacheDir as any)() : ''
     } catch (e) {
       cacheDirForLog = ''
     }

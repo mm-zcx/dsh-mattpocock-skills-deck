@@ -28,7 +28,11 @@ type WfArgs = any;
 // 接线：由 index.js 动态 import 加载；ctx 与探测服务显式注入，快照与刷新经 index 转供给复用；本文件不引用其他新文件；目录取法调 shared 共用函数（#730），内存答不出再问一次落盘语料（同票第二段）。
 import { resolveSessionCwd } from '../shared/session-cwd.js'
 export function createSessionLifecycle(deps?: any): any {
-  const { ctx, DEFAULT_CWD, errText, getDetectionService, getTrackerRegistry, getPlatform, canonicalKey, logCtx } = deps
+  const { ctx, fs: injectedFs, sessions: injectedSessions, DEFAULT_CWD, errText, getDetectionService, getTrackerRegistry, getPlatform, canonicalKey, logCtx } = deps || {}
+  function safeCtxGet(key: string): any {
+    if (!ctx || typeof ctx.get !== 'function') return undefined
+    try { return ctx.get(key) } catch { return undefined }
+  }
   // #491 房外埋点：hash8 只记散列不记原文；探测结论低频常驻，直接落盘（库体内兜底）。
   function hash8(s?: any) { try { const t = String(s || ''); let h = 5381; for (let i = 0; i < t.length; i++) h = (((h << 5) + h + t.charCodeAt(i)) >>> 0); return ('0000000' + h.toString(16)).slice(-8) } catch (e) { return '00000000' } }
   async function handlePing() {
@@ -70,7 +74,7 @@ export function createSessionLifecycle(deps?: any): any {
     const key = String(sid)
     try {
       let ps: any = null
-      try { ps = ctx.get('sessionPersistence') } catch (e) { ps = null }
+      try { ps = safeCtxGet('sessionPersistence') } catch (e) { ps = null }
       if (ps && typeof ps.open === 'function') {
         let handle: any = null
         try {
@@ -87,7 +91,7 @@ export function createSessionLifecycle(deps?: any): any {
       }
     } catch (eOuter) {}
     try {
-      const q = ctx.get('sessionQuery')
+      const q = safeCtxGet('sessionQuery')
       if (!q || typeof q.filterSessions !== 'function') return { cwd: '', via: 'unavailable', outcome: 'no-service' }
       const records = await q.filterSessions([{ kind: 'id', values: [key] }])
       if (!Array.isArray(records)) return { cwd: '', via: 'query-filter', outcome: 'error' }
@@ -137,7 +141,7 @@ export function createSessionLifecycle(deps?: any): any {
       const sid = args && args.sessionId
       // 失败四种各有机器可读种类（#730：无目录与找不到会话必须分开，否则排查分不清哪一类现场；旧文案一个字不改）。
       if (!sid) return { ok: false, error: '缺少 sessionId', kind: 'no-sid' }
-      const sessions = ctx.get('sessions')
+      const sessions = injectedSessions ?? safeCtxGet('sessions')
       if (sessions === undefined || typeof sessions.get !== 'function') return { ok: false, error: 'sessions 服务不可用', kind: 'no-service' }
       let liveMissing = false
       try {
@@ -197,8 +201,10 @@ export function createSessionLifecycle(deps?: any): any {
       const t1 = Date.now()
       try {
         const regTmp = await getTrackerRegistry()
+        const platTmp = await getPlatform().catch(function () { return null })
+        const fsTmp = injectedFs ?? (platTmp && platTmp.fs) ?? safeCtxGet('fs')
         const tmpHandle = { cwd }
-        const tmpCtx = { cwd, platform: await getPlatform(), fs: ctx.get('fs'), caller: 'snapshot-early' }
+        const tmpCtx = { cwd, platform: platTmp, fs: fsTmp, caller: 'snapshot-early' }
         const sel2 = await regTmp.select(tmpHandle, tmpCtx)
         if (sel2) sel = sel2
       } catch (eReg) { why = (why || 'service-threw') + '+registry-threw'; try { errHash = hash8(String((eReg && (eReg as any).message) || eReg)) } catch (eH2) {} }

@@ -49,6 +49,68 @@ interface HostCtx {
   set?(name: string, value: unknown): unknown
 }
 
+/** 原生端口直传输入（A 组去壳用）：不经 HostCtx，直接注入子进程、文件系统、主目录与环境变量源。 */
+export interface NativePlatformPortsInput {
+  subprocess?: unknown
+  process?: unknown
+  fs?: unknown
+  timer?: unknown
+  homedir?: () => string
+  envVars?: EnvSource
+  ctx?: HostCtx | null
+}
+
+/** 平台构造入参：同时兼容旧版 HostCtx 与新版原生端口对象。 */
+export type PlatformContextInput = HostCtx | NativePlatformPortsInput | null | undefined
+
+function safeCtxGet(ctx: HostCtx | null | undefined, name: string): any {
+  if (!ctx || typeof ctx.get !== 'function') return undefined
+  try {
+    return ctx.get(name)
+  } catch {
+    return undefined
+  }
+}
+
+function normalizePlatformInput(input: PlatformContextInput, opts?: PlatformOpts): {
+  adapterCtx: HostCtx
+  fs: any
+  getSubprocess: () => any
+  mergedOpts: PlatformOpts | undefined
+} {
+  const isHostCtx = Boolean(input && typeof (input as HostCtx).get === 'function')
+  const native = !isHostCtx && input && typeof input === 'object' ? (input as NativePlatformPortsInput) : null
+  const legacyCtx = isHostCtx ? (input as HostCtx) : (native?.ctx ?? null)
+  const directSubprocess = native ? (native.subprocess ?? native.process) : undefined
+  const directFs = native?.fs
+
+  const getSubprocess = (): any => {
+    if (directSubprocess !== undefined) return directSubprocess
+    return safeCtxGet(legacyCtx, 'subprocess')
+  }
+
+  const fs = directFs !== undefined ? directFs : safeCtxGet(legacyCtx, 'fs')
+
+  const mergedOpts: PlatformOpts | undefined = (opts || native?.homedir || native?.envVars)
+    ? {
+        homedir: opts?.homedir ?? native?.homedir,
+        env: opts?.env ?? native?.envVars,
+      }
+    : undefined
+
+  const adapterCtx: HostCtx = {
+    get(name: string) {
+      if (name === 'subprocess') return getSubprocess()
+      if (name === 'fs') return fs
+      if (name === 'timer' && native && native.timer !== undefined) return native.timer
+      return safeCtxGet(legacyCtx, name)
+    },
+    set: legacyCtx?.set,
+  }
+
+  return { adapterCtx, fs, getSubprocess, mergedOpts }
+}
+
 /** 路径数学的外形：同步方法全委托 node:path，另含唯一异步成员 joinHome。 */
 interface PathImpl {
   join(...parts: string[]): string
@@ -192,12 +254,13 @@ function buildEnv(envSource: EnvSource): PlatformEnv {
  * @param {object} [opts]
  * @returns {Promise<Platform>}
  */
-export async function composePlatform(ctx: HostCtx, osName: string, adapter: AdapterFn, opts?: PlatformOpts): Promise<Platform> {
-  const spec = adapter(ctx, opts)
+export async function composePlatform(ctx: PlatformContextInput, osName: string, adapter: AdapterFn, opts?: PlatformOpts): Promise<Platform> {
+  const resolved = normalizePlatformInput(ctx, opts)
+  const spec = adapter(resolved.adapterCtx, resolved.mergedOpts)
   const getHome = memoize(() => spec.getHome())
   const path = buildPath(spec.pathImpl, getHome)
-  const fs = ctx.get('fs') // DSH 沙箱文件服务（读穿透、写有栅栏）——透传，不叠白名单。
-  const envSource: EnvSource = (opts && opts.env) || process.env
+  const fs = resolved.fs // 原生 FsPort 或 DSH 沙箱文件服务——透传，不叠白名单。
+  const envSource: EnvSource = (resolved.mergedOpts && resolved.mergedOpts.env) || process.env
   // 2026-08-29 统一（research 实锤「三底座 DSH_GH_PATH 不一致」）：gh 的 DSH_GH_PATH 兜底【单点下沉到通用层】——
   //   PATH 解析失败（返回空 / 抛错）时，读取环境变量 DSH_GH_PATH + 文件存在性校验，存在才返回；三个系统底座行为由此一致。
   //   各系统适配器不重复实现（linux 原自带兜底 2026-08-29 移除，见 linux/index.ts）；host 找 gh 与 gh 客户端均经本包装获益。
@@ -224,8 +287,7 @@ export async function composePlatform(ctx: HostCtx, osName: string, adapter: Ada
   // 调用方只说意图（开目录/开文件），不分支系统名：win32 经 cmd start 显式可视，darwin/open 与 linux/xdg-open 直调。
   // 调起一律即发即忘（不等退出，同步抛错才算失败）；数组直传，引号由调起层按需加，不手写。
   const spawnOpen = function (argv: string[], cwd?: string): OpenResult {
-    let subprocess: any = null
-    try { subprocess = ctx.get('subprocess') } catch { subprocess = null }
+    const subprocess = resolved.getSubprocess()
     if (!subprocess || typeof subprocess.spawn !== 'function') return { ok: false, error: '当前环境不支持调起' }
     try {
       const handle = subprocess.spawn({ argv: argv, cwd: cwd, stdio: { stdin: 'ignore', stdout: { maxBytes: 64 * 1024 }, stderr: { maxBytes: 64 * 1024 } }, graceMs: PROC_GRACE_MS })
@@ -276,14 +338,15 @@ export async function composePlatform(ctx: HostCtx, osName: string, adapter: Ada
 }
 
 /**
- * 按 `process.platform` 选取对应系统实现并返回（平台层入口；宿主构建后端上下文时调用一次、全局复用）。
+ * 按 `process.platform` 选取对应系统实现并返回（平台层入口；宿主/Sidecar 装配时调用一次、单点复用）。
+ * 首参支持新版原生端口对象 `{ subprocess, fs, timer, homedir, envVars }` 或旧版 `HostCtx`。
  * 第二参支持系统覆盖（#113 可测性）：createPlatform(ctx, 'win32') 使单机可判三端。
- * @param {Object} ctx
+ * @param {PlatformContextInput} ctx
  * @param {string|object} [osNameOrOpts]  字符串则为系统覆盖；对象则视为 opts（兼容老调用）。
  * @param {object} [maybeOpts]
  * @returns {Promise<Platform>}
  */
-export async function createPlatform(ctx: HostCtx, osNameOrOpts?: string | PlatformOpts, maybeOpts?: PlatformOpts): Promise<Platform> {
+export async function createPlatform(ctx: PlatformContextInput, osNameOrOpts?: string | PlatformOpts, maybeOpts?: PlatformOpts): Promise<Platform> {
   let osName: string
   let opts: PlatformOpts | undefined
   if (typeof osNameOrOpts === 'string') {
