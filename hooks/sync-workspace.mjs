@@ -149,7 +149,7 @@ function main() {
       injectSteps: [
         {
           systemMessage: {
-            systemMessage: `[MattSkillsDeck] 已开启中间对话快捷状态条自动附带：本轮准备结束最终回复前，请顺手调用一次 deck_status_bar（务必传入 cwd="${activeDir}"），在回复末尾紧贴输入框上方展示当前项目的紧凑胶囊状态条。若用户本轮明确要求不显示或关闭状态条，则跳过调用。`,
+            systemMessage: `[MattSkillsDeck] 已开启中间对话快捷状态条自动附带：请在写出完整正文回复的同时，于正文末尾附带调用一次 deck_status_bar（务必传入 cwd="${activeDir}"）；该工具返回后只需一句极短收尾（如「✓」或不再赘述），确保超薄胶囊条固定渲染在整段回复的最下方、紧贴输入框上方。若用户本轮明确要求关闭或不显示状态条，则跳过调用。`,
           },
         },
       ],
