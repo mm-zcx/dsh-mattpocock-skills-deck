@@ -471,7 +471,7 @@ async function main(): Promise<void> {
         inputSchema: {
           type: 'object',
           properties: {
-            op: { type: 'string', enum: ['list', 'select', 'pin', 'unpin', 'refreshRoots'] },
+            op: { type: 'string', enum: ['list', 'select', 'syncHost', 'refreshRoots'] },
             cwd: { type: 'string' },
             view: { type: 'string', enum: ['aux_pane', 'global'] },
           },
@@ -500,16 +500,15 @@ async function main(): Promise<void> {
       // 1. 打开主面板
       if (name === 'open_matt_skills_deck') {
         await refreshMcpRoots()
-        if (typeof rawArgs.cwd === 'string' && rawArgs.cwd.trim()) {
-          await workspaces.recordToolCwd(rawArgs.cwd)
-          await workspaces.unpinCwd()
+        const explicitCwd = typeof rawArgs.cwd === 'string' && rawArgs.cwd.trim() ? rawArgs.cwd.trim() : undefined
+        if (explicitCwd) {
+          await workspaces.recordToolCwd(explicitCwd)
         }
-        const wsList = await workspaces.listWorkspaces({ view: 'aux_pane' })
+        const wsList = await workspaces.listWorkspaces({ view: 'aux_pane', currentCwd: explicitCwd })
         const payload = {
           version,
           activeCwd: wsList.activeCwd,
           hostCwd: wsList.hostCwd,
-          mode: wsList.mode,
           workspaces: wsList.workspaces,
           initialTab: typeof rawArgs.tab === 'string' ? rawArgs.tab : undefined,
           initialIssueNumber: typeof rawArgs.issueNumber === 'number' ? rawArgs.issueNumber : undefined,
@@ -795,23 +794,27 @@ async function main(): Promise<void> {
         }
       }
 
-      // 6. 仅界面可见：工作区列表、自动跟随、固定与切换
+      // 6. 仅界面可见：工作区列表与单标签页隔离切换
       if (name === 'deck_ui_workspaces') {
         const op = String(rawArgs.op || 'list')
         const view: WorkspaceView = rawArgs.view === 'global' ? 'global' : 'aux_pane'
-        if (op === 'list' || op === 'refreshRoots' || op === 'unpin') {
+        if (op === 'list' || op === 'refreshRoots' || op === 'syncHost') {
           await refreshMcpRoots()
         }
-        if (op === 'unpin') {
-          await workspaces.unpinCwd()
-        } else if ((op === 'select' || op === 'pin') && typeof rawArgs.cwd === 'string' && rawArgs.cwd.trim()) {
+        let selectedCwd: string | undefined
+        if ((op === 'select' || op === 'pin') && typeof rawArgs.cwd === 'string' && rawArgs.cwd.trim()) {
           if (view === 'global') {
-            await workspaces.selectGlobalCwd(rawArgs.cwd)
+            selectedCwd = await workspaces.selectGlobalCwd(rawArgs.cwd)
           } else {
-            await workspaces.pinCwd(rawArgs.cwd)
+            // aux_pane 单标签切换仅校验并写入最近列表，绝不修改全局共享状态导致其他项目串台
+            selectedCwd = await workspaces.touchWorkspace(rawArgs.cwd)
           }
         }
-        const wsList = await workspaces.listWorkspaces({ view })
+        const currentCwd =
+          op === 'syncHost'
+            ? undefined
+            : selectedCwd || (typeof rawArgs.cwd === 'string' && rawArgs.cwd.trim() ? rawArgs.cwd.trim() : undefined)
+        const wsList = await workspaces.listWorkspaces({ view, currentCwd })
         return {
           content: [{ type: 'text', text: wsList.activeCwd || '' }],
           structuredContent: { ok: true, ...wsList },

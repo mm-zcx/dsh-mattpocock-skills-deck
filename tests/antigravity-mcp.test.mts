@@ -278,7 +278,7 @@ test('Antigravity MCP Server 端到端全流程验证', async (t) => {
     assert.ok(typeof res.content?.[0]?.text === 'string' && res.content[0].text.includes('可接'))
   })
 
-  await t.test('9. hooks 同步、aux_pane 自动跟随当前对话、手动固定/取消固定与 global 视图隔离', async () => {
+  await t.test('9. hooks 同步、多项目标签页独立绑定不串台与 global 视图隔离', async () => {
     const projectA = path.join(tempRoot, 'project-alpha')
     const projectB = path.join(tempRoot, 'project-beta')
     await fsp.mkdir(projectA, { recursive: true })
@@ -295,29 +295,27 @@ test('Antigravity MCP Server 端到端全流程验证', async (t) => {
       assert.equal(r.stdout.trim(), '{}', `钩子必须输出合法空 JSON，实得：${r.stdout}`)
     }
 
-    // 1) global 视图先选定 mdWorkspace（写入 workspaces.json），绝不应锁死 aux_pane
+    // 1) global 视图先选定 mdWorkspace（写入 workspaces.json），绝不应锁死新打开的 aux_pane
     await client.callTool({
       name: 'deck_ui_workspaces',
       arguments: { op: 'select', view: 'global', cwd: mdWorkspace },
     })
 
-    // 2) 对话 A 启动，钩子上报 projectA → aux_pane 自动跟随 projectA
+    // 2) 对话 A 启动，钩子上报 projectA → 新打开的标签 A 自动绑定到 projectA
     runHook({
       hookEventName: 'SessionStart',
       conversationId: 'conv-a',
       cwd: projectA,
       workspacePaths: [projectA],
     })
-    const listA = (await client.callTool({
+    const tabAInit = (await client.callTool({
       name: 'deck_ui_workspaces',
       arguments: { op: 'list', view: 'aux_pane' },
     })) as any
-    assert.equal(listA.structuredContent?.activeCwd, path.resolve(projectA))
-    assert.equal(listA.structuredContent?.hostCwd, path.resolve(projectA))
-    assert.equal(listA.structuredContent?.mode, 'follow')
+    assert.equal(tabAInit.structuredContent?.activeCwd, path.resolve(projectA))
+    assert.equal(tabAInit.structuredContent?.hostCwd, path.resolve(projectA))
 
-    // 3) 切到对话 B（PreInvocation invocationNum=0 上报 projectB）→ aux_pane 自动切到 projectB
-    // 确保 mtimeMs 推进，避免文件系统时间戳同毫秒缓存
+    // 3) 切到对话 B（PreInvocation invocationNum=0 上报 projectB）
     await new Promise((r) => setTimeout(r, 30))
     runHook({
       hookEventName: 'PreInvocation',
@@ -326,43 +324,54 @@ test('Antigravity MCP Server 端到端全流程验证', async (t) => {
       cwd: projectB,
       workspacePaths: [projectB],
     })
-    const listB = (await client.callTool({
+
+    // 3a) 已绑定的标签 A 刷新列表（携带自己的 cwd: projectA）→ 仍保持在 projectA，绝不被对话 B 拖走！
+    const tabAStay = (await client.callTool({
+      name: 'deck_ui_workspaces',
+      arguments: { op: 'list', view: 'aux_pane', cwd: projectA },
+    })) as any
+    assert.equal(tabAStay.structuredContent?.activeCwd, path.resolve(projectA))
+    assert.equal(tabAStay.structuredContent?.hostCwd, path.resolve(projectB))
+
+    // 3b) 在对话 B 里新打开标签 B（未传 cwd）→ 自动绑定到 projectB
+    const tabBInit = (await client.callTool({
       name: 'deck_ui_workspaces',
       arguments: { op: 'list', view: 'aux_pane' },
     })) as any
-    assert.equal(listB.structuredContent?.activeCwd, path.resolve(projectB))
-    assert.equal(listB.structuredContent?.hostCwd, path.resolve(projectB))
-    assert.equal(listB.structuredContent?.mode, 'follow')
+    assert.equal(tabBInit.structuredContent?.activeCwd, path.resolve(projectB))
 
-    // 4) 用户在 aux_pane 手动固定到 projectA → 进入 pinned 态，不被 projectB 覆盖
-    const pinned = (await client.callTool({
+    // 4) 在标签 A 手动切换到 mdWorkspace → 仅返回 mdWorkspace 给标签 A，不影响其他标签页或 hostCwd
+    const tabASwitched = (await client.callTool({
       name: 'deck_ui_workspaces',
-      arguments: { op: 'pin', view: 'aux_pane', cwd: projectA },
+      arguments: { op: 'select', view: 'aux_pane', cwd: mdWorkspace },
     })) as any
-    assert.equal(pinned.structuredContent?.activeCwd, path.resolve(projectA))
-    assert.equal(pinned.structuredContent?.mode, 'pinned')
+    assert.equal(tabASwitched.structuredContent?.activeCwd, path.resolve(mdWorkspace))
 
-    // 5) 点击「恢复跟随」→ 立刻切回宿主当前对话 projectB
-    const unpinned = (await client.callTool({
+    // 确认标签 B 未受任何影响，且新建标签/syncHost 仍指向当前活跃对话 projectB
+    const tabBStill = (await client.callTool({
       name: 'deck_ui_workspaces',
-      arguments: { op: 'unpin', view: 'aux_pane' },
+      arguments: { op: 'list', view: 'aux_pane', cwd: projectB },
     })) as any
-    assert.equal(unpinned.structuredContent?.activeCwd, path.resolve(projectB))
-    assert.equal(unpinned.structuredContent?.mode, 'follow')
+    assert.equal(tabBStill.structuredContent?.activeCwd, path.resolve(projectB))
 
-    // 6) global 全页切换不影响 aux_pane 的 follow 模式
+    const synced = (await client.callTool({
+      name: 'deck_ui_workspaces',
+      arguments: { op: 'syncHost', view: 'aux_pane' },
+    })) as any
+    assert.equal(synced.structuredContent?.activeCwd, path.resolve(projectB))
+
+    // 5) global 全页切换不影响 aux_pane
     const globalSwitched = (await client.callTool({
       name: 'deck_ui_workspaces',
-      arguments: { op: 'select', view: 'global', cwd: mdWorkspace },
+      arguments: { op: 'select', view: 'global', cwd: projectA },
     })) as any
-    assert.equal(globalSwitched.structuredContent?.activeCwd, path.resolve(mdWorkspace))
+    assert.equal(globalSwitched.structuredContent?.activeCwd, path.resolve(projectA))
     assert.equal(globalSwitched.structuredContent?.view, 'global')
 
-    const auxAfterGlobal = (await client.callTool({
+    const freshAux = (await client.callTool({
       name: 'deck_ui_workspaces',
       arguments: { op: 'list', view: 'aux_pane' },
     })) as any
-    assert.equal(auxAfterGlobal.structuredContent?.activeCwd, path.resolve(projectB))
-    assert.equal(auxAfterGlobal.structuredContent?.mode, 'follow')
+    assert.equal(freshAux.structuredContent?.activeCwd, path.resolve(projectB))
   })
 })

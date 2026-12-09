@@ -1,12 +1,13 @@
 /**
- * src/antigravity/workspace-resolver.ts —— Antigravity 工作区自动跟随与最近目录管理
+ * src/antigravity/workspace-resolver.ts —— Antigravity 工作区解析与多标签隔离管理
  *
- * 将「宿主当前对话工作区」「用户手动固定」「历史最近目录」三层彻底分离：
- *   1. 右侧辅助面板（aux_pane）默认处于「跟随当前对话（follow）」模式：
- *      显式传入 cwd → 手动固定（仅当用户主动切换其他仓）→ 宿主实时信号
- *      （MCP roots[0] → hooks.json 上报的 host-workspace.json / 最近 deck_* 调用 cwd）→ 环境变量 → 最近目录兜底
- *   2. 左侧全局全页（global）无绑定对话，默认使用全局记忆目录 / 最近目录，且切换不影响 aux_pane 的跟随态。
- *   3. 持久化文件 workspaces.json 只保存最近目录列表与 global 视图偏好，绝不再锁死 aux_pane 对当前对话的自动跟随。
+ * 核心隔离原则（防止多个项目的聊天框互相串台）：
+ *   1. 全局 MCP Server 进程被 Antigravity 所有对话共享，因此服务端【绝不保存跨标签共享的 pinnedCwd / activeCwd】。
+ *   2. 每个右侧辅助面板（aux_pane）实例在前端各自持有自己的本地 tabCwd：
+ *      - 打开面板瞬间只按「宿主最新活动工作区（hostCwd）」初始化一次，随后该标签页永久绑定到自己的项目，
+ *        不会被其他项目的新对话轮询拖走。
+ *      - 在某个标签页内手动切换目录，只写入 recentCwds 历史供下拉列表复用，绝不影响其他已打开的标签页。
+ *   3. 左侧全局全页（global）无绑定对话，单独持久化 globalCwd 与 recentCwds 到 workspaces.json。
  */
 
 import * as fsSync from 'node:fs'
@@ -15,19 +16,16 @@ import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export type WorkspaceView = 'aux_pane' | 'global'
-export type WorkspaceMode = 'follow' | 'pinned'
 
 export interface WorkspaceEntryInfo {
   cwd: string
   name: string
-  source: 'host' | 'mcp-root' | 'pinned' | 'recent' | 'active'
+  source: 'host' | 'mcp-root' | 'recent' | 'active'
 }
 
 export interface WorkspaceListResult {
   activeCwd: string
   hostCwd: string
-  pinnedCwd: string
-  mode: WorkspaceMode
   view: WorkspaceView
   workspaces: WorkspaceEntryInfo[]
 }
@@ -89,7 +87,6 @@ export class WorkspaceResolver {
   private readonly storePath: string
   private readonly hookStatePath: string
   private globalCwd = ''
-  private pinnedCwd = ''
   private mcpRoots: string[] = []
   private recentCwds: string[] = []
   private hookState: HookWorkspaceState | null = null
@@ -193,7 +190,7 @@ export class WorkspaceResolver {
     }
   }
 
-  /** 接收 MCP 客户端通告的 roots 列表（实时覆盖，不锁死到手动固定态）。 */
+  /** 接收 MCP 客户端通告的 roots 列表。 */
   setMcpRoots(roots: Array<{ uri: string; name?: string }>): void {
     const next: string[] = []
     for (const r of roots || []) {
@@ -210,7 +207,7 @@ export class WorkspaceResolver {
     if (changed) void this.persist()
   }
 
-  /** 记录最近一次模型调用 deck_* / open_matt_skills_deck 携带的当前对话工作区提示（不触发手动固定）。 */
+  /** 记录最近一次模型调用 deck_* / open_matt_skills_deck 携带的当前对话工作区提示。 */
   async recordToolCwd(cwd: string): Promise<void> {
     await this.ensureLoaded()
     const norm = normalizePath(cwd)
@@ -248,33 +245,23 @@ export class WorkspaceResolver {
     return ''
   }
 
-  /** 右侧栏用户主动切换到某个项目：若切到与宿主相同的目录则自动保持跟随态，否则进入临时固定态。 */
-  async pinCwd(cwd: string): Promise<string> {
+  /**
+   * 校验目录并记入最近目录列表（供单标签页独立切换用）。
+   * 绝不写入跨标签共享的活动工作区，避免切一个项目把别的项目标签页一起拖走。
+   */
+  async touchWorkspace(cwd: string): Promise<string> {
     await this.ensureLoaded()
     const normalized = normalizePath(cwd)
     if (!normalized || !isExistingDir(normalized)) {
       throw new Error(`工作区目录不存在或不可访问：${cwd}`)
     }
-    const hostCwd = await this.getHostCwd()
-    if (hostCwd && samePath(normalized, hostCwd)) {
-      this.pinnedCwd = ''
-    } else {
-      this.pinnedCwd = normalized
+    if (this.addRecent(normalized)) {
+      await this.persist()
     }
-    this.globalCwd = normalized
-    this.addRecent(normalized)
-    await this.persist()
     return normalized
   }
 
-  /** 取消右侧栏的手动固定，立刻恢复自动跟随宿主当前对话工作区。 */
-  async unpinCwd(): Promise<string> {
-    await this.ensureLoaded()
-    this.pinnedCwd = ''
-    return this.resolveCwd(undefined, { view: 'aux_pane' })
-  }
-
-  /** 独立全局页（global）切换工作区：仅更新全局记忆与最近列表，不锁定右侧 aux_pane。 */
+  /** 独立全局页（global）切换工作区：仅更新 globalCwd 与最近列表，不影响任何 aux_pane 标签页。 */
   async selectGlobalCwd(cwd: string): Promise<string> {
     await this.ensureLoaded()
     const normalized = normalizePath(cwd)
@@ -285,11 +272,6 @@ export class WorkspaceResolver {
     this.addRecent(normalized)
     await this.persist()
     return normalized
-  }
-
-  /** 向后兼容别名：等同于 pinCwd。 */
-  async setActiveCwd(cwd: string): Promise<string> {
-    return this.pinCwd(cwd)
   }
 
   async resolveCwd(explicitCwd?: unknown, opts?: { view?: WorkspaceView }): Promise<string> {
@@ -309,29 +291,21 @@ export class WorkspaceResolver {
       return ''
     }
 
-    // aux_pane：手动固定优先于自动跟随；未固定时始终优先跟随宿主当前对话工作区
-    if (this.pinnedCwd && isExistingDir(this.pinnedCwd)) {
-      return this.pinnedCwd
-    }
-    if (hostCwd) {
-      return hostCwd
-    }
-    if (this.globalCwd && isExistingDir(this.globalCwd)) {
-      return this.globalCwd
-    }
-    if (this.recentCwds.length > 0 && isExistingDir(this.recentCwds[0])) {
-      return this.recentCwds[0]
-    }
+    if (hostCwd) return hostCwd
+    if (this.globalCwd && isExistingDir(this.globalCwd)) return this.globalCwd
+    if (this.recentCwds.length > 0 && isExistingDir(this.recentCwds[0])) return this.recentCwds[0]
     return ''
   }
 
-  async listWorkspaces(opts?: { view?: WorkspaceView }): Promise<WorkspaceListResult> {
+  async listWorkspaces(opts?: { view?: WorkspaceView; currentCwd?: string }): Promise<WorkspaceListResult> {
     await this.ensureLoaded()
     const view: WorkspaceView = opts?.view === 'global' ? 'global' : 'aux_pane'
     const hostCwd = await this.getHostCwd()
-    const pinnedValid = this.pinnedCwd && isExistingDir(this.pinnedCwd) ? this.pinnedCwd : ''
-    const mode: WorkspaceMode = view === 'aux_pane' && pinnedValid ? 'pinned' : 'follow'
-    const activeCwd = await this.resolveCwd(undefined, { view })
+    const tabCwd =
+      typeof opts?.currentCwd === 'string' && opts.currentCwd.trim() && isExistingDir(opts.currentCwd)
+        ? normalizePath(opts.currentCwd)
+        : ''
+    const activeCwd = tabCwd || (await this.resolveCwd(undefined, { view }))
 
     const seen = new Set<string>()
     const list: WorkspaceEntryInfo[] = []
@@ -344,14 +318,8 @@ export class WorkspaceResolver {
       list.push({ cwd: norm, name: path.basename(norm) || norm, source })
     }
 
-    if (view === 'aux_pane') {
-      if (pinnedValid) push(pinnedValid, 'pinned')
-      if (hostCwd) push(hostCwd, 'host')
-    } else {
-      if (activeCwd) push(activeCwd, 'active')
-      if (hostCwd) push(hostCwd, 'host')
-    }
-
+    if (activeCwd) push(activeCwd, hostCwd && samePath(activeCwd, hostCwd) ? 'host' : 'active')
+    if (hostCwd) push(hostCwd, 'host')
     for (const r of this.mcpRoots) push(r, 'mcp-root')
     if (this.hookState) {
       for (const p of this.hookState.workspacePaths) push(p, 'host')
@@ -361,8 +329,6 @@ export class WorkspaceResolver {
     return {
       activeCwd,
       hostCwd,
-      pinnedCwd: pinnedValid,
-      mode,
       view,
       workspaces: list,
     }

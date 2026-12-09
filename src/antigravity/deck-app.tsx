@@ -256,78 +256,62 @@ function DeckShell({ bridge }: { bridge: AntigravityUiBridge }) {
   const [, forceUpdate] = React.useReducer((x: number) => x + 1, 0)
   const [workspaces, setWorkspaces] = React.useState<WorkspaceOption[]>([])
   const [activeCwd, setActiveCwd] = React.useState<string>(bridge.getActiveCwd())
-  const [wsMode, setWsMode] = React.useState<'follow' | 'pinned'>(bridge.getWorkspaceMode())
   const [manualPath, setManualPath] = React.useState<string>('')
   const [showPathEditor, setShowPathEditor] = React.useState<boolean>(false)
   const [showSettings, setShowSettings] = React.useState<boolean>(false)
   const [showStatusBar, setShowStatusBar] = React.useState<boolean>(true)
   const [toast, setToast] = React.useState<string>('')
-  const syncInFlightRef = React.useRef<boolean>(false)
+  const refreshListInFlightRef = React.useRef<boolean>(false)
 
   const flashToast = React.useCallback((msg: string) => {
     setToast(msg)
     window.setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 2600)
   }, [])
 
-  const syncWorkspaces = React.useCallback(async () => {
-    if (syncInFlightRef.current) return
-    syncInFlightRef.current = true
+  // 仅刷新下拉候选列表（不改动本标签页已绑定的 activeCwd，杜绝多项目互相串台）
+  const refreshWorkspaceList = React.useCallback(async () => {
+    if (refreshListInFlightRef.current) return
+    refreshListInFlightRef.current = true
     try {
       const res = await bridge.listWorkspaces()
       setWorkspaces(res.workspaces)
-      setActiveCwd(res.activeCwd)
-      setWsMode(res.mode)
+      if (res.activeCwd) setActiveCwd(res.activeCwd)
     } catch {
-      // 轮询或切回焦点时的瞬时异常静默忽略
+      // 忽略瞬时异常
     } finally {
-      syncInFlightRef.current = false
+      refreshListInFlightRef.current = false
     }
   }, [bridge])
 
   React.useEffect(() => {
     const off1 = bridge.subscribe(() => {
       setActiveCwd(bridge.getActiveCwd())
-      setWsMode(bridge.getWorkspaceMode())
       forceUpdate()
     })
     const off2 = bridge.onInitialPayload((payload) => {
       if (Array.isArray(payload.workspaces)) setWorkspaces(payload.workspaces)
-      if (typeof payload.activeCwd === 'string') setActiveCwd(payload.activeCwd)
-      if (payload.mode === 'follow' || payload.mode === 'pinned') setWsMode(payload.mode)
+      if (typeof payload.activeCwd === 'string' && payload.activeCwd) setActiveCwd(payload.activeCwd)
       if (payload.initialTab === 'settings') setShowSettings(true)
     })
     const off3 = bridge.onOpenPanel(() => {
       setShowSettings(false)
     })
-    void syncWorkspaces()
+    void refreshWorkspaceList()
 
-    const onFocus = () => {
-      void syncWorkspaces()
-    }
     const onVisibility = () => {
       if (document.visibilityState === 'visible') {
-        void syncWorkspaces()
+        void refreshWorkspaceList()
       }
     }
-    window.addEventListener('focus', onFocus)
     document.addEventListener('visibilitychange', onVisibility)
-
-    // aux_pane 在页面可见时每 2 秒检查一次宿主工作区变化（切对话后自动跟上）
-    const timerId = window.setInterval(() => {
-      if (bridge.getViewMode() === 'aux_pane' && document.visibilityState === 'visible') {
-        void syncWorkspaces()
-      }
-    }, 2000)
 
     return () => {
       off1()
       off2()
       off3()
-      window.removeEventListener('focus', onFocus)
       document.removeEventListener('visibilitychange', onVisibility)
-      window.clearInterval(timerId)
     }
-  }, [bridge, syncWorkspaces])
+  }, [bridge, refreshWorkspaceList])
 
   const handleSelectWorkspace = async (cwd: string) => {
     const clean = cwd.trim()
@@ -336,24 +320,19 @@ function DeckShell({ bridge }: { bridge: AntigravityUiBridge }) {
       const res = await bridge.selectWorkspace(clean)
       setWorkspaces(res.workspaces)
       setActiveCwd(res.activeCwd)
-      setWsMode(res.mode)
       setShowPathEditor(false)
       setManualPath('')
-      if (bridge.getViewMode() === 'aux_pane' && res.mode === 'pinned') {
-        flashToast('已临时固定该项目，点击「恢复跟随」可切回跟随当前对话')
-      }
     } catch (err) {
       flashToast(err instanceof Error ? err.message : String(err))
     }
   }
 
-  const handleUnpinWorkspace = async () => {
+  const handleSyncToCurrentChat = async () => {
     try {
-      const res = await bridge.unpinWorkspace()
+      const res = await bridge.syncToHostWorkspace()
       setWorkspaces(res.workspaces)
       setActiveCwd(res.activeCwd)
-      setWsMode(res.mode)
-      flashToast(res.activeCwd ? `已恢复跟随当前对话：${res.activeCwd}` : '已恢复跟随当前对话')
+      flashToast(res.activeCwd ? `本面板已同步到当前活跃对话：${res.activeCwd}` : '尚未检测到活跃对话工作区')
     } catch (err) {
       flashToast(err instanceof Error ? err.message : String(err))
     }
@@ -415,32 +394,20 @@ function DeckShell({ bridge }: { bridge: AntigravityUiBridge }) {
           {workspaces.length === 0 && <option value="">未选择工作区…</option>}
           {workspaces.map((w) => (
             <option key={w.cwd} value={w.cwd}>
-              {w.source === 'host' || w.source === 'mcp-root' ? `[当前对话] ${w.name}` : w.name} — {w.cwd}
+              {w.name} — {w.cwd}
             </option>
           ))}
         </select>
 
         {viewMode === 'aux_pane' ? (
-          wsMode === 'pinned' ? (
-            <button
-              className="ag-deck-btn pinned"
-              onClick={() => void handleUnpinWorkspace()}
-              title="当前为手动固定项目，点击恢复自动跟随中间当前对话的工作区"
-            >
-              已固定 · 恢复跟随
-            </button>
-          ) : (
-            <button
-              className="ag-deck-follow-pill"
-              onClick={() => {
-                void syncWorkspaces().then(() => flashToast('已同步当前对话工作区'))
-              }}
-              title="正在自动跟随当前对话工作区，点击可立即重新检测"
-            >
-              <span className="ag-deck-follow-dot" />
-              <span>跟随当前</span>
-            </button>
-          )
+          <button
+            className="ag-deck-follow-pill"
+            onClick={() => void handleSyncToCurrentChat()}
+            title="本面板已独立绑定到当前项目（不与其他项目串台）；点击可主动同步到最近活跃对话的项目"
+          >
+            <span className="ag-deck-follow-dot" />
+            <span>同步当前对话</span>
+          </button>
         ) : (
           <span className="ag-deck-follow-pill" style={{ cursor: 'default' }} title="独立全局视图：使用最近工作区或手动切换">
             全局视图

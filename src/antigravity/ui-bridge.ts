@@ -23,18 +23,16 @@ import { z } from 'zod'
 
 export type SendMode = 'send' | 'context'
 export type WorkspaceView = 'aux_pane' | 'global'
-export type WorkspaceMode = 'follow' | 'pinned'
 
 export interface WorkspaceOption {
   cwd: string
   name: string
-  source: 'host' | 'mcp-root' | 'pinned' | 'recent' | 'active'
+  source: 'host' | 'mcp-root' | 'recent' | 'active'
 }
 
 export interface WorkspaceSnapshot {
   activeCwd: string
   hostCwd: string
-  mode: WorkspaceMode
   view: WorkspaceView
   workspaces: WorkspaceOption[]
 }
@@ -43,7 +41,6 @@ export interface InitialDeckPayload {
   version?: string
   activeCwd?: string
   hostCwd?: string
-  mode?: WorkspaceMode
   workspaces?: WorkspaceOption[]
   initialTab?: string
   initialIssueNumber?: number
@@ -72,7 +69,6 @@ export interface AntigravityUiBridge {
   setSendMode(mode: SendMode): void
   getCapabilities(): { canMessage: boolean; canContext: boolean; canOpenLink: boolean }
   getViewMode(): WorkspaceView
-  getWorkspaceMode(): WorkspaceMode
   getHostCwd(): string
   getActiveCwd(): string
   setActiveCwd(cwd: string): void
@@ -82,7 +78,7 @@ export interface AntigravityUiBridge {
   openExternalOrFile(target: string): Promise<void>
   listWorkspaces(): Promise<WorkspaceSnapshot>
   selectWorkspace(cwd: string): Promise<WorkspaceSnapshot>
-  unpinWorkspace(): Promise<WorkspaceSnapshot>
+  syncToHostWorkspace(): Promise<WorkspaceSnapshot>
   subscribe(fn: () => void): () => void
   onInitialPayload(fn: (payload: InitialDeckPayload) => void): () => void
   onOpenPanel(fn: () => void): () => void
@@ -151,9 +147,9 @@ export async function createAntigravityUiBridge(
   const app = new App({ name: 'MattSkillsDeck', version: '2.0.0' }, {})
 
   let currentTheme: 'light' | 'dark' = 'dark'
+  // 每个面板标签页独立持有自己的 activeCwd，首次打开绑定后绝不被其他项目的对话覆盖
   let activeCwd = ''
   let hostCwd = ''
-  let workspaceMode: WorkspaceMode = 'follow'
   let knownWorkspaces: WorkspaceOption[] = []
   let currentLocale = 'zh'
   let userPickedLocale = false
@@ -162,7 +158,6 @@ export async function createAntigravityUiBridge(
   const payloadListeners = new Set<(p: InitialDeckPayload) => void>()
   const openPanelListeners = new Set<() => void>()
   let lastInitialPayload: InitialDeckPayload | null = null
-  let syncWorkspacesNow: (() => Promise<WorkspaceSnapshot>) | null = null
 
   const notify = () => {
     for (const fn of listeners) {
@@ -203,9 +198,6 @@ export async function createAntigravityUiBridge(
       if (typeof sc.hostCwd === 'string') {
         hostCwd = sc.hostCwd
       }
-      if (sc.mode === 'follow' || sc.mode === 'pinned') {
-        workspaceMode = sc.mode
-      }
       if (Array.isArray(sc.workspaces)) {
         knownWorkspaces = sc.workspaces
       }
@@ -218,9 +210,6 @@ export async function createAntigravityUiBridge(
 
   app.onhostcontextchanged = (hostCtx: any) => {
     applyThemeFromContext(hostCtx)
-    if (syncWorkspacesNow) {
-      void syncWorkspacesNow().catch(() => {})
-    }
   }
 
   await app.connect()
@@ -301,30 +290,27 @@ export async function createAntigravityUiBridge(
     return caps.canMessage || caps.canContext ? 'aux_pane' : 'global'
   }
 
-  const applyWorkspaceSnapshot = (res: any): WorkspaceSnapshot => {
+  const applyWorkspaceSnapshot = (res: any, adoptActive: boolean): WorkspaceSnapshot => {
     const view = getViewMode()
-    const nextActive = typeof res?.activeCwd === 'string' ? res.activeCwd : ''
+    const serverActive = typeof res?.activeCwd === 'string' ? res.activeCwd : ''
     const nextHost = typeof res?.hostCwd === 'string' ? res.hostCwd : ''
-    const nextMode: WorkspaceMode = res?.mode === 'pinned' ? 'pinned' : 'follow'
     const nextList: WorkspaceOption[] = Array.isArray(res?.workspaces) ? res.workspaces : knownWorkspaces
+    const nextActive = adoptActive || !activeCwd ? serverActive || activeCwd : activeCwd
 
     const changed =
       nextActive !== activeCwd ||
       nextHost !== hostCwd ||
-      nextMode !== workspaceMode ||
       nextList.length !== knownWorkspaces.length ||
       nextList.some((w, i) => w.cwd !== knownWorkspaces[i]?.cwd || w.source !== knownWorkspaces[i]?.source)
 
     activeCwd = nextActive
     hostCwd = nextHost
-    workspaceMode = nextMode
     knownWorkspaces = nextList
     if (changed) notify()
 
     return {
       activeCwd,
       hostCwd,
-      mode: workspaceMode,
       view,
       workspaces: knownWorkspaces,
     }
@@ -332,12 +318,16 @@ export async function createAntigravityUiBridge(
 
   const fetchWorkspaces = async (): Promise<WorkspaceSnapshot> => {
     const view = getViewMode()
-    const res = await callAppTool('deck_ui_workspaces', { op: 'list', view })
-    return applyWorkspaceSnapshot(res)
+    const res = await callAppTool('deck_ui_workspaces', {
+      op: 'list',
+      view,
+      ...(activeCwd ? { cwd: activeCwd } : {}),
+    })
+    // 仅在尚未绑定项目时采纳初始目录；已绑定项目后只更新下拉列表与 hostCwd，绝不把当前标签页拖去别的项目
+    return applyWorkspaceSnapshot(res, false)
   }
-  syncWorkspacesNow = fetchWorkspaces
 
-  // 拉取初始工作区（aux_pane 默认自动跟随当前对话项目，global 默认最近使用记录）
+  // 仅在首次打开面板时初始化绑定当前对话的项目
   try {
     await fetchWorkspaces()
   } catch {}
@@ -706,7 +696,6 @@ export async function createAntigravityUiBridge(
     },
     getCapabilities,
     getViewMode,
-    getWorkspaceMode: () => workspaceMode,
     getHostCwd: () => hostCwd,
     getActiveCwd: () => activeCwd,
     setActiveCwd(cwd: string) {
@@ -728,14 +717,13 @@ export async function createAntigravityUiBridge(
     listWorkspaces: fetchWorkspaces,
     async selectWorkspace(cwd: string) {
       const view = getViewMode()
-      const op = view === 'global' ? 'select' : 'pin'
-      const res = await callAppTool('deck_ui_workspaces', { op, cwd, view })
-      return applyWorkspaceSnapshot(res)
+      const res = await callAppTool('deck_ui_workspaces', { op: 'select', cwd, view })
+      return applyWorkspaceSnapshot(res, true)
     },
-    async unpinWorkspace() {
+    async syncToHostWorkspace() {
       const view = getViewMode()
-      const res = await callAppTool('deck_ui_workspaces', { op: 'unpin', view })
-      return applyWorkspaceSnapshot(res)
+      const res = await callAppTool('deck_ui_workspaces', { op: 'syncHost', view })
+      return applyWorkspaceSnapshot(res, true)
     },
     subscribe(fn: () => void) {
       listeners.add(fn)
