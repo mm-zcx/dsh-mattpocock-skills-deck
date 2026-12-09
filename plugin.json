@@ -1,0 +1,13 @@
+{
+  "name": "mattpocock-skills-deck",
+  "displayName": "MattSkillsDeck",
+  "version": "2.0.0",
+  "description": "将 mattpocock/skills v1.3.2 的 27 个工程与效率技能、多后端工单追踪（GitHub / GitLab / 本地 Markdown）与可视化任务面板完整接入 Antigravity。",
+  "logo": "assets/logo.svg",
+  "repository": "https://github.com/mm-zcx/dsh-mattpocock-skills-deck",
+  "suggestedPrompts": [
+    "打开 MattSkillsDeck 任务面板并检查当前工作区的后端与环境状态",
+    "用 /wayfinder 围绕一个复杂需求创建探索地图与决策工单",
+    "查看当前项目可接手的工单，并用 /implement 推进下一张任务"
+  ]
+}

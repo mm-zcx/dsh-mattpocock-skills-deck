@@ -1,64 +1,37 @@
 {
-  "name": "dsh-mattpocock-skills-deck",
-  "version": "1.9.0-beta.34",
+  "name": "mattpocock-skills-deck",
+  "version": "2.0.0",
+  "description": "原生 Google Antigravity 插件：内置 mattpocock/skills v1.3.2 的 27 个工程与效率技能、多后端工单追踪（GitHub / GitLab / 本地 Markdown）与 MCP App 可视化任务面板。",
   "repository": {
     "type": "git",
-    "url": "https://github.com/FeatherHunter/dsh-mattpocock-skills-deck.git"
+    "url": "https://github.com/mm-zcx/dsh-mattpocock-skills-deck.git"
   },
   "private": true,
   "engines": {
     "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
   },
   "scripts": {
-    "build": "node scripts/build.mts",
-    "readme:init": "node --preserve-symlinks-main node_modules/dsh-featherhunter-plugin-base/dist/node/cli.js readme:init --repo .",
-    "readme:sync": "node --preserve-symlinks-main node_modules/dsh-featherhunter-plugin-base/dist/node/cli.js readme:sync --repo .",
-    "readme:check": "node --preserve-symlinks-main node_modules/dsh-featherhunter-plugin-base/dist/node/cli.js readme:sync --check --repo .",
-    "typecheck": "node scripts/generate-locale-config.mts --check && node scripts/generate-prompt-config.mts --check && node scripts/generate-time-config.mts --check && node scripts/generate-md-format-config.mts --check && node scripts/typecheck.mts",
-    "update:latest": "pnpm update dsh-plugin-update@^0.18.39 && node scripts/derive-update-from-package.mts && node scripts/build.mts",
-    "prepare": "node scripts/build.mts",
-    "test": "npm run typecheck && node scripts/build.mts && node scripts/verify-chain.ts && npm run test:smoke",
-    "smoke": "node --import ./scripts/ts-hook.mts tests/smoke-client.test.ts && node --import ./scripts/ts-hook.mts tests/smoke-host-dispatch.test.ts && node --import ./scripts/ts-hook.mts tests/smoke-render.test.ts && node --import ./scripts/ts-hook.mts tests/smoke-naming-persistence.test.ts && node --import ./scripts/ts-hook.mts tests/smoke-comment-passthrough.test.ts && node --import ./scripts/ts-hook.mts tests/smoke-snapshot-github.test.ts && node --import ./scripts/ts-hook.mts tests/smoke-snapshot-gitlab.test.ts && node --import ./scripts/ts-hook.mts tests/smoke-snapshot-markdown.test.ts",
-    "test:smoke": "node scripts/verify-chain.ts --script smoke",
-    "test:nobuild": "node scripts/verify-chain.ts && npm run test:smoke",
-    "verify:parallel": "node scripts/verify-parallel.mts --keep-going --json node_modules/.cache/dsh-verify-last.json",
-    "verify:fast": "node scripts/verify-parallel.mts --tier fast",
-    "verify:changed": "node scripts/verify-parallel.mts --changed",
-    "verify": "node scripts/verify-chain.ts",
-    "verify:self-check": "dsh-verify self-check --profile web",
-    "verify:self-check:json": "dsh-verify self-check --profile web --json",
-    "verify:acceptance": "dsh-verify single-instance --profile web",
-    "verify:ui": "node --import ./scripts/ts-hook.mts node_modules/dsh-featherhunter-plugin-base/dist/real-machine-verification/cli/main.js run verify/scenarios/ui.ts",
-    "verify:smoke": "node --import ./scripts/ts-hook.mts node_modules/dsh-featherhunter-plugin-base/dist/real-machine-verification/cli/main.js run verify/scenarios/smoke.ts",
-    "sync:matt": "node scripts/sync-matt-skills.mts --verify",
-    "thanks:update": "node scripts/update-thanks.mts"
+    "build": "node scripts/build-antigravity.mts",
+    "build:force": "node scripts/build-antigravity.mts --force",
+    "install:local": "node scripts/install-plugin.mts",
+    "generate:config": "node scripts/generate-locale-config.mts && node scripts/generate-prompt-config.mts && node scripts/generate-time-config.mts && node scripts/generate-md-format-config.mts",
+    "test": "node --test tests/antigravity-mcp.test.mts",
+    "sync:matt": "node scripts/sync-matt-skills.mts --verify"
   },
   "dependencies": {
+    "@modelcontextprotocol/ext-apps": "^1.0.0",
+    "@modelcontextprotocol/sdk": "^1.25.0",
     "dsh-log": "^0.4.1",
-    "dsh-plugin-update": "^0.18.39",
-    "ws": "^8.22.0",
-    "yaml": "^2.9.1"
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "yaml": "^2.9.1",
+    "zod": "^3.25.0"
   },
-  "packageManager": "pnpm@11.22.0+sha512.1ff870c4c6133dfd88fb2afc46dd13d47f09c9794b438c6fdb47ca98caf3bc16381ee0be93a091b8e3824cf01f889f46d7d9e20910fb0be1ab0fb5baa80dd621",
   "devDependencies": {
-    "@deepseek-ai/dsh-tools": "0.1.7-rc.2",
-    "dependency-cruiser": "^18.6.0",
-    "dsh-featherhunter-plugin-base": "0.1.7",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
     "esbuild": "^0.28.2",
-    "jsdom": "^30.1.3",
-    "playwright": "^1.64.1",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "typescript": "7.0.2",
-    "typescript-ast": "npm:typescript@5.6.3"
-  },
-  "allowScripts": {
-    "esbuild@0.28.2": true
-  },
-  "dsh": {
-    "bundle": {
-      "mode": "patch",
-      "patch": "./package/cordis.patch.yml"
-    }
+    "typescript": "^5.9.0"
   }
 }

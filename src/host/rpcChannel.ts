@@ -49,15 +49,11 @@ function replyEnvelope(rpcId?: any, result?: any) {
 }
 
 /** 读版本时只认这几条候选路径（相对本文件）；读到的清单名字对不上就当下一条。 */
-const MANIFEST_CANDIDATES = ['../package.json', '../../package/package.json']
-const MANIFEST_NAME = 'dsh-mattpocock-skills-deck'
+const MANIFEST_CANDIDATES = ['../plugin.json', '../../plugin.json', '../package.json', '../../package.json']
+const MANIFEST_NAMES = new Set(['mattpocock-skills-deck', 'dsh-mattpocock-skills-deck'])
 let servingVersion: any = null
 let servingVersionRaw: any = null
 
-/**
- * 读「服务这一份」的原始版本串（读不到回空串，绝不编一个）。宿主启动日志头用它，不替它加 v 前缀；
- * 读法与缓存口径与 versionOfServingCopy 同一份清单，两处不许各读各的。
- */
 export function readServingPackageVersion(): string {
   if (servingVersionRaw !== null) return servingVersionRaw
   servingVersionRaw = ''
@@ -65,7 +61,7 @@ export function readServingPackageVersion(): string {
     try {
       const url = new URL(rel, import.meta.url)
       const pkg = JSON.parse(readFileSync(url, 'utf8'))
-      const v = pkg && pkg.name === MANIFEST_NAME ? String(pkg.version || '') : ''
+      const v = pkg && MANIFEST_NAMES.has(pkg.name) ? String(pkg.version || '') : ''
       if (v) { servingVersionRaw = v; break }
     } catch (e) { /* 读不到就试下一条；全读不到就 keep 空串 */ }
   }
@@ -191,8 +187,19 @@ export function createRpcChannel(deps?: any): any {
   //   cannot get property "webServer" without inject
   // 整条通道随之消失。fetch.register 只碰同一份注册表里的精确路由分支，不需要 webServer。
   // 同款改法可参照 dsh-im-companion（它的 src/index.ts 记着同一条实测结论：往 inject 里补 webServer 无效）。
+  // Antigravity 同进程直连通道：把端点表与统一分发器直接交给宿主上下文，无需 HTTP 绕路。
+  try {
+    if (ctx && typeof ctx.set === 'function') {
+      ctx.set('__antigravity_rpc__', { handlers, dispatch: dispatchRpcEndpoint })
+    }
+  } catch (eAg) {}
+
   try {
     const connection = ctx.get('connection')
+    if (connection && typeof connection.onHandlersReady === 'function') {
+      connection.onHandlersReady({ handlers, dispatch: dispatchRpcEndpoint })
+      return { ok: true, path: DSW_RPC_ROUTE }
+    }
     const fetchRegistry = connection !== undefined && connection !== null ? connection.fetch : undefined
     if (fetchRegistry === undefined || typeof fetchRegistry.register !== 'function') {
       reportRegisterFail('connection.fetch.register-missing')

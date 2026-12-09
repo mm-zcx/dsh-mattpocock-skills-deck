@@ -50,7 +50,7 @@ function readManifestPin(): string {
 }
 const PIN_DEFAULT: string = readManifestPin() || 'v1.3.2'
 const REPO_URL: string = 'https://github.com/mattpocock/skills'
-const DEST_DIR: string = join(ROOT, 'package', 'bundled-skills')
+const DEST_DIR: string = join(ROOT, 'skills')
 
 type SyncArgs = { pin: string; verify: boolean; help: boolean }
 

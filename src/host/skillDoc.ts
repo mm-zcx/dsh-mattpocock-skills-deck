@@ -115,15 +115,21 @@ export function createSkillDoc(deps?: any): any {
     const osMod = mods.osMod
     const candidates: any[] = []
     try {
+      const envRoot = (typeof process !== 'undefined' && process && process.env && typeof process.env.MATT_DECK_PLUGIN_ROOT === 'string') ? process.env.MATT_DECK_PLUGIN_ROOT.trim() : ''
+      if (envRoot) {
+        candidates.push(pathMod.resolve(envRoot, 'skills'))
+      }
+    } catch {}
+    try {
       const cwd = (typeof process !== 'undefined' && typeof process.cwd === 'function') ? String(process.cwd() || '') : ''
       if (cwd) {
+        candidates.push(pathMod.resolve(cwd, 'skills'))
+        candidates.push(pathMod.resolve(cwd, '../skills'))
+        candidates.push(pathMod.resolve(cwd, '../../skills'))
         candidates.push(pathMod.resolve(cwd, 'package/bundled-skills'))
-        candidates.push(pathMod.resolve(cwd, '../package/bundled-skills'))
-        candidates.push(pathMod.resolve(cwd, '../../package/bundled-skills'))
         let cur = cwd
         for (let i = 0; i < 4; i++) {
-          candidates.push(pathMod.join(cur, 'package/bundled-skills'))
-          candidates.push(pathMod.join(cur, 'node_modules/dsh-mattpocock-skills-deck/bundled-skills'))
+          candidates.push(pathMod.join(cur, 'skills'))
           cur = pathMod.dirname(cur)
         }
       }
@@ -131,8 +137,7 @@ export function createSkillDoc(deps?: any): any {
     try {
       const home = osMod.homedir()
       if (home) {
-        candidates.push(pathMod.join(home, '.dsh/profiles/web/node_modules/dsh-mattpocock-skills-deck/bundled-skills'))
-        candidates.push(pathMod.join(home, '.dsh/profiles/desktop/node_modules/dsh-mattpocock-skills-deck/bundled-skills'))
+        candidates.push(pathMod.join(home, '.gemini/config/plugins/mattpocock-skills-deck/skills'))
       }
     } catch {}
     const seen = new Set()
@@ -155,9 +160,8 @@ export function createSkillDoc(deps?: any): any {
       try {
         const st = fsSync.statSync(file)
         if (st && st.isFile()) {
-          // 译文取随包根的兄弟目录 bundled-skills-zh（<root>-zh/<name>/SKILL.md），按技能名镜像。
-          // 不能和原文同目录：同步脚本每次整目录重建 bundled-skills，同目录的译文会被一起删掉。
-          const zhRoot = pathMod.join(pathMod.dirname(dir), 'bundled-skills-zh')
+          // 译文取同级目录 <basename>-zh（如 skills-zh/<name>/SKILL.md 或 bundled-skills-zh/<name>/SKILL.md）
+          const zhRoot = pathMod.join(pathMod.dirname(dir), pathMod.basename(dir) + '-zh')
           return { file: file, zhFile: pathMod.join(zhRoot, name, 'SKILL.md') }
         }
       } catch {}
