@@ -1186,6 +1186,7 @@ describe('阶段二 #04 原生模块化 Sidecar 前端底座验收测试', () =>
       selectedTicketKey: 'A-1',
       commentDraft: 'Alpha draft text',
       quickFilter: 'bug',
+      selectedContainerKey: '',
     })
     assert.equal(store.getWorkspaceDraft(wsB).searchQuery, 'beta-only')
 
@@ -1449,18 +1450,24 @@ describe('阶段二 #04 原生模块化 Sidecar 前端底座验收测试', () =>
     assert.throws(() => win.localStorage.getItem('x'))
 
     let simulateOutage = false
+    let inFlightFetchCount = 0
     const healthProbeTimes: number[] = []
     const realWithOutageFetch = async (input: string, init?: RequestInit): Promise<Response> => {
-      if (input.endsWith('/api/v1/health')) {
-        healthProbeTimes.push(Date.now())
+      inFlightFetchCount += 1
+      try {
+        if (input.endsWith('/api/v1/health')) {
+          healthProbeTimes.push(Date.now())
+        }
+        if (simulateOutage) {
+          return new Response('{"ok":false,"error":{"code":"runtime_unavailable","message":"restarting"}}', {
+            status: 503,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        }
+        return await globalThis.fetch(input, init)
+      } finally {
+        inFlightFetchCount -= 1
       }
-      if (simulateOutage) {
-        return new Response('{"ok":false,"error":{"code":"runtime_unavailable","message":"restarting"}}', {
-          status: 503,
-          headers: { 'Content-Type': 'application/json' },
-        })
-      }
-      return globalThis.fetch(input, init)
     }
 
     const store = webMod.createClientStore()
@@ -1532,7 +1539,21 @@ describe('阶段二 #04 原生模块化 Sidecar 前端底座验收测试', () =>
     assert.equal(persistedPrefs[webMod.PREF_KEY_AUTO_INLINE_BAR], 'off')
     assert.ok(rootEl.querySelector('aside.ms-pane-bar.is-top'), '侧栏状态条位置应切换至顶部')
 
-    // 切换至隐态后再切回可见页签，验证 Checks / Settings React.lazy 懒加载与过渡页签 /legacy 入口
+    // 切换至隐态后再切回可见页签，验证 MapV2 / Skills / Checks / Settings React.lazy 懒加载与唯一剩余阶段四过渡页签 vc /legacy 入口
+    await React.act(async () => {
+      rootEl.querySelector('[data-tab-id="map-v2"]')?.click()
+      await sleep(30)
+      await flushMicrotasks(12)
+    })
+    assert.ok(rootEl.querySelector('[data-feature-tab="map-v2"]'), 'React.lazy 应渲染原生探索地图 V2 页签')
+
+    await React.act(async () => {
+      rootEl.querySelector('[data-tab-id="skills"]')?.click()
+      await sleep(30)
+      await flushMicrotasks(12)
+    })
+    assert.ok(rootEl.querySelector('[data-feature-tab="skills"]'), 'React.lazy 应渲染原生双语技能页签')
+
     await React.act(async () => {
       rootEl.querySelector('[data-tab-id="checks"]')?.click()
       await sleep(25)
@@ -1547,23 +1568,17 @@ describe('阶段二 #04 原生模块化 Sidecar 前端底座验收测试', () =>
     })
     assert.ok(rootEl.querySelector('[data-feature-tab="settings"]'), 'React.lazy 应渲染设置页签')
 
-    for (const transitionTab of ['map-v2', 'skills', 'vc'] as const) {
-      await React.act(async () => {
-        rootEl.querySelector(`[data-tab-id="${transitionTab}"]`)?.click()
-        await flushMicrotasks()
-      })
-      assert.ok(rootEl.querySelector(`[data-transition-tab="${transitionTab}"]`), `应展示 ${transitionTab} 阶段二过渡视图`)
-      await React.act(async () => {
-        rootEl.querySelector('[data-testid="legacy-self-btn"]')?.click()
-        rootEl.querySelector('[data-testid="legacy-blank-btn"]')?.click()
-        await flushMicrotasks()
-      })
-    }
+    await React.act(async () => {
+      rootEl.querySelector('[data-tab-id="vc"]')?.click()
+      await flushMicrotasks()
+    })
+    assert.ok(rootEl.querySelector('[data-transition-tab="vc"]'), '仅 vc 应保留阶段四过渡视图')
+    await React.act(async () => {
+      rootEl.querySelector('[data-testid="legacy-self-btn"]')?.click()
+      rootEl.querySelector('[data-testid="legacy-blank-btn"]')?.click()
+      await flushMicrotasks()
+    })
     assert.deepEqual(legacyClicks, [
-      { url: '/legacy?tab=map-v2', target: 'self' },
-      { url: '/legacy?tab=map-v2', target: 'blank' },
-      { url: '/legacy?tab=skills', target: 'self' },
-      { url: '/legacy?tab=skills', target: 'blank' },
       { url: '/legacy?tab=vc', target: 'self' },
       { url: '/legacy?tab=vc', target: 'blank' },
     ])
@@ -1581,6 +1596,15 @@ describe('阶段二 #04 原生模块化 Sidecar 前端底座验收测试', () =>
     assert.equal(ctrlB.defaultPrevented, false, '非输入区不得拦截宿主全局修饰快捷键')
     assert.deepEqual(windowSawKeys, ['b'])
 
+    // 确保切页签期间产生的异步请求已全部落定，避免旧请求 200 回包在模拟断连后误复位 connectionStatus
+    const settleDeadline = Date.now() + 800
+    while (inFlightFetchCount > 0 && Date.now() < settleDeadline) {
+      await React.act(async () => {
+        await sleep(15)
+        await flushMicrotasks()
+      })
+    }
+
     // 验证 503 断连触发健康探测退避，并在服务端恢复后自动重同步
     simulateOutage = true
     await React.act(async () => {
@@ -1588,16 +1612,22 @@ describe('阶段二 #04 原生模块化 Sidecar 前端底座验收测试', () =>
       await flushMicrotasks()
     })
     assert.equal(store.getState().view.connectionStatus, 'reconnecting')
-    await React.act(async () => {
-      await sleep(90)
-    })
+    const probeDeadline = Date.now() + 800
+    while (healthProbeTimes.length < 2 && Date.now() < probeDeadline) {
+      await React.act(async () => {
+        await sleep(25)
+      })
+    }
     assert.ok(healthProbeTimes.length >= 2, '断连期间应自动执行健康探测退避轮询')
 
     simulateOutage = false
-    await React.act(async () => {
-      await sleep(180)
-      await flushMicrotasks()
-    })
+    const reconnectDeadline = Date.now() + 1000
+    while (store.getState().view.connectionStatus !== 'connected' && Date.now() < reconnectDeadline) {
+      await React.act(async () => {
+        await sleep(25)
+        await flushMicrotasks()
+      })
+    }
     assert.equal(store.getState().view.connectionStatus, 'connected', '健康检查恢复 200 后应自动切回 connected 并重同步')
 
     // 验证写后即时合入 applyWriteRev：在真实 Sidecar 建票后无需等轮询即可刷新投影
@@ -1721,6 +1751,8 @@ describe('阶段二 #04 原生模块化 Sidecar 前端底座验收测试', () =>
       assert.equal(relPaths.includes('assets/app.js'), true, '应产出主入口 JS assets/app.js')
       assert.equal(relPaths.includes('assets/app.css'), true, '应产出主样式 CSS assets/app.css')
       assert.equal(relPaths.includes('assets/chunks/tab-board.js'), true, '应产出任务板懒加载分包 assets/chunks/tab-board.js')
+      assert.equal(relPaths.includes('assets/chunks/tab-map-v2.js'), true, '应产出探索地图 V2 懒加载分包 assets/chunks/tab-map-v2.js')
+      assert.equal(relPaths.includes('assets/chunks/tab-skills.js'), true, '应产出双语技能懒加载分包 assets/chunks/tab-skills.js')
       assert.equal(relPaths.includes('assets/chunks/tab-checks.js'), true, '应产出环境检查懒加载分包 assets/chunks/tab-checks.js')
       assert.equal(relPaths.includes('assets/chunks/tab-settings.js'), true, '应产出设置懒加载分包 assets/chunks/tab-settings.js')
       assert.equal(
@@ -1728,7 +1760,7 @@ describe('阶段二 #04 原生模块化 Sidecar 前端底座验收测试', () =>
         false,
         '产出文件名不得包含 __esbuild_ 临时名或内容哈希',
       )
-      assert.ok(bundleRes.chunks.length >= 3, '应至少拆出 3 组懒加载与共享分包')
+      assert.ok(bundleRes.chunks.length >= 5, '应拆出全部 5 组业务页签经典懒加载分包')
       const indexHtml = await fsp.readFile(path.join(outDir, 'index.html'), 'utf8')
       assert.ok(indexHtml.includes('<script src="/preload.js"></script>'))
       assert.ok(indexHtml.includes('/assets/app.css?v=p2-t4-test'))

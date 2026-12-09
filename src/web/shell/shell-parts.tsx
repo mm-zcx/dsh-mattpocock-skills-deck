@@ -1,5 +1,5 @@
 /**
- * src/web/shell/shell-parts.tsx —— 应用壳拆分子组件（错误边界、侧栏胶囊状态条与阶段二过渡视图）
+ * src/web/shell/shell-parts.tsx —— 应用壳拆分子组件（错误边界、侧栏胶囊状态条与阶段四过渡视图）
  */
 
 import * as React from 'react'
@@ -84,35 +84,19 @@ export function defaultOpenLegacy(url: string, target: 'self' | 'blank'): void {
 }
 
 export interface TransitionPanelProps {
-  readonly tab: 'map-v2' | 'skills' | 'vc'
+  readonly tab: 'vc'
   readonly locale: LocaleCode
   readonly onOpenLegacy: (target: 'self' | 'blank') => void
 }
 
 export function TransitionPanel({ tab, locale, onOpenLegacy }: TransitionPanelProps) {
-  const meta = tab === 'map-v2'
-    ? {
-        title: `${tr(locale, 'type.map')} V2`,
-        stageNote: locale === 'zh' ? '阶段二过渡视图 · 计划于阶段三原生迁入' : 'Stage 2 Transition · Native rewrite in Stage 3',
-        detail: locale === 'zh'
-          ? '探索地图 V2 卡片墙与规格容器将继续按阶段三规划迁入原生模块；现在可一键切往经典完整版使用全套交互。'
-          : 'Exploration Map V2 card wall migrates natively in Stage 3. Switch to Classic Edition for full functionality right now.',
-      }
-    : tab === 'skills'
-      ? {
-          title: tr(locale, 'panel.tabSkills'),
-          stageNote: locale === 'zh' ? '阶段二过渡视图 · 计划于阶段三原生迁入' : 'Stage 2 Transition · Native rewrite in Stage 3',
-          detail: locale === 'zh'
-            ? '双语技能阅读与目录导航正在原生迁移中；当前可随时切换经典完整版浏览全部 27 个双语技能。'
-            : 'Bilingual skill viewer migrates natively in Stage 3. Open Classic Edition anytime to browse all 27 bilingual skills.',
-        }
-      : {
-          title: tr(locale, 'panel.tabVersionControl'),
-          stageNote: locale === 'zh' ? '阶段二过渡视图 · 计划于阶段四原生迁入' : 'Stage 2 Transition · Native rewrite in Stage 4',
-          detail: locale === 'zh'
-            ? 'Git 版本管理与工作树操作按蓝图将在阶段四独立迁入；当前可通过经典完整版完整操作。'
-            : 'Git version control migrates independently in Stage 4. Open Classic Edition to continue using full VC tools.',
-        }
+  const meta = {
+    title: tr(locale, 'panel.tabVersionControl'),
+    stageNote: locale === 'zh' ? '阶段四过渡视图 · 计划于阶段四原生迁入' : 'Stage 4 Transition · Native rewrite in Stage 4',
+    detail: locale === 'zh'
+      ? 'Git 版本管理与工作树操作按蓝图将在阶段四独立迁入；当前可通过经典完整版完整操作。'
+      : 'Git version control migrates independently in Stage 4. Open Classic Edition to continue using full VC tools.',
+  }
 
   return (
     <section className="ms-transition-card" data-transition-tab={tab}>

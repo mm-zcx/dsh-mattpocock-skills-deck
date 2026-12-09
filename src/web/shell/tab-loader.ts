@@ -21,7 +21,7 @@ import type { FeatureTabProps } from './feature-props.js'
 declare const __MSD_CLASSIC_CHUNKS__: boolean | undefined
 declare const __MSD_BUILD_ID__: string | undefined
 
-export type LazyTabId = 'board' | 'checks' | 'settings'
+export type LazyTabId = 'board' | 'map-v2' | 'skills' | 'checks' | 'settings'
 
 type TabModule = { readonly default: React.ComponentType<FeatureTabProps> }
 
@@ -91,6 +91,18 @@ export const LazyBoardFeature = React.lazy(() =>
   typeof __MSD_CLASSIC_CHUNKS__ !== 'undefined' && __MSD_CLASSIC_CHUNKS__
     ? loadClassicTabChunk('board')
     : import('../features/board/index.js'),
+)
+
+export const LazyMapV2Feature = React.lazy(() =>
+  typeof __MSD_CLASSIC_CHUNKS__ !== 'undefined' && __MSD_CLASSIC_CHUNKS__
+    ? loadClassicTabChunk('map-v2')
+    : import('../features/map-v2/index.js'),
+)
+
+export const LazySkillsFeature = React.lazy(() =>
+  typeof __MSD_CLASSIC_CHUNKS__ !== 'undefined' && __MSD_CLASSIC_CHUNKS__
+    ? loadClassicTabChunk('skills')
+    : import('../features/skills/index.js'),
 )
 
 export const LazyChecksFeature = React.lazy(() =>

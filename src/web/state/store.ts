@@ -67,6 +67,7 @@ export interface WorkspaceDraftState {
   readonly selectedTicketKey: string | null
   readonly commentDraft: string
   readonly quickFilter: QuickFilterKind
+  readonly selectedContainerKey?: string
 }
 
 export interface ViewPrivateState {
@@ -96,7 +97,15 @@ export const DEFAULT_WORKSPACE_DRAFT: WorkspaceDraftState = Object.freeze({
   selectedTicketKey: null,
   commentDraft: '',
   quickFilter: 'all',
+  selectedContainerKey: '',
 })
+
+export function createDefaultWorkspaceDraft(): WorkspaceDraftState {
+  return {
+    ...DEFAULT_WORKSPACE_DRAFT,
+    filterLabels: [],
+  }
+}
 
 function createEmptyBucket(canonicalCwd: string, rawCwd: string): WorkspaceProjectionState {
   return {

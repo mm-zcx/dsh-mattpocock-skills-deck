@@ -68,6 +68,11 @@ function main(): void {
     'sidecars/deck_pane/web/index.html',
     'sidecars/deck_pane/web/assets/app.js',
     'sidecars/deck_pane/web/assets/app.css',
+    'sidecars/deck_pane/web/assets/chunks/tab-board.js',
+    'sidecars/deck_pane/web/assets/chunks/tab-map-v2.js',
+    'sidecars/deck_pane/web/assets/chunks/tab-skills.js',
+    'sidecars/deck_pane/web/assets/chunks/tab-checks.js',
+    'sidecars/deck_pane/web/assets/chunks/tab-settings.js',
   ]
   for (const item of required) assertExists(item)
 
@@ -157,7 +162,8 @@ function main(): void {
   const webIndexBytes = statSync(join(dstWebDir, 'index.html')).size
   const webAppJsSize = (statSync(join(dstWebDir, 'assets', 'app.js')).size / 1024).toFixed(1)
   const webAppCssSize = (statSync(join(dstWebDir, 'assets', 'app.css')).size / 1024).toFixed(1)
-  const webChunksCount = listRelativeFiles(join(dstWebDir, 'assets', 'chunks')).length
+  const webChunkFiles = listRelativeFiles(join(dstWebDir, 'assets', 'chunks'))
+  const webChunksCount = webChunkFiles.length
 
   console.log(`[install-plugin] 安装完成 → ${targetDir}`)
   console.log(`  - mcp-server.mjs                     : ${serverSize} KiB`)
@@ -166,7 +172,7 @@ function main(): void {
   console.log(`  - sidecars/deck_pane/main.mjs        : ${sidecarServerSize} KiB`)
   console.log(`  - sidecars/deck_pane/index.html      : ${sidecarHtmlSize} KiB (legacy fallback)`)
   console.log(`  - sidecars/deck_pane/web/index.html  : ${webIndexBytes} B (${(webIndexBytes / 1024).toFixed(2)} KiB)`)
-  console.log(`  - sidecars/deck_pane/web/assets/app.js : ${webAppJsSize} KiB (${webChunksCount} chunks)`)
+  console.log(`  - sidecars/deck_pane/web/assets/app.js : ${webAppJsSize} KiB (${webChunksCount} chunks: ${webChunkFiles.join(', ')})`)
   console.log(`  - sidecars/deck_pane/web/assets/app.css: ${webAppCssSize} KiB`)
 }
 

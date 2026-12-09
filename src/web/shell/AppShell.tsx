@@ -35,10 +35,18 @@ import {
   isEditableElement,
 } from './shell-parts.js'
 import type { PromptDeliveryOutcome, SidecarHostBridge } from './sidecar-host.js'
-import { LazyBoardFeature, LazyChecksFeature, LazySettingsFeature } from './tab-loader.js'
+import {
+  LazyBoardFeature,
+  LazyChecksFeature,
+  LazyMapV2Feature,
+  LazySettingsFeature,
+  LazySkillsFeature,
+} from './tab-loader.js'
 
 export interface AppShellFeatureOverrides {
   readonly board?: React.ComponentType<FeatureTabProps>
+  readonly mapV2?: React.ComponentType<FeatureTabProps>
+  readonly skills?: React.ComponentType<FeatureTabProps>
   readonly checks?: React.ComponentType<FeatureTabProps>
   readonly settings?: React.ComponentType<FeatureTabProps>
 }
@@ -213,6 +221,8 @@ export function AppShell({
   }
 
   const BoardComp = featureOverrides?.board ?? LazyBoardFeature
+  const MapV2Comp = featureOverrides?.mapV2 ?? LazyMapV2Feature
+  const SkillsComp = featureOverrides?.skills ?? LazySkillsFeature
   const ChecksComp = featureOverrides?.checks ?? LazyChecksFeature
   const SettingsComp = featureOverrides?.settings ?? LazySettingsFeature
 
@@ -308,10 +318,12 @@ export function AppShell({
           <TabErrorBoundary resetKey={`${activeCwd}:${view.activeTab}`} title={tr(locale, 'panel.snapErr')} retryLabel={tr(locale, 'pr.retry')}>
             <React.Suspense fallback={<div className="ms-loading">{tr(locale, 'panel.loading')}</div>}>
               {view.activeTab === 'board' && <BoardComp {...featureProps} />}
+              {view.activeTab === 'map-v2' && <MapV2Comp {...featureProps} />}
+              {view.activeTab === 'skills' && <SkillsComp {...featureProps} />}
               {view.activeTab === 'checks' && <ChecksComp {...featureProps} />}
               {view.activeTab === 'settings' && <SettingsComp {...featureProps} />}
-              {(view.activeTab === 'map-v2' || view.activeTab === 'skills' || view.activeTab === 'vc') && (
-                <TransitionPanel tab={view.activeTab} locale={locale} onOpenLegacy={(target) => openLegacyUrl(target, view.activeTab)} />
+              {view.activeTab === 'vc' && (
+                <TransitionPanel tab="vc" locale={locale} onOpenLegacy={(target) => openLegacyUrl(target, 'vc')} />
               )}
             </React.Suspense>
           </TabErrorBoundary>

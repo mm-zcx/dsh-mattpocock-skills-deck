@@ -33,6 +33,7 @@ export function BoardFeature({
   activeCwd,
   flashToast,
   deliverPrompt,
+  navigateTab,
 }: FeatureTabProps) {
   const bucket = useClientStore(store, (s) => store.getWorkspaceBucket(activeCwd))
   const draft = useClientStore(store, (s) => store.getWorkspaceDraft(activeCwd))
@@ -101,6 +102,17 @@ export function BoardFeature({
       searchQuery: '',
     })
   }, [updateDraft])
+
+  const handleOpenMapV2 = React.useCallback(
+    (item: BoardItem) => {
+      const containerKey = item.id || (item.effortId ? `${item.effortId}:${item.key}` : item.key)
+      if (activeCwd) {
+        store.updateWorkspaceDraft(activeCwd, { selectedContainerKey: containerKey })
+      }
+      navigateTab('map-v2')
+    },
+    [activeCwd, navigateTab, store],
+  )
 
   const hasSnapshot = Boolean(bucket && bucket.snapshot)
   const isLoading = bucket?.syncState === 'loading'
@@ -213,6 +225,7 @@ export function BoardFeature({
             activeCwd={activeCwd}
             onSelectTicket={handleSelectTicket}
             onDeliverPrompt={deliverPrompt}
+            onOpenMapV2={handleOpenMapV2}
             onOpenCreate={() => {
               setShowLabelColors(false)
               setShowCreate(true)
