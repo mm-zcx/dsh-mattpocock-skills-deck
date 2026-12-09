@@ -18,7 +18,7 @@
     "typecheck": "node scripts/typecheck.mts",
     "verify:deps": "node --import ./scripts/ts-hook.mts tests/verify-dependency-rules.ts",
     "verify:domain": "node scripts/verify-domain.mts",
-    "test": "node --test tests/antigravity-mcp.test.mts && node --import ./scripts/ts-hook.mts --test tests/gitea-t1-base.test.mts tests/gitea-t2-issues.test.mts tests/gitea-t3-labels-project.test.mts tests/gitea-t4-graph.test.mts tests/phase1-t1-contract-ports-paths.test.mts tests/phase1-t2-architecture-gates.test.mts tests/phase1-t3-assembly-and-deshell.test.mts tests/phase1-t4-ipc-protocol.test.mts tests/phase1-t6-thin-mcp-e2e.test.mts",
+    "test": "node --test tests/antigravity-mcp.test.mts && node --import ./scripts/ts-hook.mts --test tests/gitea-t1-base.test.mts tests/gitea-t2-issues.test.mts tests/gitea-t3-labels-project.test.mts tests/gitea-t4-graph.test.mts tests/phase1-t1-contract-ports-paths.test.mts tests/phase1-t2-architecture-gates.test.mts tests/phase1-t3-assembly-and-deshell.test.mts tests/phase1-t4-ipc-protocol.test.mts tests/phase1-t5-web-services-and-compat.test.mts tests/phase1-t6-thin-mcp-e2e.test.mts",
     "sync:matt": "node scripts/sync-matt-skills.mts --verify"
   },
   "dependencies": {

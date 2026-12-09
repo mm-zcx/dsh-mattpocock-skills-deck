@@ -1,0 +1,281 @@
+// src/server/services/snapshot-service.ts —— 域 3：快照读取、增量变化、手动刷新与通知历史服务。
+
+import {
+  apiErr,
+  apiOk,
+  DIAGNOSTIC_RUNTIME_SQLITE_UNAVAILABLE,
+  type ApiErr,
+  type ApiResult,
+  type NotificationsAckData,
+  type NotificationsAckRequest,
+  type NotificationsListData,
+  type NotificationsListRequest,
+  type SnapshotChangesData,
+  type SnapshotChangesRequest,
+  type SnapshotReadData,
+  type SnapshotReadRequest,
+  type SnapshotRefreshData,
+  type SnapshotRefreshRequest,
+} from '../../shared/api-contract/index.js'
+import type { SidecarAssembly } from '../assembly.js'
+import {
+  isPlainObject,
+  mapHostErrorToApiErr,
+  requireExistingWorkspaceCwd,
+  safeUnexpectedError,
+} from './shared.js'
+
+export interface SnapshotService {
+  read(req: SnapshotReadRequest): Promise<ApiResult<SnapshotReadData>>
+  changes(req: SnapshotChangesRequest): Promise<ApiResult<SnapshotChangesData>>
+  refresh(req: SnapshotRefreshRequest): Promise<ApiResult<SnapshotRefreshData>>
+  listNotifications(req: NotificationsListRequest): Promise<ApiResult<NotificationsListData>>
+  ackNotifications(req: NotificationsAckRequest): Promise<ApiResult<NotificationsAckData>>
+}
+
+function sqliteUnavailableError(assembly: SidecarAssembly): ApiErr {
+  const errDetail = assembly.runtime.sqliteError ? `（${assembly.runtime.sqliteError}）` : ''
+  return apiErr(
+    'runtime_unavailable',
+    `内置 SQLite（node:sqlite）不可用，无法执行本地工作区快照读写${errDetail}。`,
+    {
+      detail: {
+        diagnosticCode: DIAGNOSTIC_RUNTIME_SQLITE_UNAVAILABLE,
+        runtime: assembly.runtime,
+      },
+    },
+  )
+}
+
+function projectViewSnapshot(
+  raw: Record<string, unknown>,
+  view: SnapshotReadRequest['view'],
+): Record<string, unknown> {
+  if (!view || view === 'board') return raw
+  if (view === 'maps') {
+    return {
+      maps: raw.maps ?? [],
+      repository: raw.repository ?? null,
+      selection: raw.selection ?? null,
+      deck: raw.deck ?? null,
+      version: raw.version ?? null,
+    }
+  }
+  return {
+    repository: raw.repository ?? null,
+    selection: raw.selection ?? null,
+    deck: raw.deck ?? null,
+    refresh: raw.refresh ?? null,
+    updatedAt: raw.updatedAt ?? null,
+    version: raw.version ?? null,
+  }
+}
+
+export function createSnapshotService(assembly: SidecarAssembly): SnapshotService {
+  const acknowledgedIds = new Set<string>()
+  let ackAllTimestamp = 0
+
+  function notificationIdOf(item: Record<string, unknown>, idx: number): string {
+    if (typeof item.id === 'string' && item.id) return item.id
+    return `${String(item.at || item.ts || 0)}-${String(item.kind || item.event || idx)}`
+  }
+
+  return {
+    async read(req: SnapshotReadRequest): Promise<ApiResult<SnapshotReadData>> {
+      try {
+        if (!assembly.runtime.sqliteAvailable) {
+          return sqliteUnavailableError(assembly)
+        }
+        if (!isPlainObject(req)) {
+          return apiErr('invalid_input', 'snapshot.read 请求体必须是 JSON 对象')
+        }
+        const cwdCheck = await requireExistingWorkspaceCwd(req.cwd, assembly)
+        if (!cwdCheck.ok) return cwdCheck.err
+
+        const raw = (await assembly.snapshotOps.handleSnapshot({
+          cwd: cwdCheck.canonicalRoot,
+        })) as Record<string, unknown> | null
+
+        if (!raw || raw.ok === false) {
+          return mapHostErrorToApiErr(raw, '读取工作区快照失败')
+        }
+
+        const selection = (raw.selection && typeof raw.selection === 'object' ? raw.selection : null) as Record<string, unknown> | null
+        const repository = (raw.repository && typeof raw.repository === 'object' ? raw.repository : null) as Record<string, unknown> | null
+        const backendId = (typeof selection?.backendId === 'string' && selection.backendId)
+          ? selection.backendId
+          : (typeof repository?.backend === 'string' && repository.backend ? repository.backend : null)
+        const rev = typeof raw.version === 'number' && Number.isFinite(raw.version) ? raw.version : 0
+        const updatedAt = typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt) ? raw.updatedAt : null
+
+        return apiOk(
+          {
+            cwd: cwdCheck.canonicalRoot,
+            backendId,
+            rev,
+            snapshot: projectViewSnapshot(raw, req.view),
+            updatedAt,
+          },
+          {
+            rev,
+            degraded: Boolean(raw.fallback),
+          },
+        )
+      } catch (err) {
+        return safeUnexpectedError(err, '读取快照失败')
+      }
+    },
+
+    async changes(req: SnapshotChangesRequest): Promise<ApiResult<SnapshotChangesData>> {
+      try {
+        if (!assembly.runtime.sqliteAvailable) {
+          return sqliteUnavailableError(assembly)
+        }
+        if (!isPlainObject(req)) {
+          return apiErr('invalid_input', 'snapshot.changes 请求体必须是 JSON 对象')
+        }
+        const cwdCheck = await requireExistingWorkspaceCwd(req.cwd, assembly)
+        if (!cwdCheck.ok) return cwdCheck.err
+
+        if (typeof req.sinceRev !== 'number' || !Number.isFinite(req.sinceRev) || req.sinceRev < 0) {
+          return apiErr('invalid_input', 'sinceRev 必须是非负数字')
+        }
+
+        const res = (await assembly.snapshotOps.handleSnapshotChanges({
+          cwd: cwdCheck.canonicalRoot,
+          sinceVersion: Math.floor(req.sinceRev),
+        })) as Record<string, unknown> | null
+
+        if (!res || res.ok === false) {
+          return mapHostErrorToApiErr(res, '查询快照增量变化失败')
+        }
+
+        const rev = typeof res.version === 'number' && Number.isFinite(res.version) ? res.version : req.sinceRev
+        const changed = Boolean(res.changed || res.full || (Array.isArray(res.rows) && res.rows.length > 0))
+        const snapshot = res.full ? res : (changed ? res : undefined)
+
+        return apiOk(
+          {
+            cwd: cwdCheck.canonicalRoot,
+            rev,
+            changed,
+            ...(snapshot !== undefined ? { snapshot } : {}),
+          },
+          { rev },
+        )
+      } catch (err) {
+        return safeUnexpectedError(err, '查询快照增量变更失败')
+      }
+    },
+
+    async refresh(req: SnapshotRefreshRequest): Promise<ApiResult<SnapshotRefreshData>> {
+      try {
+        if (!assembly.runtime.sqliteAvailable) {
+          return sqliteUnavailableError(assembly)
+        }
+        if (!isPlainObject(req)) {
+          return apiErr('invalid_input', 'snapshot.refresh 请求体必须是 JSON 对象')
+        }
+        const cwdCheck = await requireExistingWorkspaceCwd(req.cwd, assembly)
+        if (!cwdCheck.ok) return cwdCheck.err
+
+        const res = (await assembly.snapshotOps.handleRefresh({
+          cwd: cwdCheck.canonicalRoot,
+          force: req.force !== false,
+          reason: req.reason || 'manual',
+        })) as Record<string, unknown> | null
+
+        if (!res || res.ok === false) {
+          return mapHostErrorToApiErr(res, '刷新工作区快照失败')
+        }
+
+        const rev = typeof res.version === 'number' && Number.isFinite(res.version) ? res.version : 0
+        return apiOk(
+          {
+            cwd: cwdCheck.canonicalRoot,
+            accepted: true,
+            rev,
+          },
+          { rev },
+        )
+      } catch (err) {
+        return safeUnexpectedError(err, '刷新工作区快照失败')
+      }
+    },
+
+    async listNotifications(req: NotificationsListRequest): Promise<ApiResult<NotificationsListData>> {
+      try {
+        if (req !== undefined && !isPlainObject(req)) {
+          return apiErr('invalid_input', 'notifications.list 请求体必须是 JSON 对象')
+        }
+        let targetCwd = ''
+        if (req?.cwd !== undefined && req.cwd !== '') {
+          const cwdCheck = await requireExistingWorkspaceCwd(req.cwd, assembly)
+          if (!cwdCheck.ok) return cwdCheck.err
+          targetCwd = cwdCheck.canonicalRoot
+        }
+
+        const raw = (await assembly.notifications.handleNotifications(
+          targetCwd ? { cwd: targetCwd } : {},
+        )) as { ok?: boolean; events?: Array<Record<string, unknown>> } | null
+
+        const allEvents = Array.isArray(raw?.events) ? raw.events : []
+        const limit = typeof req?.limit === 'number' && Number.isInteger(req.limit) && req.limit > 0
+          ? Math.min(req.limit, 500)
+          : allEvents.length
+
+        const items = allEvents.slice(0, limit).map((item, idx) => {
+          const id = notificationIdOf(item, idx)
+          const at = typeof item.at === 'number' ? item.at : (typeof item.ts === 'number' ? item.ts : 0)
+          const read = acknowledgedIds.has(id) || (ackAllTimestamp > 0 && at > 0 && at <= ackAllTimestamp)
+          return {
+            ...item,
+            id,
+            read,
+          }
+        })
+
+        const unreadCount = items.reduce((sum, item) => sum + (item.read ? 0 : 1), 0)
+        return apiOk({ items, unreadCount })
+      } catch (err) {
+        return safeUnexpectedError(err, '读取通知列表失败')
+      }
+    },
+
+    async ackNotifications(req: NotificationsAckRequest): Promise<ApiResult<NotificationsAckData>> {
+      try {
+        if (req !== undefined && !isPlainObject(req)) {
+          return apiErr('invalid_input', 'notifications.ack 请求体必须是 JSON 对象')
+        }
+        let targetCwd = ''
+        if (req?.cwd !== undefined && req.cwd !== '') {
+          const cwdCheck = await requireExistingWorkspaceCwd(req.cwd, assembly)
+          if (!cwdCheck.ok) return cwdCheck.err
+          targetCwd = cwdCheck.canonicalRoot
+        }
+
+        if (req?.all === true) {
+          ackAllTimestamp = Date.now()
+          const raw = (await assembly.notifications.handleNotifications(
+            targetCwd ? { cwd: targetCwd } : {},
+          )) as { events?: Array<Record<string, unknown>> } | null
+          const events = Array.isArray(raw?.events) ? raw.events : []
+          events.forEach((item, idx) => acknowledgedIds.add(notificationIdOf(item, idx)))
+          return apiOk({ acknowledged: events.length })
+        }
+
+        const ids = Array.isArray(req?.ids) ? req.ids : []
+        let count = 0
+        for (const id of ids) {
+          if (typeof id === 'string' && id.trim()) {
+            acknowledgedIds.add(id.trim())
+            count += 1
+          }
+        }
+        return apiOk({ acknowledged: count })
+      } catch (err) {
+        return safeUnexpectedError(err, '确认通知已读失败')
+      }
+    },
+  }
+}

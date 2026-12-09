@@ -35,6 +35,10 @@ import { createMapTickets } from '../host/mapTickets.js'
 import { createMapBody } from '../host/mapBody.js'
 import { createTicketGrouping } from '../host/ticketGrouping.js'
 import { createSessionLifecycle } from '../host/sessionLifecycle.js'
+import { createRemotePredicates } from '../host/remotePredicates.js'
+import { createSnapshotEnvelope, createOwnWorkRoutePhone } from '../host/snapshotEnvelope.js'
+import { createHandoffClaim } from '../host/handoffClaim.js'
+import { createPickerShell } from '../host/pickerShell.js'
 
 import { createRegistry } from '../tracker/registry/core.js'
 import { loadBuiltinBackendModules } from '../tracker/registry/builtins.js'
@@ -60,6 +64,7 @@ import {
   readLibraryVersion,
   readLibraryChangeSet,
   readLibraryStorageStats,
+  readLibraryBehind,
   closeSnapshotLibraries,
   setSnapshotLogSink,
   snapshotLibraryHandleCount,
@@ -67,11 +72,22 @@ import {
 import { createLedger } from '../refresh/rooms/host/quota-ledger.js'
 import { createGate } from '../refresh/rooms/host/refresh-gate.js'
 import { createBudgetModel } from '../refresh/rooms/host/budget-model.js'
+import { createBudgetState } from '../refresh/rooms/host/budget-state.js'
 import { createAttention } from '../refresh/rooms/host/host-attention.js'
 import { createRepoKeys } from '../refresh/rooms/host/git-execution.js'
 import { createNotificationStore } from '../refresh/rooms/host/notification-store.js'
 import { createOutboundControl } from '../refresh/rooms/host/outbound-control.js'
-import { createLazyWorkRouteBindings } from '../refresh/rooms/host/work-route-readout.js'
+import { createLazyWorkRouteBindings, createWorkRouteTableReadout, WORK_ROUTE_TABLE_FIELD } from '../refresh/rooms/host/work-route-readout.js'
+import { createSessionOpener } from '../refresh/rooms/host/session-opener.js'
+import { createIssueList } from '../refresh/rooms/host/issue-list-fetch.js'
+import { createSessionSnapshot } from '../refresh/rooms/host/session-snapshot-cache.js'
+import { createSessionRefresh } from '../refresh/rooms/host/session-refresh-schedule.js'
+import { createSnapshotReadChannels } from '../refresh/rooms/host/snapshot-read-channels.js'
+import { createCommentThreads } from '../refresh/rooms/host/comment-thread-fetch.js'
+import { createChainBackoff } from '../refresh/rooms/host/chain-backoff.js'
+import { createDetectChain } from '../refresh/rooms/host/check-chain-evaluation.js'
+import { createProbeHandler } from '../refresh/rooms/host/probe-handler.js'
+import { createPatchWiring } from '../refresh/rooms/host/patch-wiring.js'
 import { workspaceKeyOf, hash8 } from '../refresh/contract/workspace-keys.js'
 import { hostTimers } from '../refresh/contract/host-timer-ports.js'
 import * as hostBudget from '../refresh/kernel/host-budget.js'
@@ -102,6 +118,12 @@ export interface SidecarLogger {
   log(level: string, event: string, fields?: Record<string, unknown>): unknown
   flushNow?(): Promise<void>
   release?(): void
+  getSwitchState?(): { enabled: boolean }
+  handleLogGetSwitch?(): Promise<{ ok: boolean; enabled: boolean }>
+  handleLogSetSwitch?(args: { enabled?: unknown }): Promise<{ ok: boolean; enabled: boolean }>
+  handleLogExport?(args: { date?: unknown; [key: string]: unknown }): Promise<Record<string, unknown>>
+  handleLogClear?(args: { date?: unknown }): Promise<{ ok: boolean; removed: number }>
+  handleLogBatch?(args: { entries?: unknown; droppedCount?: unknown }): Promise<unknown>
 }
 
 /** 内部统一日志回调口（供领域层与宿主各模块显式注入）。 */
@@ -167,6 +189,60 @@ export interface SidecarDeckToolsService {
   exec(tool: string, args: Record<string, unknown>, session: { cwd: string; sessionId?: string }): Promise<DeckExecResult>
 }
 
+/** 宿主快照读取、刷新与增量变化门面（供 services/ 与兼容桥经 assembly 读取）。 */
+export interface SidecarSnapshotOps {
+  handleSnapshot(args: Record<string, unknown>): Promise<unknown>
+  handleRefresh(args: Record<string, unknown>): Promise<unknown>
+  handleSnapshotVersion(args: Record<string, unknown>): Promise<unknown>
+  handleSnapshotChanges(args: Record<string, unknown>): Promise<unknown>
+  handleContainerProjection(args: Record<string, unknown>): Promise<unknown>
+  handleSnapshotStoreStats(args: Record<string, unknown>): Promise<unknown>
+  handleProbe(args: Record<string, unknown>): Promise<unknown>
+}
+
+/** 宿主工单详情、评论、地图子票、交接与工作路线操作集合。 */
+export interface SidecarTicketOps {
+  handleIssueDetail(args: Record<string, unknown>): Promise<unknown>
+  handleIssueComments(args: Record<string, unknown>): Promise<unknown>
+  handleCommentIssue(args: Record<string, unknown>): Promise<unknown>
+  handleMapTickets(args: Record<string, unknown>): Promise<unknown>
+  handleIssuesPage(args: Record<string, unknown>): Promise<unknown>
+  handleHandoffLatest(args: Record<string, unknown>): Promise<unknown>
+  handleHandoffResolve(args: Record<string, unknown>): Promise<unknown>
+  handleClaim(args: Record<string, unknown>): Promise<unknown>
+  handleWorkRoute(args: Record<string, unknown>): Promise<unknown>
+  readWorkRouteTable(args: { cwd?: string; sessionId?: string }): Promise<unknown>
+}
+
+/** 环境检查链与探测求值集合。 */
+export interface SidecarChecksOps {
+  handleDetect(args: Record<string, unknown>): Promise<unknown>
+  handleChain(args: Record<string, unknown>): Promise<unknown>
+  markChainWrite(): void
+}
+
+/** 本机目录/文件打开与选择器入口集合。 */
+export interface SidecarPickerOps {
+  handleOpenFolder(args: Record<string, unknown>): Promise<unknown>
+  handlePickDirectory(args: Record<string, unknown>): Promise<unknown>
+  handlePickFile(args: Record<string, unknown>): Promise<unknown>
+  handleOpenPath(args: Record<string, unknown>): Promise<unknown>
+}
+
+/** 只读宿主能力访问口（不导出底层实现，避免上层越界引用房间）。 */
+export interface SidecarHostAccess {
+  getPlatform(): Promise<Platform | null>
+  getTrackerRegistry(): Promise<unknown>
+  getDetectionService(): Promise<unknown>
+  getChoiceStore(): Promise<unknown>
+  getDecisionFn(): Promise<unknown>
+  getWorkspaceStore(): Promise<unknown>
+  detectionExec(cmd: unknown, args: unknown, opts: unknown, via: unknown): Promise<unknown>
+  openSession(cwd: unknown, opts?: unknown): Promise<unknown>
+  getGateStats(): Record<string, unknown>
+  budgetReadout(backendId: unknown): Promise<unknown>
+}
+
 export interface CreateSidecarAssemblyOptions extends CreateNativeHostPortsOptions {
   /** 可选覆盖 Node/Electron 版本来源（测试用）。 */
   versions?: Record<string, string | undefined>
@@ -199,6 +275,22 @@ export interface SidecarAssembly {
   readonly mapTickets: ReturnType<typeof createMapTickets>
   readonly skills: SidecarSkillsService
   readonly deckTools: SidecarDeckToolsService
+  readonly snapshotOps: SidecarSnapshotOps
+  readonly ticketOps: SidecarTicketOps
+  readonly checks: SidecarChecksOps
+  readonly picker: SidecarPickerOps
+  readonly hostAccess: SidecarHostAccess
+  readonly versionControlDeps: {
+    readonly subprocess: NativeHostPorts['process']
+    readonly timer: unknown
+    readonly fs: unknown
+    readonly getPlatform: () => Promise<Platform | null>
+    readonly DEFAULT_CWD: string
+    readonly TIMEOUT_MS: number
+    readonly gate: ReturnType<typeof createGate>
+    readonly logCtx: SidecarLogCtx
+    readonly getCacheDir: () => string
+  }
   canonicalKey(raw: string): Promise<string>
   dispose(): Promise<void>
 }
@@ -625,23 +717,47 @@ export async function createSidecarAssembly(options: CreateSidecarAssemblyOption
     logCtx,
   })
 
-  // 11. 单核视野模型（强制活跃工作区根硬上限为 2）
+  // 11. 单核视野模型（强制活跃工作区根硬上限为 2，并与刷新出站闸活跃集同源同步）
   const rawAttention = createAttention({
     canonicalKey,
     now: ports.timer.now,
     logCtx,
     hash8,
   })
+  let allowedAttentionRoots: string[] = []
+  function syncAttentionToGate(): void {
+    try {
+      const st = rawAttention.stateOf() as { active?: Array<{ root?: string }> }
+      const roots = Array.isArray(st?.active)
+        ? st.active.map((item) => String(item.root || '')).filter(Boolean)
+        : []
+      for (const root of roots) {
+        if (!allowedAttentionRoots.includes(root)) {
+          try { gate.setWorkspace(workspaceKeyOf(root), { active: true }) } catch {}
+        }
+      }
+      for (const prev of allowedAttentionRoots) {
+        if (!roots.includes(prev)) {
+          try { gate.setWorkspace(workspaceKeyOf(prev), { active: false }) } catch {}
+        }
+      }
+      allowedAttentionRoots = roots
+    } catch {
+      // 忽略门闸活跃集同步次生异常
+    }
+  }
   const attention: SidecarAttention = {
     maxActive: rawAttention.limits.maxActive,
-    reportAttention(windowId: string, cwd: string, visible: boolean, kind?: string): Promise<unknown> {
-      return rawAttention.handleFocus({
+    async reportAttention(windowId: string, cwd: string, visible: boolean, kind?: string): Promise<unknown> {
+      const reply = await rawAttention.handleFocus({
         windowId,
         workspaceRoot: cwd,
         visible,
         kind: kind ?? (visible ? 'focus' : 'panel-hidden'),
         atMs: ports.timer.now(),
       })
+      syncAttentionToGate()
+      return reply
     },
     getActiveRoots(): string[] {
       const st = rawAttention.stateOf() as { active?: Array<{ root: string; audience?: string }> }
@@ -652,12 +768,16 @@ export async function createSidecarAssembly(options: CreateSidecarAssemblyOption
         .filter((item) => item.audience !== 'linger')
         .map((item) => item.root)
     },
-    handleFocus(args): Promise<unknown> {
-      return rawAttention.handleFocus(args)
+    async handleFocus(args): Promise<unknown> {
+      const reply = await rawAttention.handleFocus(args)
+      syncAttentionToGate()
+      return reply
     },
-    forget(windowIdOrArgs): Promise<unknown> {
+    async forget(windowIdOrArgs): Promise<unknown> {
       const payload = typeof windowIdOrArgs === 'string' ? { windowId: windowIdOrArgs } : windowIdOrArgs
-      return rawAttention.forget(payload)
+      const reply = await rawAttention.forget(payload)
+      syncAttentionToGate()
+      return reply
     },
     isActive(root: string): boolean {
       return rawAttention.isActive(root)
@@ -714,7 +834,38 @@ export async function createSidecarAssembly(options: CreateSidecarAssemblyOption
     },
   }
 
-  // 13. 工作区、会话生命周期、按页取票与地图子票模块
+  // 13. 公共会话装配、工作区、会话生命周期、按页取票与地图子票模块
+  const backendObj = {
+    platform,
+    fs: asyncFsBridge,
+    timers: roomTimers,
+    exec: platformChannel.detectionExec,
+    logEvent: logCtx.fire,
+    isEnabled: logCtx.isEnabled,
+    outbound: createOutboundControl(logCtx),
+  }
+
+  const openSession = createSessionOpener({
+    getTrackerRegistry: () => trackerRegistry,
+    ledger,
+    backendCtx: () => backendObj,
+    logCtx: {
+      fire: (level: unknown, event: unknown, fields: unknown) => {
+        logCtx.fire(String(level || 'info'), String(event || ''), fields)
+      },
+    },
+    getDecisionFn: platformChannel.getDecisionFn,
+    ensureBackend: (backendId: string, budget: unknown) => {
+      try {
+        if (ledger && typeof ledger.ensureBackend === 'function') {
+          ledger.ensureBackend(String(backendId), budget as Parameters<typeof ledger.ensureBackend>[1])
+        }
+      } catch {
+        // 幂等建桶失败时保留原状态
+      }
+    },
+  })
+
   const workspace = createWorkspaceCwd({
     fs: asyncFsBridge,
     DEFAULT_CWD: ports.env.dataDir,
@@ -728,6 +879,7 @@ export async function createSidecarAssembly(options: CreateSidecarAssemblyOption
     setCache: () => {},
     logCtx,
     detectionExec: platformChannel.detectionExec,
+    openSession,
     forgetWorkspaceRootCache,
   })
 
@@ -752,7 +904,7 @@ export async function createSidecarAssembly(options: CreateSidecarAssemblyOption
     DEFAULT_CWD: ports.env.dataDir,
     detectionExec: platformChannel.detectionExec,
     logCtx,
-    openSession: null,
+    openSession,
   })
 
   const ticketGrouping = createTicketGrouping()
@@ -769,7 +921,7 @@ export async function createSidecarAssembly(options: CreateSidecarAssemblyOption
     groupTickets: ticketGrouping.groupTickets,
     getMapBody: async () => mapBody,
     detectionExec: platformChannel.detectionExec,
-    openSession: null,
+    openSession,
   })
 
   // 14. 10 个 deck_* 工具静态组装与执行入口（无 HostCtx / 无全局槽）
@@ -777,15 +929,6 @@ export async function createSidecarAssembly(options: CreateSidecarAssemblyOption
     getPlatform: platformChannel.getPlatform,
     logCtx,
   })
-  const backendObj = {
-    platform,
-    fs: asyncFsBridge,
-    timers: roomTimers,
-    exec: platformChannel.detectionExec,
-    logEvent: logCtx.fire,
-    isEnabled: logCtx.isEnabled,
-    outbound: createOutboundControl(logCtx),
-  }
   const builtTools = createDeckToolsForHost({
     gate,
     ledger,
@@ -899,6 +1042,411 @@ export async function createSidecarAssembly(options: CreateSidecarAssemblyOption
     },
   }
 
+  // 15. 完整宿主服务面（快照读取/刷新、工单评论/交接、检查链、本机打开/选择器，严格隔离于 assembly）
+  const errText = (e: unknown): string => {
+    if (e === undefined || e === null) return '未知错误'
+    if (typeof e === 'string') return e
+    if (e instanceof Error) return e.message
+    const rec = e as { message?: unknown; error?: unknown }
+    if (typeof rec.message === 'string') return rec.message
+    if (typeof rec.error === 'string') return rec.error
+    try { return JSON.stringify(e) } catch { return String(e) }
+  }
+  const upcaseState = (s: unknown): 'OPEN' | 'CLOSED' => (String(s || '').toUpperCase() === 'CLOSED' ? 'CLOSED' : 'OPEN')
+  const upcaseSnapStates = (inner: any): any => {
+    if (!inner || typeof inner !== 'object') return inner
+    ;(inner.maps || []).forEach((m: any) => {
+      m.state = upcaseState(m.state)
+      ;(m.tickets || []).forEach((t: any) => {
+        t.state = upcaseState(t.state)
+        if (Array.isArray(t.blockedBy)) t.blockedBy.forEach((b: any) => { if (b && typeof b === 'object' && b.state != null) b.state = upcaseState(b.state) })
+        if (Array.isArray(t.blocking)) t.blocking.forEach((b: any) => { if (b && typeof b === 'object' && b.state != null) b.state = upcaseState(b.state) })
+      })
+    })
+    ;(inner.issues || []).forEach((it: any) => { it.state = upcaseState(it.state) })
+    return inner
+  }
+  const lastIssueIndexByRepo: Record<string, Record<string, string>> = {}
+  const lastProbeAtByRepo: Record<string, number> = {}
+  const degradedByCwd: Record<string, boolean> = {}
+  const issueIndexFromSnapshot = (snap: any): Record<string, string> => {
+    const index: Record<string, string> = {}
+    const items = snap && Array.isArray(snap.issues) ? snap.issues : []
+    for (const item of items) {
+      if (item && item.number !== undefined && item.number !== null && item.isPullRequest !== true) {
+        index[String(item.number)] = String(item.state || '').toUpperCase() + '|' + String(item.updatedAt || '')
+      }
+    }
+    return index
+  }
+  const issueIndexChanged = (before: Record<string, string> | null | undefined, after: Record<string, string>): boolean => {
+    if (!before) return true
+    const beforeKeys = Object.keys(before)
+    const afterKeys = Object.keys(after)
+    if (beforeKeys.length !== afterKeys.length) return true
+    for (const k of afterKeys) {
+      if (before[k] !== after[k]) return true
+    }
+    return false
+  }
+  const rememberIssueIndex = (repo: { owner?: string; name?: string } | null | undefined, index: Record<string, string>): void => {
+    if (repo && repo.owner && repo.name) lastIssueIndexByRepo[`${repo.owner}/${repo.name}`] = index
+  }
+  const isRateLimitError = (r: unknown): boolean => {
+    const rec = r as { error?: unknown; kind?: unknown } | null | undefined
+    const t = String((rec && rec.error) || (rec && rec.kind) || '').toLowerCase()
+    return /rate\s*limit|ratelimit|403/.test(t)
+  }
+
+  // 供 Group C 既有房间辅助模块消费的内部只读端口视图（绝不触碰 globalThis 或向外泄露 HostCtx）
+  const internalPortView = {
+    get(name: string): unknown {
+      if (name === 'fs') return asyncFsBridge
+      if (name === 'timer') return trackedTimerAdapter
+      return undefined
+    },
+  }
+
+  const snapshotLibraryFull = Object.assign({}, snapshotLibrary, {
+    readLibraryBehind,
+  })
+
+  const workRouteTableReadout = createWorkRouteTableReadout({
+    read: async (input) => {
+      const bindings = await workRouteBindingsGetter()
+      return bindings ? bindings.read(input) : { ok: false, reason: 'no-store' }
+    },
+    rootKeyOf: workspaceKeyOf,
+    now: ports.timer.now,
+  })
+  const ownWorkRoutePhone = createOwnWorkRoutePhone({
+    readout: workRouteTableReadout,
+    canonicalKey,
+    logCtx,
+  })
+
+  const issueList = createIssueList({
+    getRepoKey: repoKeys.getRepoKey,
+    issueIndexFromSnapshot,
+    issueIndexChanged,
+    rememberIssueIndex,
+    openSession,
+    onIssueRows: async (cwd: string, ref: { backend?: unknown; refId?: unknown } | null | undefined, rows: unknown[]) => {
+      return snapshotLibrary.recordIssueRows({
+        workspaceRoot: cwd,
+        backend: String((ref && ref.backend) || ''),
+        repoIdentity: String((ref && ref.refId) || ''),
+        rows: rows as Parameters<typeof snapshotLibrary.recordIssueRows>[0]['rows'],
+      })
+    },
+    getSnapshotLibrary: async () => snapshotLibraryFull,
+    logCtx,
+    noteSnapshot: (snap: unknown, cwd: unknown) => {
+      notifications.noteSnapshot(snap, cwd).catch(() => {})
+    },
+  })
+
+  const adoptSnapshot = (snap: any, cwd: unknown): unknown => {
+    const out = issueList.adoptSnapshot(snap, cwd)
+    try {
+      if (cwd) degradedByCwd[String(cwd)] = Boolean(snap && snap.fallback === 'rest')
+    } catch {}
+    return out
+  }
+
+  const snapshotEnvelope = createSnapshotEnvelope({
+    getGhPath: () => ghState.path,
+    getGhLastError: () => ghState.lastError,
+    adoptSnapshot,
+    logCtx,
+    workRouteTableReadout,
+    workRouteTableField: WORK_ROUTE_TABLE_FIELD,
+  })
+
+  const budgetReadout = createBudgetState({
+    getTrackerRegistry: platformChannel.getTrackerRegistry,
+    ledger,
+  })
+
+  const gateSend = (scope: unknown, run: () => unknown): Promise<{ result: unknown }> => {
+    return Promise.resolve(
+      gate.send(scope as Parameters<typeof gate.send>[0], run as Parameters<typeof gate.send>[1]) as unknown as { result: unknown },
+    )
+  }
+
+  const runDetectionExec = (cmd: unknown, args: unknown, opts: unknown, via: unknown): Promise<unknown> => {
+    return platformChannel.detectionExec(
+      cmd,
+      (Array.isArray(args) ? args.map(String) : null),
+      opts as Parameters<typeof platformChannel.detectionExec>[2],
+      via,
+    )
+  }
+
+  const sessionSnapshot = createSessionSnapshot({
+    envelope: snapshotEnvelope,
+    canonicalKey,
+    selectEarly: sessionLifecycle.selectEarly,
+    isComposerSelection: sessionLifecycle.isComposerSelection,
+    getTrackerRegistry: async () => trackerRegistry as any,
+    getPlatform: (async () => platform) as any,
+    ctx: internalPortView,
+    send: gateSend,
+    budgetReadout,
+    openSession,
+    getSnapshotLibrary: async () => snapshotLibraryFull,
+    upcaseSnapStates,
+    computeLevels: ticketGrouping.computeLevels,
+    groupTickets: ticketGrouping.groupTickets,
+    getRepoRoot: async (cwd: string) => (await repoKeys.getRepoRoot(cwd)) || '',
+    getRepoKey: repoKeys.getRepoKey,
+    adoptSnapshot,
+    detectionExec: runDetectionExec,
+    getGhPath: () => ghState.path,
+    getGhLastError: () => ghState.lastError,
+    errText,
+    DEFAULT_CWD: ports.env.dataDir,
+    logCtx,
+    noteRefreshFailure: (cwd: unknown, err: unknown, info?: unknown) => {
+      notifications.noteRefreshFailure(cwd, err, info).catch(() => {})
+    },
+  })
+
+  const sessionRefresh = createSessionRefresh({
+    envelope: snapshotEnvelope as any,
+    canonicalKey,
+    selectEarly: sessionLifecycle.selectEarly,
+    isComposerSelection: sessionLifecycle.isComposerSelection as any,
+    resetGhCache: repoKeys.resetGhCache,
+    send: gateSend,
+    budgetReadout,
+    openSession,
+    getSnapshotLibrary: async () => snapshotLibraryFull,
+    getTrackerRegistry: async () => trackerRegistry as any,
+    getPlatform: (async () => platform) as any,
+    ctx: internalPortView,
+    upcaseSnapStates,
+    computeLevels: ticketGrouping.computeLevels as any,
+    groupTickets: ticketGrouping.groupTickets,
+    getRepoRoot: async (cwd: string) => (await repoKeys.getRepoRoot(cwd)) || '',
+    getRepoKey: repoKeys.getRepoKey,
+    adoptSnapshot,
+    detectionExec: runDetectionExec,
+    getGhPath: () => ghState.path,
+    getGhLastError: () => ghState.lastError,
+    errText,
+    DEFAULT_CWD: ports.env.dataDir,
+    logCtx,
+    noteRefreshFailure: (cwd: unknown, err: unknown) => {
+      notifications.noteRefreshFailure(cwd, err).catch(() => {})
+    },
+  })
+
+  const snapshotReadChannels = createSnapshotReadChannels({
+    canonicalKey,
+    selectEarly: sessionLifecycle.selectEarly,
+    getTrackerRegistry: platformChannel.getTrackerRegistry,
+    getSnapshotLibrary: async () => snapshotLibraryFull,
+    getRepoKey: repoKeys.getRepoKey,
+    openSession,
+    logEvent: (level, event, fields) => logCtx.fire(level, event, fields),
+  })
+
+  const patchWiring = createPatchWiring({
+    d: {
+      getSnapshotLibrary: async () => snapshotLibraryFull,
+      getRepoKey: repoKeys.getRepoKey,
+    },
+    gate,
+    backendIdOf: () => '',
+    openSession,
+    workspaceKeyOf,
+    logCtx,
+    getTrackerRegistry: platformChannel.getTrackerRegistry,
+  })
+
+  const probeHandler = createProbeHandler({
+    canonicalKey,
+    selectEarly: sessionLifecycle.selectEarly,
+    isComposerSelection: sessionLifecycle.isComposerSelection,
+    getTrackerRegistry: platformChannel.getTrackerRegistry,
+    getPlatform: platformChannel.getPlatform,
+    ctx: internalPortView,
+    detectionExec: platformChannel.detectionExec,
+    fetchIssueIndexWindowed: issueList.fetchIssueIndexWindowed,
+    issueIndexChanged,
+    rememberIssueIndex,
+    commitIssueIndex: issueList.commitIssueIndex,
+    degradedStandingOf: (cwd: unknown) => Boolean(degradedByCwd[String(cwd)]),
+    lastIssueIndexByRepo,
+    lastProbeAtByRepo,
+    deltaRefresh: async (cwd: unknown, opts: unknown) => patchWiring.patchOf()?.deltaRefresh?.(cwd, opts),
+    takeWritePatch: async (cwd: unknown) => patchWiring.patchOf()?.takeWritePatch?.(cwd) ?? null,
+    refreshClosedPulls: (cwd: unknown) => issueList.refreshClosedPulls(String(cwd || '')),
+    errText,
+    openSession,
+    logCtx,
+    noteRefreshFailure: (cwd: unknown, err: unknown, info?: unknown) => {
+      notifications.noteRefreshFailure(cwd, err, info).catch(() => {})
+    },
+    getSnapshotLibrary: async () => snapshotLibraryFull,
+  })
+
+  const commentThreads = createCommentThreads({
+    normCwd: canonicalKey,
+    selectEarly: sessionLifecycle.selectEarly,
+    isComposerSelection: sessionLifecycle.isComposerSelection,
+    getTrackerRegistry: platformChannel.getTrackerRegistry,
+    getPlatform: platformChannel.getPlatform,
+    ctx: internalPortView,
+    timer: trackedTimerAdapter,
+    DEFAULT_CWD: ports.env.dataDir,
+    errText,
+    isRateLimitError,
+    getRepoKey: repoKeys.getRepoKey,
+    execProc: repoKeys.execProc,
+    fetchIssueIndex: issueList.fetchIssueIndex,
+    issueIndexFromSnapshot,
+    setCache: () => {},
+    openSession,
+    getSnapshotLibrary: async () => snapshotLibraryFull,
+    logCtx,
+  })
+
+  const handoffClaim = createHandoffClaim({
+    fs: asyncFsBridge,
+    DEFAULT_CWD: ports.env.dataDir,
+    normCwd: canonicalKey,
+    openSession,
+    setCache: () => {},
+    logCtx,
+  })
+
+  const pickerShell = createPickerShell({
+    DEFAULT_CWD: ports.env.dataDir,
+    getPlatform: platformChannel.getPlatform,
+    subprocess: ports.process,
+    timer: trackedTimerAdapter,
+    logCtx,
+  })
+
+  const remotePredicates = createRemotePredicates()
+  const chainBackoff = createChainBackoff({ logCtx })
+  const chainByKey = new Map<string, { ts: number; key: string; value: unknown }>()
+  const detectChain = createDetectChain({
+    gate,
+    openSession: ((cwd: unknown, opts?: unknown) => openSession(cwd, opts as Parameters<typeof openSession>[1])) as any,
+    canonicalKey,
+    DEFAULT_CWD: ports.env.dataDir,
+    resetGhCache: repoKeys.resetGhCache,
+    getDetectionService: platformChannel.getDetectionService as any,
+    getPlatform: (async () => platform) as any,
+    getTrackerRegistry: async () => trackerRegistry as any,
+    getRepoKey: repoKeys.getRepoKey,
+    getRepoIdentity: (async (cwd: string) => repoKeys.getRepoIdentity(cwd)) as any,
+    timer: trackedTimerAdapter as any,
+    probeSkill: skillProbe.probeSkill,
+    mdPredicate: remotePredicates.mdPredicate as any,
+    getChainCache: (key: unknown) => {
+      if (!key) return { ts: 0, key: null, value: null }
+      const k = String(key)
+      const hit = chainByKey.get(k)
+      if (hit) {
+        chainByKey.delete(k)
+        chainByKey.set(k, hit)
+        return hit
+      }
+      return { ts: 0, key: k, value: null }
+    },
+    setChainCache: (v: any) => {
+      if (!v || !v.key) {
+        chainByKey.clear()
+        return
+      }
+      const k = String(v.key)
+      if (chainByKey.has(k)) chainByKey.delete(k)
+      chainByKey.set(k, { ts: v.ts, key: k, value: v.value })
+      if (chainByKey.size > 20) {
+        const oldest = chainByKey.keys().next().value
+        if (oldest !== undefined) chainByKey.delete(oldest)
+      }
+    },
+    getChainBackoff: async () => chainBackoff,
+    logCtx,
+    sandboxPolicyFor: async () => ({ policy: undefined, sessionId: '' }),
+  })
+
+  const snapshotOps: SidecarSnapshotOps = {
+    handleSnapshot: (args) => sessionSnapshot.handleSnapshot(args),
+    handleRefresh: (args) => sessionRefresh.handleRefresh(args),
+    handleSnapshotVersion: (args) => snapshotReadChannels.handleSnapshotVersion(args),
+    handleSnapshotChanges: (args) => snapshotReadChannels.handleSnapshotChanges(args),
+    handleContainerProjection: (args) => snapshotReadChannels.handleContainerProjection(args),
+    handleSnapshotStoreStats: (args) => snapshotReadChannels.handleSnapshotStoreStats(args),
+    handleProbe: (args) => probeHandler.handleProbe(args),
+  }
+
+  const ticketOps: SidecarTicketOps = {
+    handleIssueDetail: (args) => commentThreads.handleIssueDetail(args),
+    handleIssueComments: (args) => commentThreads.handleIssueComments(args),
+    handleCommentIssue: (args) => commentThreads.handleCommentIssue(args),
+    handleMapTickets: (args) => mapTickets.handleMapTickets(args),
+    handleIssuesPage: (args) => issuePage.handleIssuesPage(args),
+    handleHandoffLatest: (args) => handoffClaim.handleHandoffLatest(args),
+    handleHandoffResolve: (args) => handoffClaim.handleHandoffResolve(args),
+    handleClaim: (args) => handoffClaim.handleClaim(args),
+    handleWorkRoute: (args) => ownWorkRoutePhone.handleWorkRoute(args),
+    async readWorkRouteTable(args) {
+      const bindings = await workRouteBindingsGetter()
+      if (!bindings || typeof bindings.read !== 'function') return { ok: false, reason: 'no-store' }
+      const rawCwd = typeof args.cwd === 'string' && args.cwd.trim() ? await canonicalKey(args.cwd) : ''
+      if (!rawCwd) return { ok: false, reason: 'no-workspace' }
+      return bindings.read({
+        rootKey: workspaceKeyOf(rawCwd),
+        sessionId: typeof args.sessionId === 'string' ? args.sessionId : '',
+        at: ports.timer.now(),
+      })
+    },
+  }
+
+  const checks: SidecarChecksOps = {
+    handleDetect: (args) => detectChain.handleDetect(args),
+    handleChain: (args) => detectChain.handleChain(args),
+    markChainWrite: () => detectChain.markChainWrite(),
+  }
+
+  const picker: SidecarPickerOps = {
+    handleOpenFolder: (args) => pickerShell.handleOpenFolder(args),
+    handlePickDirectory: (args) => pickerShell.handlePickDirectory(args),
+    handlePickFile: (args) => pickerShell.handlePickFile(args),
+    handleOpenPath: (args) => pickerShell.handleOpenPath(args),
+  }
+
+  const hostAccess: SidecarHostAccess = {
+    getPlatform: () => platformChannel.getPlatform() as Promise<Platform | null>,
+    getTrackerRegistry: () => platformChannel.getTrackerRegistry(),
+    getDetectionService: () => platformChannel.getDetectionService(),
+    getChoiceStore: () => platformChannel.getChoiceStore(),
+    getDecisionFn: () => platformChannel.getDecisionFn(),
+    getWorkspaceStore: () => platformChannel.getWorkspaceStore(),
+    detectionExec: runDetectionExec,
+    openSession: (cwd, opts) => openSession(cwd, opts as Parameters<typeof openSession>[1]),
+    getGateStats: () => gate.stats(),
+    budgetReadout: (backendId) => budgetReadout(backendId),
+  }
+
+  const versionControlDeps = {
+    subprocess: ports.process,
+    timer: trackedTimerAdapter,
+    fs: asyncFsBridge,
+    getPlatform: () => platformChannel.getPlatform() as Promise<Platform | null>,
+    DEFAULT_CWD: ports.env.dataDir,
+    TIMEOUT_MS: 30000,
+    gate,
+    logCtx,
+    getCacheDir: () => ports.env.cacheDir,
+  }
+
   const skills: SidecarSkillsService = {
     probeNames: MATT_SKILL_PROBE_NAMES,
     locate: ports.skills.locate,
@@ -978,6 +1526,12 @@ export async function createSidecarAssembly(options: CreateSidecarAssemblyOption
     mapTickets,
     skills,
     deckTools,
+    snapshotOps,
+    ticketOps,
+    checks,
+    picker,
+    hostAccess,
+    versionControlDeps,
     canonicalKey,
     dispose,
   }
