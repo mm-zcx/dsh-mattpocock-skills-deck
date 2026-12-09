@@ -479,14 +479,14 @@ async function main(): Promise<void> {
 
   console.log('[build-antigravity] 4/7 打包单文件下一步建议气泡 MCP App (ui-suggest.html)...')
   await buildSingleFileHtmlApp({
-    entry: 'src/antigravity/suggest-app.tsx',
+    entry: 'src/web/inline/suggest-bubble/index.tsx',
     title: 'MattSkillsDeck Suggestions',
     outFile: 'ui-suggest.html',
   })
 
   console.log('[build-antigravity] 5/7 打包单文件快捷状态条 MCP App (ui-status.html)...')
   await buildSingleFileHtmlApp({
-    entry: 'src/antigravity/status-app.tsx',
+    entry: 'src/web/inline/status-bar/index.tsx',
     title: 'MattSkillsDeck StatusBar',
     outFile: 'ui-status.html',
   })

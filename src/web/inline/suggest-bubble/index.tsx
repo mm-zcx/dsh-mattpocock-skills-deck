@@ -1,5 +1,5 @@
 /**
- * src/antigravity/suggest-app.tsx —— suggest_next_steps 对话内联建议气泡 MCP App
+ * src/web/inline/suggest-bubble/index.tsx —— suggest_next_steps 对话内联建议气泡 MCP App
  *
  * 渲染模型在每轮回复末尾推荐的 2~4 条下一步建议：
  *   - 胶囊标题展示 intro 与推荐分
@@ -13,6 +13,7 @@ import {
   App,
   applyDocumentTheme,
   applyHostStyleVariables,
+  type McpUiHostContext,
 } from '@modelcontextprotocol/ext-apps'
 
 interface SuggestItem {
@@ -131,20 +132,20 @@ function SuggestView({ app }: { app: App }) {
   const [status, setStatus] = React.useState<string>('')
 
   React.useEffect(() => {
-    const syncHost = (ctx: any) => {
+    const syncHost = (ctx: McpUiHostContext | undefined) => {
       if (ctx?.theme) applyDocumentTheme(ctx.theme)
       if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables)
     }
 
-    app.ontoolinput = (ev: any) => {
-      const raw = ev?.arguments?.items
+    app.ontoolinput = (ev) => {
+      const raw = (ev?.arguments as { items?: unknown } | undefined)?.items
       if (Array.isArray(raw) && raw.length > 0) {
         setItems(raw as SuggestItem[])
         setActiveIdx(0)
       }
     }
 
-    app.ontoolresult = (res: any) => {
+    app.ontoolresult = (res) => {
       const sc = res?.structuredContent as SuggestPayload | undefined
       if (sc && Array.isArray(sc.items)) {
         setItems(sc.items)
@@ -154,9 +155,12 @@ function SuggestView({ app }: { app: App }) {
 
     app.onhostcontextchanged = syncHost
 
-    app.connect().then(() => {
-      syncHost(app.getHostContext())
-    }).catch(() => {})
+    app
+      .connect()
+      .then(() => {
+        syncHost(app.getHostContext())
+      })
+      .catch(() => {})
   }, [app])
 
   const caps = (app.getHostCapabilities?.() || {}) as Record<string, unknown>
@@ -177,13 +181,13 @@ function SuggestView({ app }: { app: App }) {
 
   const attachItem = async (item: SuggestItem) => {
     try {
-      await (app as any).updateModelContext({
+      await app.updateModelContext({
         content: [
           {
             type: 'text',
             text: item.prompt,
             _meta: { 'com.google.antigravity/ui': { label: item.intro } },
-          },
+          } as unknown as NonNullable<Parameters<App['updateModelContext']>[0]['content']>[number],
         ],
       })
       setStatus(`已附为待编辑上下文：「${item.intro}」`)
@@ -193,7 +197,11 @@ function SuggestView({ app }: { app: App }) {
   }
 
   if (items.length === 0) {
-    return <div className="ag-sug-wrap"><span className="ag-sug-note">等待下一步建议…</span></div>
+    return (
+      <div className="ag-sug-wrap">
+        <span className="ag-sug-note">等待下一步建议…</span>
+      </div>
+    )
   }
 
   const active = items[Math.min(activeIdx, items.length - 1)]
@@ -217,9 +225,18 @@ function SuggestView({ app }: { app: App }) {
 
       {active && (
         <div className="ag-sug-card">
-          <div className="ag-sug-line"><b>理由：</b>{active.reason}</div>
-          <div className="ag-sug-line"><b>优点：</b>{active.gain}</div>
-          <div className="ag-sug-line"><b>缺点：</b>{active.cost}</div>
+          <div className="ag-sug-line">
+            <b>理由：</b>
+            {active.reason}
+          </div>
+          <div className="ag-sug-line">
+            <b>优点：</b>
+            {active.gain}
+          </div>
+          <div className="ag-sug-line">
+            <b>缺点：</b>
+            {active.cost}
+          </div>
           <div className="ag-sug-prompt">{active.prompt}</div>
           <div className="ag-sug-actions">
             {canMessage && !hasPlaceholder && (

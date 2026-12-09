@@ -1,10 +1,11 @@
 /**
- * src/antigravity/status-app.tsx —— deck_status_bar 超薄单行对话内联快捷状态条（方案 3）
+ * src/web/inline/status-bar/index.tsx —— deck_status_bar 超薄单行对话内联快捷状态条 MCP App
  *
- * 紧贴中间聊天区最新回复底部（视觉上位于输入框正上方），复刻 DSH 输入区胶囊条的极简观感：
- *   - 单行超薄胶囊（~36px 高，自动向宿主上报紧凑高度，不占聊天区视野）
- *   - 完整保留核心快捷项：项目标识 / 可接(+新建需求) / 故障(+新建缺陷) / 诊断 / 沉淀 / 交接 / 环境 / 刷新与时间
- *   - 右端提供「直发 / 附上下文」模式切换与「自动:开/关」一键开关（与右侧面板共享 ui-prefs.json）
+ * 紧贴中间聊天区最新回复底部（视觉上位于输入框正上方）：
+ *   - 单行超薄胶囊（自动向宿主上报紧凑高度，不占聊天区视野）
+ *   - 完整提供核心快捷项：项目标识 / 可接(+新建需求) / 故障(+新建缺陷) / 诊断 / 沉淀 / 交接 / 环境 / 刷新与时间
+ *   - 右端提供「直发 / 附上下文」模式切换与「自动:开/关」一键开关
+ *   - 仅调用单核窄转发口 deck_status_refresh 与 deck_status_prefs，与右侧主面板共享 ui-prefs.json
  */
 
 import * as React from 'react'
@@ -13,9 +14,16 @@ import {
   App,
   applyDocumentTheme,
   applyHostStyleVariables,
+  type McpUiHostContext,
 } from '@modelcontextprotocol/ext-apps'
-
-type SendMode = 'send' | 'context'
+import {
+  PREF_KEY_AUTO_INLINE_BAR,
+  PREF_KEY_SEND_MODE,
+  parseAutoInlineBar,
+  parseSendMode,
+  serializeAutoInlineBar,
+  type SendMode,
+} from '../shared-prefs.js'
 
 interface StatusBarPayload {
   ok?: boolean
@@ -34,8 +42,9 @@ interface StatusBarPayload {
   reason?: string
 }
 
-const SEND_MODE_STORAGE_KEY = 'matt-deck:antigravity-send-mode'
-const AUTO_INLINE_BAR_KEY = 'matt-deck:auto-inline-bar'
+type PrefsNarrowResult =
+  | { ok: true; prefs: Record<string, unknown> }
+  | { ok: false; unreachable: boolean }
 
 const CSS = `
 :root {
@@ -301,62 +310,48 @@ function StatusBarView({ app }: { app: App }) {
 
   const applyPrefsEntries = React.useCallback((entries: Record<string, unknown> | undefined) => {
     if (!entries || typeof entries !== 'object') return
-    if (entries[SEND_MODE_STORAGE_KEY] === 'send' || entries[SEND_MODE_STORAGE_KEY] === 'context') {
-      setSendMode(entries[SEND_MODE_STORAGE_KEY] as SendMode)
-    }
-    if (entries[AUTO_INLINE_BAR_KEY] === 'off') {
-      setAutoInlineBar(false)
-    } else if (entries[AUTO_INLINE_BAR_KEY] === 'on') {
-      setAutoInlineBar(true)
-    }
+    setSendMode((cur) => parseSendMode(entries[PREF_KEY_SEND_MODE], cur))
+    setAutoInlineBar((cur) => parseAutoInlineBar(entries[PREF_KEY_AUTO_INLINE_BAR], cur))
   }, [])
 
   const callPrefsNarrow = React.useCallback(
-    async (action: 'get' | 'set' | 'remove', key?: string, value?: string): Promise<Record<string, unknown> | null> => {
+    async (action: 'get' | 'set' | 'remove', key?: string, value?: string): Promise<PrefsNarrowResult> => {
       try {
         const res = await app.callServerTool({
           name: 'deck_status_prefs',
           arguments: action === 'get' ? { action: 'get' } : { action, key, value },
         })
         if (!res?.isError) {
-          const sc = res?.structuredContent as { prefs?: Record<string, unknown>; entries?: Record<string, unknown> } | undefined
-          return sc?.prefs || sc?.entries || {}
+          const sc = res?.structuredContent as
+            | { prefs?: Record<string, unknown>; entries?: Record<string, unknown> }
+            | undefined
+          return { ok: true, prefs: sc?.prefs || sc?.entries || {} }
         }
-        // 若 Sidecar 本身不可达，不回退旧入口，直接结束
         const errSc = res?.structuredContent as { reason?: string } | undefined
-        if (errSc?.reason === 'sidecar-unreachable') {
-          return null
-        }
+        return { ok: false, unreachable: errSc?.reason === 'sidecar-unreachable' }
       } catch {
-        // 过渡期旧版 mcp-server 尚未下线 deck_ui_storage 时自动兼容兜底
-      }
-      try {
-        const legacyOp = action === 'get' ? 'load' : action
-        const legacy = await app.callServerTool({
-          name: 'deck_ui_storage',
-          arguments: legacyOp === 'load' ? { op: 'load' } : { op: legacyOp, key, value },
-        })
-        const sc = legacy?.structuredContent as { entries?: Record<string, unknown>; prefs?: Record<string, unknown> } | undefined
-        return sc?.entries || sc?.prefs || {}
-      } catch {
-        return null
+        return { ok: false, unreachable: false }
       }
     },
     [app],
   )
 
   React.useEffect(() => {
-    const syncHost = (ctx: any) => {
+    const syncHost = (ctx: McpUiHostContext | undefined) => {
       if (ctx?.theme) {
-        try { applyDocumentTheme(ctx.theme) } catch {}
+        try {
+          applyDocumentTheme(ctx.theme)
+        } catch {}
         document.documentElement.dataset.theme = ctx.theme
       }
       if (ctx?.styles?.variables) {
-        try { applyHostStyleVariables(ctx.styles.variables) } catch {}
+        try {
+          applyHostStyleVariables(ctx.styles.variables)
+        } catch {}
       }
     }
 
-    app.ontoolresult = (res: any) => {
+    app.ontoolresult = (res) => {
       const sc = res?.structuredContent as StatusBarPayload | undefined
       if (sc && typeof sc === 'object') {
         setData(sc)
@@ -368,14 +363,19 @@ function StatusBarView({ app }: { app: App }) {
 
     app.onhostcontextchanged = syncHost
 
-    app.connect()
+    app
+      .connect()
       .then(async () => {
         syncHost(app.getHostContext())
-        const entries = await callPrefsNarrow('get')
-        if (entries) applyPrefsEntries(entries)
+        const res = await callPrefsNarrow('get')
+        if (res.ok) {
+          applyPrefsEntries(res.prefs)
+        } else if (res.unreachable) {
+          flash('Sidecar 未运行，请检查右侧面板状态')
+        }
       })
       .catch(() => {})
-  }, [app, applyPrefsEntries, callPrefsNarrow])
+  }, [app, applyPrefsEntries, callPrefsNarrow, flash])
 
   const caps = (app.getHostCapabilities?.() || {}) as Record<string, unknown>
   const canMessage = Boolean(caps.message)
@@ -384,15 +384,29 @@ function StatusBarView({ app }: { app: App }) {
   const toggleSendMode = async () => {
     const next: SendMode = sendMode === 'send' ? 'context' : 'send'
     setSendMode(next)
-    flash(next === 'send' ? '按钮动作：直接发送到对话' : '按钮动作：附为下条消息上下文')
-    await callPrefsNarrow('set', SEND_MODE_STORAGE_KEY, next)
+    const res = await callPrefsNarrow('set', PREF_KEY_SEND_MODE, next)
+    if (res.ok) {
+      applyPrefsEntries(res.prefs)
+      flash(next === 'send' ? '按钮动作：直接发送到对话' : '按钮动作：附为下条消息上下文')
+    } else if (res.unreachable) {
+      flash('Sidecar 未运行，请检查右侧面板状态（偏好未保存）')
+    } else {
+      flash('保存偏好失败，请检查右侧面板状态')
+    }
   }
 
   const toggleAutoInline = async () => {
     const next = !autoInlineBar
     setAutoInlineBar(next)
-    flash(next ? '已开启：每轮回复末尾自动在中间展示状态条' : '已关闭：不再自动附带中间状态条（仍可随时说 /deck-bar 唤出）')
-    await callPrefsNarrow('set', AUTO_INLINE_BAR_KEY, next ? 'on' : 'off')
+    const res = await callPrefsNarrow('set', PREF_KEY_AUTO_INLINE_BAR, serializeAutoInlineBar(next))
+    if (res.ok) {
+      applyPrefsEntries(res.prefs)
+      flash(next ? '已开启：每轮回复末尾自动在中间展示状态条' : '已关闭：不再自动附带中间状态条（仍可随时说 /deck-bar 唤出）')
+    } else if (res.unreachable) {
+      flash('Sidecar 未运行，请检查右侧面板状态（偏好未保存）')
+    } else {
+      flash('保存偏好失败，请检查右侧面板状态')
+    }
   }
 
   const deliverPrompt = async (prompt: string, label: string, opts?: { newSession?: boolean }) => {
@@ -400,11 +414,11 @@ function StatusBarView({ app }: { app: App }) {
     if (!clean) return
     if (opts?.newSession && canMessage) {
       try {
-        await (app as any).sendMessage({
+        await app.sendMessage({
           role: 'user',
           content: [{ type: 'text', text: clean }],
           _meta: { 'com.google.antigravity/message': { target: 'new' } },
-        })
+        } as unknown as Parameters<App['sendMessage']>[0])
         flash(`已在新会话发起「${label}」`)
         return
       } catch {}
@@ -421,13 +435,13 @@ function StatusBarView({ app }: { app: App }) {
     }
     if (canContext) {
       try {
-        await (app as any).updateModelContext({
+        await app.updateModelContext({
           content: [
             {
               type: 'text',
               text: clean,
               _meta: { 'com.google.antigravity/ui': { label } },
-            },
+            } as unknown as NonNullable<Parameters<App['updateModelContext']>[0]['content']>[number],
           ],
         })
         flash(`已将「${label}」附为待编辑上下文`)
@@ -451,33 +465,18 @@ function StatusBarView({ app }: { app: App }) {
     if (refreshing) return
     setRefreshing(true)
     try {
-      let res: any = null
-      let shouldFallbackLegacy = false
-      try {
-        res = await app.callServerTool({
-          name: 'deck_status_refresh',
-          arguments: { cwd: data.cwd || undefined, force: true },
-        })
-        const scErr = res?.structuredContent as StatusBarPayload | undefined
-        if (res?.isError && scErr?.reason === 'sidecar-unreachable') {
-          flash('Sidecar 未运行，请检查右侧面板状态')
-          return
-        }
-        if (res?.isError) {
-          shouldFallbackLegacy = true
-        }
-      } catch {
-        shouldFallbackLegacy = true
-      }
-
-      if (shouldFallbackLegacy) {
-        res = await app.callServerTool({
-          name: 'deck_status_bar',
-          arguments: { cwd: data.cwd || undefined, force: true },
-        })
-      }
-
+      const res = await app.callServerTool({
+        name: 'deck_status_refresh',
+        arguments: {
+          ...(data.cwd ? { cwd: data.cwd } : {}),
+          force: true,
+        },
+      })
       const sc = res?.structuredContent as StatusBarPayload | undefined
+      if (res?.isError && sc?.reason === 'sidecar-unreachable') {
+        flash('Sidecar 未运行，请检查右侧面板状态')
+        return
+      }
       if (sc && typeof sc === 'object' && !res?.isError) {
         setData(sc)
         if (sc.prefs && typeof sc.prefs === 'object') {
@@ -485,10 +484,10 @@ function StatusBarView({ app }: { app: App }) {
         }
         flash('已刷新项目实时状态')
       } else {
-        flash('刷新失败，请稍后重试')
+        flash('刷新失败，请检查右侧面板状态或稍后重试')
       }
     } catch {
-      flash('刷新失败，请稍后重试')
+      flash('刷新失败，请检查右侧面板状态或稍后重试')
     } finally {
       setRefreshing(false)
     }
