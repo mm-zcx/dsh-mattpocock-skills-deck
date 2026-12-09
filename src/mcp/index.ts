@@ -25,3 +25,18 @@ export {
   resolvePluginDataDir,
   resolveUiPrefsFilePath,
 } from '../shared/plugin-data-dir.js'
+
+export {
+  createThinMcpIpcClient,
+  DEFAULT_HEALTH_CHECK_TIMEOUT_MS,
+  DEFAULT_IPC_BACKOFF_SCHEDULE_MS,
+  DEFAULT_IPC_REQUEST_TIMEOUT_MS,
+  DEFAULT_MAX_CONNECT_WAIT_MS,
+  isSidecarUnreachablePayload,
+  SidecarIpcProtocolError,
+  SidecarWriteDisconnectedError,
+  type IpcClientDiagnosticEvent,
+  type ThinMcpIpcClient,
+  type ThinMcpIpcClientOptions,
+  type ThinMcpResult,
+} from './ipc-client.js'

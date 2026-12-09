@@ -12,3 +12,16 @@ export {
   type IpcRouteMap,
   type WebRouteMap,
 } from '../../shared/api-contract/index.js'
+
+export {
+  atomicWriteDiscoveryFile,
+  isAllowedLoopbackHostHeader,
+  startInternalIpcServer,
+  verifyTimingSafeBearer,
+  type AtomicWriteDiscoveryOptions,
+  type InternalIpcHandlers,
+  type InternalIpcServer,
+  type InternalIpcServerOptions,
+  type IpcDiagnosticEvent,
+  type IpcHandlerReturn,
+} from './ipc-server.js'
