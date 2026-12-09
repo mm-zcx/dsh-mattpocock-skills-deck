@@ -23,6 +23,7 @@ import { z } from 'zod'
 
 export type SendMode = 'send' | 'context'
 export type WorkspaceView = 'aux_pane' | 'global'
+export type WorkspaceMode = 'follow' | 'pinned'
 
 export interface WorkspaceOption {
   cwd: string
@@ -33,6 +34,7 @@ export interface WorkspaceOption {
 export interface WorkspaceSnapshot {
   activeCwd: string
   hostCwd: string
+  mode?: WorkspaceMode
   view: WorkspaceView
   workspaces: WorkspaceOption[]
 }
@@ -69,6 +71,7 @@ export interface AntigravityUiBridge {
   setSendMode(mode: SendMode): void
   getCapabilities(): { canMessage: boolean; canContext: boolean; canOpenLink: boolean }
   getViewMode(): WorkspaceView
+  getWorkspaceMode?(): WorkspaceMode
   getHostCwd(): string
   getActiveCwd(): string
   setActiveCwd(cwd: string): void

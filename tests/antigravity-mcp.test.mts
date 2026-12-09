@@ -13,11 +13,13 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import * as fsSync from 'node:fs'
 import * as fsp from 'node:fs/promises'
+import * as net from 'node:net'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 
@@ -101,8 +103,8 @@ test('Antigravity MCP Server 端到端全流程验证', async (t) => {
     assert.ok(openTool, '缺少 open_matt_skills_deck')
     assert.equal(openTool._meta?.ui?.resourceUri, 'ui://matt-skills-deck/app.html')
     const entrypoints = openTool._meta?.['com.google.antigravity/ui']?.entrypoints || []
-    assert.ok(entrypoints.some((e: any) => e.type === 'aux_pane'), '缺少 aux_pane 入口')
     assert.ok(entrypoints.some((e: any) => e.type === 'global'), '缺少 global 入口')
+    assert.ok(!entrypoints.some((e: any) => e.type === 'aux_pane'), 'aux_pane 入口应交由原生 Sidecar 独占避免重复')
 
     const suggestTool = byName.get('suggest_next_steps') as any
     assert.ok(suggestTool, '缺少 suggest_next_steps')
@@ -373,5 +375,131 @@ test('Antigravity MCP Server 端到端全流程验证', async (t) => {
       arguments: { op: 'list', view: 'aux_pane' },
     })) as any
     assert.equal(freshAux.structuredContent?.activeCwd, path.resolve(projectB))
+  })
+
+  await t.test('10. 原生 Sidecar（sidecars/deck_pane）配置、实时 workspaceUris 切换与 HTTP API 验证', async () => {
+    const sidecarDir = path.join(ROOT, 'sidecars', 'deck_pane')
+    const sidecarCfg = JSON.parse(await fsp.readFile(path.join(sidecarDir, 'sidecar.json'), 'utf8'))
+    assert.equal(sidecarCfg.has_web_ui, true)
+    assert.equal(sidecarCfg.agent_permissions?.allows_user_interactions, true)
+    assert.ok(
+      sidecarCfg.ui_config?.views?.some((v: any) => v.entrypoint === 'SIDECAR_UI_ENTRYPOINT_AUX_PANE'),
+      'sidecar.json 缺少 SIDECAR_UI_ENTRYPOINT_AUX_PANE 视图',
+    )
+
+    const sidecarHtml = await fsp.readFile(path.join(sidecarDir, 'index.html'), 'utf8')
+    assert.ok(sidecarHtml.includes('<script src="/preload.js"></script>'), 'Sidecar index.html 必须加载 /preload.js')
+    assert.ok(Buffer.byteLength(sidecarHtml, 'utf8') < 10 * 1024 * 1024)
+
+    const registerLoader = path.join(
+      os.homedir(),
+      '.gemini',
+      'antigravity',
+      'lib',
+      'node_modules',
+      'sidecar_sdk',
+      'register_loader.js',
+    )
+    if (!fsSync.existsSync(registerLoader)) {
+      return
+    }
+
+    const freePort = await new Promise<number>((resolvePort, rejectPort) => {
+      const srv = net.createServer()
+      srv.listen(0, '127.0.0.1', () => {
+        const addr = srv.address() as net.AddressInfo
+        srv.close(() => resolvePort(addr.port))
+      })
+      srv.on('error', rejectPort)
+    })
+
+    const token = 'test-sidecar-token-123'
+    const child = spawn(
+      process.execPath,
+      ['--import', pathToFileURL(registerLoader).href, path.join(sidecarDir, 'main.mjs')],
+      {
+        cwd: sidecarDir,
+        env: {
+          ...process.env,
+          PLUGIN_ROOT: ROOT,
+          PLUGIN_DATA: dataDir,
+          ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:1',
+          ANTIGRAVITY_CSRF_TOKEN: 'test-csrf',
+          ANTIGRAVITY_SIDECAR_WEB_PORT: String(freePort),
+          ANTIGRAVITY_SIDECAR_UI_TOKEN: token,
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    )
+
+    const killChild = () => {
+      try { child.kill() } catch {}
+    }
+
+    try {
+      await new Promise<void>((resolveReady, rejectReady) => {
+        const deadline = setTimeout(() => rejectReady(new Error('Sidecar 启动超时')), 8000)
+        child.stdout?.on('data', (chunk) => {
+          if (String(chunk).includes('listening on')) {
+            clearTimeout(deadline)
+            resolveReady()
+          }
+        })
+        child.on('exit', (code) => {
+          clearTimeout(deadline)
+          rejectReady(new Error(`Sidecar 提前退出 (code=${code})`))
+        })
+      })
+
+      const baseUrl = `http://127.0.0.1:${freePort}`
+      const post = async (route: string, body: Record<string, unknown>) => {
+        const r = await fetch(`${baseUrl}${route}`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Sidecar-Token': token,
+          },
+          body: JSON.stringify(body),
+        })
+        assert.equal(r.status, 200, `${route} 返回状态 ${r.status}`)
+        return (await r.json()) as any
+      }
+
+      const indexResp = await fetch(`${baseUrl}/`)
+      assert.equal(indexResp.status, 200)
+      assert.ok((await indexResp.text()).includes('/preload.js'))
+
+      const preloadResp = await fetch(`${baseUrl}/preload.js`)
+      assert.equal(preloadResp.status, 200)
+      assert.ok((await preloadResp.text()).includes('getWorkspaceUris'))
+
+      // 验证宿主推送含中文路径的 workspaceUris 时，无需发消息即可瞬间精准切到对应项目
+      const projCn = path.join(tempRoot, '配置项目')
+      await fsp.mkdir(projCn, { recursive: true })
+      const wsRes1 = await post('/api/workspaces', {
+        op: 'syncHost',
+        workspaceUris: [pathToFileURL(projCn).href],
+        conversationId: 'idle-old-conv-1',
+      })
+      assert.equal(wsRes1.activeCwd, path.resolve(projCn))
+      assert.equal(wsRes1.hostCwd, path.resolve(projCn))
+
+      const wsRes2 = await post('/api/workspaces', {
+        op: 'syncHost',
+        workspaceUris: [pathToFileURL(mdWorkspace).href],
+        conversationId: 'idle-old-conv-2',
+      })
+      assert.equal(wsRes2.activeCwd, path.resolve(mdWorkspace))
+      assert.equal(wsRes2.hostCwd, path.resolve(mdWorkspace))
+
+      const docRes = await post('/api/rpc', {
+        method: 'skill.readDoc',
+        args: { name: 'wayfinder', cwd: mdWorkspace },
+      })
+      assert.equal(docRes.value?.ok, true)
+      assert.ok(String(docRes.value?.mdZh || '').includes('寻路'))
+    } finally {
+      killChild()
+    }
   })
 })

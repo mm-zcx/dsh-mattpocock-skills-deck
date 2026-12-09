@@ -1,5 +1,7 @@
 node_modules/
 dist/
+sidecars/deck_pane/main.mjs
+sidecars/deck_pane/index.html
 *.tgz
 
 # 临时工作区/调测产物（不入库）

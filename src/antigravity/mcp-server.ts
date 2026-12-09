@@ -397,7 +397,8 @@ async function main(): Promise<void> {
         },
         'com.google.antigravity/ui': {
           entrypoints: [
-            { type: 'aux_pane', title: 'MattSkillsDeck' },
+            // 右侧 aux_pane 由 sidecars/deck_pane 原生 Sidecar 接管（原生支持 window.sidecar.onWorkspaceChange 实时切项目），
+            // 此处仅保留左侧栏全局全页入口，避免右侧 + 菜单出现两个同名 MattSkillsDeck
             { type: 'global', title: 'MattSkillsDeck' },
           ],
         },

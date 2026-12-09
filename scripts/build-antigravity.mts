@@ -29,6 +29,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 process.chdir(ROOT)
 
 const DIST_DIR = join(ROOT, 'dist')
+const SIDECAR_DIR = join(ROOT, 'sidecars', 'deck_pane')
 const TMP_DIR = join(ROOT, '.tmp')
 const MAX_HTML_BYTES = Math.floor(9.5 * 1024 * 1024)
 
@@ -279,9 +280,37 @@ async function buildMcpServer(): Promise<void> {
   console.log(`[build-antigravity] dist/mcp-server.mjs (${(bytes / 1024).toFixed(1)} KiB)`)
 }
 
-function wrapSingleFileHtml(title: string, jsBundle: string): string {
+/** 打包原生 Antigravity Sidecar 后端 → sidecars/deck_pane/main.mjs */
+async function buildSidecarServer(): Promise<void> {
+  mkdirSync(SIDECAR_DIR, { recursive: true })
+  const outfile = join(SIDECAR_DIR, 'main.mjs')
+  await esbuild.build({
+    entryPoints: [join(ROOT, 'src/antigravity/sidecar-server.ts')],
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    target: 'node24',
+    outfile,
+    minify: false,
+    sourcemap: false,
+    plugins: [tsExtensionResolverPlugin],
+    external: ['node:*', 'sidecar_sdk'],
+    banner: {
+      js: [
+        '#!/usr/bin/env node',
+        "import { createRequire as __agCreateRequire } from 'node:module';",
+        'const require = __agCreateRequire(import.meta.url);',
+      ].join('\n'),
+    },
+  })
+  const bytes = readFileSync(outfile).length
+  console.log(`[build-antigravity] sidecars/deck_pane/main.mjs (${(bytes / 1024).toFixed(1)} KiB)`)
+}
+
+function wrapSingleFileHtml(title: string, jsBundle: string, headScripts: string[] = []): string {
   // 防止内联脚本里的 </script> 提前闭合 HTML 标签
   const safeJs = jsBundle.replace(/<\/script/gi, '<\\/script')
+  const headScriptLines = headScripts.map((src) => `  <script src="${src}"></script>`)
   return [
     '<!doctype html>',
     '<html lang="zh-CN">',
@@ -289,6 +318,7 @@ function wrapSingleFileHtml(title: string, jsBundle: string): string {
     '  <meta charset="utf-8" />',
     '  <meta name="viewport" content="width=device-width, initial-scale=1" />',
     `  <title>${title}</title>`,
+    ...headScriptLines,
     '</head>',
     '<body>',
     '  <div id="root"></div>',
@@ -305,18 +335,22 @@ async function buildSingleFileHtmlApp(opts: {
   entry: string
   title: string
   outFile: string
+  outDir?: string
   clientModulePath?: string
+  bootstrapFnName?: string
+  headScripts?: string[]
 }): Promise<void> {
   let entryPath = join(ROOT, opts.entry)
 
   if (opts.clientModulePath) {
-    const wrapperPath = join(TMP_DIR, 'deck-app-entry.tsx')
+    const fnName = opts.bootstrapFnName || 'bootstrapDeckApp'
+    const wrapperPath = join(TMP_DIR, `${fnName}-entry.tsx`)
     writeFileSync(
       wrapperPath,
       [
         `import { mountDeckClient } from ${JSON.stringify(opts.clientModulePath.replace(/\\/g, '/'))};`,
-        `import { bootstrapDeckApp } from ${JSON.stringify(entryPath.replace(/\\/g, '/'))};`,
-        'void bootstrapDeckApp(mountDeckClient);',
+        `import { ${fnName} } from ${JSON.stringify(entryPath.replace(/\\/g, '/'))};`,
+        `void ${fnName}(mountDeckClient);`,
         '',
       ].join('\n'),
       'utf8',
@@ -340,15 +374,18 @@ async function buildSingleFileHtmlApp(opts: {
   })
 
   const jsCode = result.outputFiles?.[0]?.text || ''
-  const html = wrapSingleFileHtml(opts.title, jsCode)
-  const outAbs = join(DIST_DIR, opts.outFile)
+  const html = wrapSingleFileHtml(opts.title, jsCode, opts.headScripts || [])
+  const targetDir = opts.outDir || DIST_DIR
+  mkdirSync(targetDir, { recursive: true })
+  const outAbs = join(targetDir, opts.outFile)
   writeFileSync(outAbs, html, 'utf8')
 
   const bytes = Buffer.byteLength(html, 'utf8')
   const mib = bytes / (1024 * 1024)
-  console.log(`[build-antigravity] dist/${opts.outFile} (${(bytes / 1024).toFixed(1)} KiB / ${mib.toFixed(2)} MiB)`)
+  const relLabel = opts.outDir ? `${opts.outDir.replace(ROOT + '\\', '').replace(ROOT + '/', '')}/${opts.outFile}` : `dist/${opts.outFile}`
+  console.log(`[build-antigravity] ${relLabel} (${(bytes / 1024).toFixed(1)} KiB / ${mib.toFixed(2)} MiB)`)
   if (bytes > MAX_HTML_BYTES) {
-    throw new Error(`[build-antigravity] dist/${opts.outFile} 体积 ${mib.toFixed(2)} MiB 超过 Antigravity 9.5 MiB 安全阈值`)
+    throw new Error(`[build-antigravity] ${relLabel} 体积 ${mib.toFixed(2)} MiB 超过 Antigravity 9.5 MiB 安全阈值`)
   }
 }
 
@@ -387,11 +424,25 @@ async function main(): Promise<void> {
     outFile: 'ui-suggest.html',
   })
 
-  console.log('[build-antigravity] 6/6 打包单文件快捷状态条 MCP App (ui-status.html)...')
+  console.log('[build-antigravity] 6/8 打包单文件快捷状态条 MCP App (ui-status.html)...')
   await buildSingleFileHtmlApp({
     entry: 'src/antigravity/status-app.tsx',
     title: 'MattSkillsDeck StatusBar',
     outFile: 'ui-status.html',
+  })
+
+  console.log('[build-antigravity] 7/8 打包原生 Antigravity Sidecar 后端 (sidecars/deck_pane/main.mjs)...')
+  await buildSidecarServer()
+
+  console.log('[build-antigravity] 8/8 打包原生 Antigravity Sidecar 右侧面板 (sidecars/deck_pane/index.html)...')
+  await buildSingleFileHtmlApp({
+    entry: 'src/antigravity/sidecar-app.tsx',
+    title: 'MattSkillsDeck',
+    outFile: 'index.html',
+    outDir: SIDECAR_DIR,
+    clientModulePath,
+    bootstrapFnName: 'bootstrapSidecarDeckApp',
+    headScripts: ['/preload.js'],
   })
 
   console.log(`[build-antigravity] OK (v${meta.version}, ${Date.now() - t0}ms)`)

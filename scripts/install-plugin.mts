@@ -45,6 +45,9 @@ function main(): void {
     'dist/ui-deck.html',
     'dist/ui-suggest.html',
     'dist/ui-status.html',
+    'sidecars/deck_pane/sidecar.json',
+    'sidecars/deck_pane/main.mjs',
+    'sidecars/deck_pane/index.html',
   ]
   for (const item of required) assertExists(item)
 
@@ -56,6 +59,7 @@ function main(): void {
     'mcp_config.json',
     'hooks.json',
     'hooks',
+    'sidecars',
     'README.md',
     'rules',
     'skills',
@@ -82,12 +86,16 @@ function main(): void {
   const deckSize = (statSync(join(targetDir, 'dist', 'ui-deck.html')).size / 1024).toFixed(1)
   const suggestSize = (statSync(join(targetDir, 'dist', 'ui-suggest.html')).size / 1024).toFixed(1)
   const statusSize = (statSync(join(targetDir, 'dist', 'ui-status.html')).size / 1024).toFixed(1)
+  const sidecarServerSize = (statSync(join(targetDir, 'sidecars', 'deck_pane', 'main.mjs')).size / 1024).toFixed(1)
+  const sidecarHtmlSize = (statSync(join(targetDir, 'sidecars', 'deck_pane', 'index.html')).size / 1024).toFixed(1)
 
   console.log(`[install-plugin] 安装完成 → ${targetDir}`)
-  console.log(`  - mcp-server.mjs : ${serverSize} KiB`)
-  console.log(`  - ui-deck.html   : ${deckSize} KiB`)
-  console.log(`  - ui-suggest.html: ${suggestSize} KiB`)
-  console.log(`  - ui-status.html : ${statusSize} KiB`)
+  console.log(`  - mcp-server.mjs              : ${serverSize} KiB`)
+  console.log(`  - ui-deck.html                : ${deckSize} KiB`)
+  console.log(`  - ui-suggest.html             : ${suggestSize} KiB`)
+  console.log(`  - ui-status.html              : ${statusSize} KiB`)
+  console.log(`  - sidecars/deck_pane/main.mjs : ${sidecarServerSize} KiB`)
+  console.log(`  - sidecars/deck_pane/index.html: ${sidecarHtmlSize} KiB`)
 }
 
 main()
