@@ -34,8 +34,11 @@ import {
 /** 界面词表的真源目录（仓库相对路径）。 */
 export const COPY_DIR_REL = 'config/copy'
 
-/** 生成物路径（仓库相对路径）—— 不入库，构建时现场生成。 */
+/** 生成物路径（旧闭包过渡路径，仓库相对路径）—— 不入库，构建时现场生成。 */
 export const LOCALE_DATA_REL = 'src/client/kernel/locale-data.ts'
+
+/** 原生模块化 Sidecar 前端直接静态导入的 ESM 生成物路径（仓库相对路径）—— 不入库，构建时现场生成。 */
+export const WEB_LOCALE_DATA_REL = 'src/web/generated/locale-data.ts'
 
 /** 中央时间参数的生成物路径（仓库相对路径）—— 词表里的 {{...}} 引用从它取数。 */
 export const TIME_VALUES_REL = 'src/shared/time-config/src/values.ts'
@@ -327,35 +330,10 @@ function pascal(family: string): string {
   return family.charAt(0).toUpperCase() + family.slice(1)
 }
 
-/**
- * 把全套界面词表渲染成生成物源码文本（src/client/kernel/locale-data.ts）。
- *
- * 生成物形状（生成器、构建、门禁三方都依赖，改形状要三处一起改）：
- *   · 语言清单段：LANG_CONFIG（与 config/languages.yaml 逐字对应）、LocaleLang 联合、LOCALE_LANGS
- *   · 每族一段：段头固定是 `// ===== family: <族> (config/copy/<族>.yaml) =====`，
- *     段里是 LocaleKey<族> 键联合类型 + 旧名常量 L_<族大写>（L_PANEL / L_CARDS ...）
- *   · 合并段：LocaleKey 总联合 + LOCALE_COPY（每门语言一份合并词表）
- *
- * 生成物里键是字面量键的联合类型，值要求「每门语言都有一份」：漏译一个键，编译期当场红。
- */
-export function renderLocaleData(config: CopyConfig, timeValues: Record<string, number>): string {
+function renderLocaleDataBody(config: CopyConfig, timeValues: Record<string, number>): string[] {
   const lines: string[] = []
   const langIds: string[] = Object.keys(config.languages.languages || {})
   const families: CopyFamily[] = config.families.slice().sort((a, b) => (a.family < b.family ? -1 : a.family > b.family ? 1 : 0))
-
-  lines.push('// locale-data.ts —— 界面词表的生成源码（#1294 立；构建时现场生成、不入库）。')
-  lines.push('//')
-  lines.push('// 人手不改：本文件由 scripts/generate-locale-config.mts 按 config/languages.yaml 与 config/copy/ 下的')
-  lines.push('// 每族 YAML 写出。想改界面文案请改 YAML 再跑生成器；漏改 YAML 直接手改这里的话，下一次生成会被覆盖，')
-  lines.push('// typecheck 头一步的生成器 --check 也会判红，所以不要在源码里手工改这一段。')
-  lines.push('//')
-  lines.push('// 为什么生成物里带着语言清单（LANG_CONFIG）：客户端注册 dsws 命名空间时按这份清单逐门语言调用')
-  lines.push('// 宿主的 addLanguage / register（#1290 的实施决定），代码里不写死有哪些语言；加语言只改')
-  lines.push('// config/languages.yaml 与每份词表 YAML，再跑生成器。')
-  lines.push('')
-  lines.push('/* eslint-disable */')
-  lines.push('/* tslint:disable */')
-  lines.push('')
 
   // —— 语言清单段
   lines.push('// ===== 语言清单（config/languages.yaml）=====')
@@ -427,5 +405,54 @@ export function renderLocaleData(config: CopyConfig, timeValues: Record<string, 
   }
   lines.push('})')
   lines.push('')
-  return lines.join('\n')
+  return lines
+}
+
+/**
+ * 把全套界面词表渲染成生成物源码文本（src/client/kernel/locale-data.ts）。
+ *
+ * 生成物形状（生成器、构建、门禁三方都依赖，改形状要三处一起改）：
+ *   · 语言清单段：LANG_CONFIG（与 config/languages.yaml 逐字对应）、LocaleLang 联合、LOCALE_LANGS
+ *   · 每族一段：段头固定是 `// ===== family: <族> (config/copy/<族>.yaml) =====`，
+ *     段里是 LocaleKey<族> 键联合类型 + 旧名常量 L_<族大写>（L_PANEL / L_CARDS ...）
+ *   · 合并段：LocaleKey 总联合 + LOCALE_COPY（每门语言一份合并词表）
+ *
+ * 生成物里键是字面量键的联合类型，值要求「每门语言都有一份」：漏译一个键，编译期当场红。
+ */
+export function renderLocaleData(config: CopyConfig, timeValues: Record<string, number>): string {
+  const lines: string[] = [
+    '// locale-data.ts —— 界面词表的生成源码（#1294 立；构建时现场生成、不入库）。',
+    '//',
+    '// 人手不改：本文件由 scripts/generate-locale-config.mts 按 config/languages.yaml 与 config/copy/ 下的',
+    '// 每族 YAML 写出。想改界面文案请改 YAML 再跑生成器；漏改 YAML 直接手改这里的话，下一次生成会被覆盖，',
+    '// typecheck 头一步的生成器 --check 也会判红，所以不要在源码里手工改这一段。',
+    '//',
+    '// 为什么生成物里带着语言清单（LANG_CONFIG）：客户端注册 dsws 命名空间时按这份清单逐门语言调用',
+    '// 宿主的 addLanguage / register（#1290 的实施决定），代码里不写死有哪些语言；加语言只改',
+    '// config/languages.yaml 与每份词表 YAML，再跑生成器。',
+    '',
+    '/* eslint-disable */',
+    '/* tslint:disable */',
+    '',
+  ]
+  return lines.concat(renderLocaleDataBody(config, timeValues)).join('\n')
+}
+
+/**
+ * 把全套界面词表渲染成标准浏览器 ESM 强类型模块（src/web/generated/locale-data.ts）。
+ *
+ * 供原生模块化 Sidecar 前端（src/web/）直接静态导入，零 Node 依赖、零旧闭包自由变量。
+ */
+export function renderWebLocaleData(config: CopyConfig, timeValues: Record<string, number>): string {
+  const lines: string[] = [
+    '// AUTO-GENERATED — 人手不改：原生模块化 Sidecar 前端界面词表 ESM 模块（构建时现场生成、不入库）。',
+    '//',
+    '// 本文件由 scripts/generate-locale-config.mts 按 config/languages.yaml 与 config/copy/*.yaml 写出，',
+    '// 仅供 src/web/ 直接静态导入。想改界面文案请改 YAML 再跑生成器，不要手工修改此文件。',
+    '',
+    '/* eslint-disable */',
+    '/* tslint:disable */',
+    '',
+  ]
+  return lines.concat(renderLocaleDataBody(config, timeValues)).join('\n')
 }

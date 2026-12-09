@@ -9,7 +9,7 @@ import {
   type SettingsLogsServiceOptions,
 } from './settings-logs-service.js'
 import { createShellService, type ShellService, type ShellServiceOptions } from './shell-service.js'
-import { createSnapshotService, type SnapshotService } from './snapshot-service.js'
+import { createSnapshotService, type SnapshotChangesContext, type SnapshotService } from './snapshot-service.js'
 import { createTicketsService, type TicketsService } from './tickets-service.js'
 import { createWorkspaceService, type WorkspaceService } from './workspace-service.js'
 
@@ -50,6 +50,7 @@ export type {
   HealthService,
   WorkspaceService,
   SnapshotService,
+  SnapshotChangesContext,
   TicketsService,
   ChecksSkillsService,
   SettingsLogsService,

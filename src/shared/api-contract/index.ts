@@ -343,6 +343,9 @@ export const WEB_ROUTES = Object.freeze({
   logsStatus: Object.freeze({ path: '/api/v1/logs.status', method: 'POST' as const }),
   logsExport: Object.freeze({ path: '/api/v1/logs.export', method: 'POST' as const }),
   logsOpenDir: Object.freeze({ path: '/api/v1/logs.openDir', method: 'POST' as const }),
+  logsSwitchSet: Object.freeze({ path: '/api/v1/logs.switch.set', method: 'POST' as const }),
+  logsClear: Object.freeze({ path: '/api/v1/logs.clear', method: 'POST' as const }),
+  logsBatch: Object.freeze({ path: '/api/v1/logs.batch', method: 'POST' as const }),
 
   // 域 7：本机目录打开与路径选择器
   shellOpenPath: Object.freeze({ path: '/api/v1/shell.openPath', method: 'POST' as const }),
@@ -449,12 +452,16 @@ export interface SnapshotReadData {
 
 export interface SnapshotChangesRequest extends WorkspaceScopedRequest {
   sinceRev: number
+  etag?: string
 }
 
 export interface SnapshotChangesData {
   cwd: string
   rev: number
   changed: boolean
+  etag?: string
+  unchanged?: boolean
+  full?: boolean
   snapshot?: Record<string, unknown> | null
 }
 
@@ -655,6 +662,34 @@ export interface LogsOpenDirData {
   dirPath: string
 }
 
+export interface LogsSwitchSetRequest {
+  enabled: boolean
+}
+
+export interface LogsSwitchSetData {
+  ok: boolean
+  enabled: boolean
+}
+
+export interface LogsClearRequest {
+  date?: string
+}
+
+export interface LogsClearData {
+  ok: boolean
+  removed: number
+}
+
+export interface LogsBatchRequest {
+  entries: Array<Record<string, unknown>>
+  droppedCount?: number
+}
+
+export interface LogsBatchData {
+  ok: boolean
+  accepted: number
+}
+
 export interface ShellOpenPathRequest {
   targetPath: string
   cwd?: string
@@ -715,6 +750,9 @@ export interface WebRouteMap {
   '/api/v1/logs.status': { req: undefined; res: LogsStatusData }
   '/api/v1/logs.export': { req: LogsExportRequest; res: LogsExportData }
   '/api/v1/logs.openDir': { req: undefined; res: LogsOpenDirData }
+  '/api/v1/logs.switch.set': { req: LogsSwitchSetRequest; res: LogsSwitchSetData }
+  '/api/v1/logs.clear': { req: LogsClearRequest; res: LogsClearData }
+  '/api/v1/logs.batch': { req: LogsBatchRequest; res: LogsBatchData }
   '/api/v1/shell.openPath': { req: ShellOpenPathRequest; res: ShellOpenPathData }
   '/api/v1/shell.pickDirectory': { req: ShellPickDirectoryRequest; res: ShellPickDirectoryData }
   '/api/v1/shell.openExternal': { req: ShellOpenExternalRequest; res: ShellOpenExternalData }

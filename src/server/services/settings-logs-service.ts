@@ -7,10 +7,16 @@ import {
   apiErr,
   apiOk,
   type ApiResult,
+  type LogsBatchData,
+  type LogsBatchRequest,
+  type LogsClearData,
+  type LogsClearRequest,
   type LogsExportData,
   type LogsExportRequest,
   type LogsOpenDirData,
   type LogsStatusData,
+  type LogsSwitchSetData,
+  type LogsSwitchSetRequest,
   type PrefsGetData,
   type PrefsRemoveRequest,
   type PrefsSetRequest,
@@ -41,6 +47,53 @@ export interface SettingsLogsService {
   logsStatus(): Promise<ApiResult<LogsStatusData>>
   logsExport(req: LogsExportRequest): Promise<ApiResult<LogsExportData>>
   logsOpenDir(): Promise<ApiResult<LogsOpenDirData>>
+  logsSwitchSet(req: LogsSwitchSetRequest): Promise<ApiResult<LogsSwitchSetData>>
+  logsClear(req: LogsClearRequest): Promise<ApiResult<LogsClearData>>
+  logsBatch(req: LogsBatchRequest): Promise<ApiResult<LogsBatchData>>
+}
+
+const SENSITIVE_KEY_RE = /(?:token|secret|password|passwd|authorization|cookie|credential|api[-_]?key|private[-_]?key)/i
+const SENSITIVE_VAL_RE = /^(?:Bearer\s+\S+|Basic\s+\S+|(?:ghp|gho|ghu|ghs|ghr|glpat)-[A-Za-z0-9_-]{8,}|[0-9a-f]{64})$/i
+const ALLOWED_LOG_LEVELS = new Set(['debug', 'info', 'warn', 'error'])
+
+function sanitizeLogScalar(value: unknown, depth = 0): unknown {
+  if (value === null || value === undefined) return value
+  if (typeof value === 'boolean' || typeof value === 'number') {
+    return typeof value === 'number' && !Number.isFinite(value) ? null : value
+  }
+  if (typeof value === 'string') {
+    if (SENSITIVE_VAL_RE.test(value.trim())) return '[REDACTED]'
+    return value.length > 512 ? `${value.slice(0, 512)}…` : value
+  }
+  if (depth >= 2) return '[Object]'
+  if (Array.isArray(value)) {
+    return value.slice(0, 32).map((item) => sanitizeLogScalar(item, depth + 1))
+  }
+  if (isPlainObject(value)) {
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(value)) {
+      if (SENSITIVE_KEY_RE.test(k)) {
+        out[k] = '[REDACTED]'
+      } else {
+        out[k] = sanitizeLogScalar(v, depth + 1)
+      }
+    }
+    return out
+  }
+  return String(value)
+}
+
+function sanitizeLogFields(rawFields: unknown): Record<string, unknown> {
+  if (!isPlainObject(rawFields)) return {}
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(rawFields)) {
+    if (SENSITIVE_KEY_RE.test(k)) {
+      out[k] = '[REDACTED]'
+    } else {
+      out[k] = sanitizeLogScalar(v, 0)
+    }
+  }
+  return out
 }
 
 const DEFAULT_SETTINGS_DOC: Record<string, unknown> = {
@@ -265,6 +318,117 @@ export function createSettingsLogsService(
         })
       } catch (err) {
         return safeUnexpectedError(err, '打开日志目录失败')
+      }
+    },
+
+    async logsSwitchSet(req: LogsSwitchSetRequest): Promise<ApiResult<LogsSwitchSetData>> {
+      if (!isPlainObject(req) || typeof req.enabled !== 'boolean') {
+        return apiErr('invalid_input', 'enabled 必须是布尔值')
+      }
+
+      try {
+        if (typeof assembly.logger.handleLogSetSwitch === 'function') {
+          const raw = await assembly.logger.handleLogSetSwitch({ enabled: req.enabled })
+          const enabled = typeof raw?.enabled === 'boolean' ? raw.enabled : req.enabled
+          return apiOk({
+            ok: raw?.ok !== false,
+            enabled,
+          })
+        }
+
+        const res = await assembly.settings.handleSetSettings({ patch: { debug: { enabled: req.enabled } } }) as {
+          ok?: boolean
+        } | null
+        if (!res || res.ok !== true) {
+          return mapHostErrorToApiErr(res, '切换诊断日志开关失败')
+        }
+        return apiOk({ ok: true, enabled: req.enabled })
+      } catch (err) {
+        return safeUnexpectedError(err, '切换诊断日志开关失败')
+      }
+    },
+
+    async logsClear(req: LogsClearRequest): Promise<ApiResult<LogsClearData>> {
+      if (req !== undefined && !isPlainObject(req)) {
+        return apiErr('invalid_input', '请求体必须是 JSON 对象')
+      }
+
+      let dateArg = 'all'
+      if (req?.date !== undefined) {
+        if (typeof req.date !== 'string') {
+          return apiErr('invalid_input', 'date 必须是字符串（YYYY-MM-DD 或 all）')
+        }
+        const trimmed = req.date.trim()
+        if (trimmed !== 'all' && !/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+          return apiErr('invalid_input', 'date 必须是 YYYY-MM-DD 格式日期或 all')
+        }
+        dateArg = trimmed
+      }
+
+      try {
+        const logDirCheck = assertPathInsideRoot(assembly.ports.env.cacheDir, getLogDir())
+        if (!logDirCheck.ok) return logDirCheck.err
+
+        if (typeof assembly.logger.handleLogClear === 'function') {
+          const raw = await assembly.logger.handleLogClear({ date: dateArg })
+          return apiOk({
+            ok: raw?.ok === true,
+            removed: typeof raw?.removed === 'number' && Number.isFinite(raw.removed) ? raw.removed : 0,
+          })
+        }
+        return apiOk({ ok: false, removed: 0 })
+      } catch (err) {
+        return safeUnexpectedError(err, '清理诊断日志失败')
+      }
+    },
+
+    async logsBatch(req: LogsBatchRequest): Promise<ApiResult<LogsBatchData>> {
+      if (!isPlainObject(req)) {
+        return apiErr('invalid_input', '请求体必须是 JSON 对象')
+      }
+      if (!Array.isArray(req.entries)) {
+        return apiErr('invalid_input', 'entries 必须是日志条目数组')
+      }
+      if (
+        req.droppedCount !== undefined
+        && (typeof req.droppedCount !== 'number' || !Number.isFinite(req.droppedCount) || req.droppedCount < 0)
+      ) {
+        return apiErr('invalid_input', 'droppedCount 必须是非负数字')
+      }
+
+      const sanitizedEntries: Array<{ level: string; event: string; fields: Record<string, unknown> }> = []
+      for (const item of req.entries) {
+        if (!isPlainObject(item) || typeof item.event !== 'string' || item.event.trim().length === 0) {
+          return apiErr('invalid_input', 'entries 中每条日志必须包含非空字符串 event')
+        }
+        const rawLevel = typeof item.level === 'string' ? item.level.trim().toLowerCase() : 'info'
+        const level = ALLOWED_LOG_LEVELS.has(rawLevel) ? rawLevel : 'info'
+        sanitizedEntries.push({
+          level,
+          event: item.event.trim().slice(0, 128),
+          fields: sanitizeLogFields(item.fields),
+        })
+      }
+
+      try {
+        const logDirCheck = assertPathInsideRoot(assembly.ports.env.cacheDir, getLogDir())
+        if (!logDirCheck.ok) return logDirCheck.err
+
+        if (typeof assembly.logger.handleLogBatch === 'function') {
+          const raw = (await assembly.logger.handleLogBatch({
+            entries: sanitizedEntries,
+            ...(req.droppedCount !== undefined ? { droppedCount: Math.floor(req.droppedCount) } : {}),
+          })) as { ok?: unknown; accepted?: unknown } | undefined
+          return apiOk({
+            ok: raw?.ok !== false,
+            accepted: typeof raw?.accepted === 'number' && Number.isFinite(raw.accepted)
+              ? raw.accepted
+              : sanitizedEntries.length,
+          })
+        }
+        return apiOk({ ok: false, accepted: 0 })
+      } catch (err) {
+        return safeUnexpectedError(err, '接收批量诊断日志失败')
       }
     },
   }

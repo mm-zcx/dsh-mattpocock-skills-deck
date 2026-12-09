@@ -37,11 +37,14 @@ import {
   validateCopyConfig,
   readTimeValues,
   renderLocaleData,
+  renderWebLocaleData,
   LOCALE_DATA_REL,
+  WEB_LOCALE_DATA_REL,
 } from './lib/copy-config.mts'
 
 const ROOT: string = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..')
-const OUT_PATH: string = path.join(ROOT, LOCALE_DATA_REL)
+const LEGACY_OUT_PATH: string = path.join(ROOT, LOCALE_DATA_REL)
+const WEB_OUT_PATH: string = path.join(ROOT, WEB_LOCALE_DATA_REL)
 
 /**
  * 词表里的 {{时间参数}} 引用要先有一份时间参数生成物，且必须是当前 YAML 算出来的那一份。
@@ -63,57 +66,80 @@ function loadTimeValues(checkOnly: boolean): Record<string, number> {
   return readTimeValues(ROOT)
 }
 
+interface GeneratedTarget {
+  readonly rel: string
+  readonly abs: string
+  readonly text: string
+}
+
 /**
- * 读 YAML → 校验 → 渲染成生成物文本。校验不过就抛（生成前必须修好 YAML，而不是写出一份坏数据）。
+ * 读 YAML → 校验 → 渲染成双轨生成物文本（旧闭包路径 + 原生前端 ESM 路径）。
+ * 校验不过就抛（生成前必须修好 YAML，而不是写出坏数据）。
  */
-function render(checkOnly: boolean): string {
+function renderTargets(checkOnly: boolean): GeneratedTarget[] {
   const config = readCopyConfig(ROOT)
   const timeValues = loadTimeValues(checkOnly)
   const errors: string[] = validateCopyConfig(config, timeValues)
   if (errors.length) {
     throw new Error('YAML 校验失败（生成前必须修好）：\n  ' + errors.join('\n  '))
   }
-  return renderLocaleData(config, timeValues)
+  return [
+    { rel: LOCALE_DATA_REL, abs: LEGACY_OUT_PATH, text: renderLocaleData(config, timeValues) + '\n' },
+    { rel: WEB_LOCALE_DATA_REL, abs: WEB_OUT_PATH, text: renderWebLocaleData(config, timeValues) + '\n' },
+  ]
 }
 
 /**
- * 主流程：--check 只比对不写文件；对不上就退出码 1（package.json 的 typecheck 脚本靠它看门）。
+ * 主流程：--check 同时校验新旧两处生成物；任一漂移即退出码 1（package.json 的 typecheck 脚本靠它看门）。
  *
- * 全新检出（生成物不在库里）时 --check 会先现场生成一份再判过 —— 与另外两个生成器同款，
+ * 全新检出（任一生成物不在库里）时 --check 会先现场生成缺失项再判过 —— 与另外两个生成器同款，
  * 不让 typecheck 在新机器上永远先红一次。
  */
 function main(): void {
   const checkOnly: boolean = process.argv.includes('--check')
-  let text: string
+  let targets: GeneratedTarget[]
   try {
-    text = render(checkOnly) + '\n'
+    targets = renderTargets(checkOnly)
   } catch (err) {
     console.log('FAIL ' + (err instanceof Error ? err.message : String(err)))
     process.exit(1)
   }
   if (checkOnly) {
-    let current: string | null = null
-    try {
-      current = readFileSync(OUT_PATH, 'utf8')
-    } catch {
-      current = null
+    const drifted: string[] = []
+    const missing: GeneratedTarget[] = []
+    for (const t of targets) {
+      let current: string | null = null
+      try {
+        current = readFileSync(t.abs, 'utf8')
+      } catch {
+        current = null
+      }
+      if (current === null) {
+        missing.push(t)
+      } else if (current !== t.text) {
+        drifted.push(t.rel)
+      }
     }
-    if (current === null) {
-      mkdirSync(path.dirname(OUT_PATH), { recursive: true })
-      writeFileSync(OUT_PATH, text)
-      console.log('PASS 生成源码不在，已按 config/ 下的 YAML 现场生成（' + LOCALE_DATA_REL + '）')
-      return
-    }
-    if (current !== text) {
-      console.log('FAIL 生成源码与 config/ 下的 YAML 对不上：请先跑生成器 —— node scripts/generate-locale-config.mts（重算后再提交）')
+    if (drifted.length > 0) {
+      console.log('FAIL 生成源码与 config/ 下的 YAML 对不上（' + drifted.join('、') + '）：请先跑生成器 —— node scripts/generate-locale-config.mts（重算后再提交）')
       process.exit(1)
     }
-    console.log('PASS 生成源码与 config/ 下的 YAML 一致')
+    if (missing.length > 0) {
+      for (const t of missing) {
+        mkdirSync(path.dirname(t.abs), { recursive: true })
+        writeFileSync(t.abs, t.text)
+      }
+      console.log('PASS 生成源码不在，已按 config/ 下的 YAML 现场生成（' + missing.map((t) => t.rel).join('、') + '）')
+      return
+    }
+    console.log('PASS 生成源码与 config/ 下的 YAML 一致（' + targets.map((t) => t.rel).join('、') + '）')
     return
   }
-  mkdirSync(path.dirname(OUT_PATH), { recursive: true })
-  writeFileSync(OUT_PATH, text)
-  console.log('已按 config/ 下的 YAML 写出 ' + LOCALE_DATA_REL)
+  for (const t of targets) {
+    mkdirSync(path.dirname(t.abs), { recursive: true })
+    writeFileSync(t.abs, t.text)
+  }
+  console.log('已按 config/ 下的 YAML 写出 ' + targets.map((t) => t.rel).join(' 与 '))
 }
 
 main()

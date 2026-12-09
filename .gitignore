@@ -65,10 +65,12 @@ _research/
 # 按 config/prompts/ 下的五份族 YAML 与 config/languages.yaml 现场写出的，文案只在 YAML 里有一份，不入库。
 # 全新检出上它不在，generate --check 会现场生成一次（见 scripts/generate-prompt-config.mts 头注释）。
 /src/client/kernel/prompt-data.ts
+/src/web/generated/prompt-data.ts
 # #1294 界面词表同理：src/client/kernel/locale-data.ts 是 scripts/generate-locale-config.mts
 # 按 config/copy/ 下的十份族 YAML 与 config/languages.yaml 现场写出的，文案只在 YAML 里有一份，不入库。
 # 全新检出上它不在，generate --check 会现场生成一次（见 scripts/generate-locale-config.mts 头注释）。
 /src/client/kernel/locale-data.ts
+/src/web/generated/locale-data.ts
 # #1480 Markdown 后端格式映射同理：src/tracker/rooms/markdown/format/generated.ts 是
 # scripts/generate-md-format-config.mts 按 format/original-skills.yaml 现场写出的，
 # 原文与本插件写法的对应关系只在 YAML 里有一份，不入库。

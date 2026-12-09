@@ -213,6 +213,12 @@ export const PROMPT_FRAGMENT_IDS: ReadonlyArray<PromptFragmentSpec> = [
   { id: 'vocabularyDefaults', family: 'repository-alignment', shape: 'vocabulary' },
 ]
 
+/** 生成物路径（旧闭包过渡路径，仓库相对路径）—— 不入库，构建时现场生成。 */
+export const PROMPT_DATA_REL = 'src/client/kernel/prompt-data.ts'
+
+/** 原生模块化 Sidecar 前端直接静态导入的 ESM 生成物路径（仓库相对路径）—— 不入库，构建时现场生成。 */
+export const WEB_PROMPT_DATA_REL = 'src/web/generated/prompt-data.ts'
+
 /** config/ 下的所有 YAML 路径（以 repoRoot 为根的相对路径）。 */
 export const PROMPT_YAML_PATHS: ReadonlyArray<string> = [
   ...PROMPT_FAMILIES.map((f) => 'config/prompts/' + f + '.yaml'),
@@ -662,4 +668,140 @@ export function validateLanguageData(data: LanguageConfig): string[] {
     }
   }
   return out
+}
+
+// ---------------------------------------------------------------------------
+// 渲染生成物（旧闭包过渡路径 + 原生前端标准浏览器 ESM 路径）
+// ---------------------------------------------------------------------------
+
+function renderPromptDataBody(data: PromptConfig, headerLines: string[]): string {
+  const lines: string[] = [...headerLines]
+
+  // —— 共享类型（生成物顶端、消费方按这些类型去 import —— 等于把 KV 联合类型也带出来）
+  // #1292：这些 `export` 在源码阶段有意义（门禁、typecheck 走源码）；构建时这一片按内核模块
+  //   promptData 拼进客户端闭包，拼接机制自己剥行首 export，类型声明由转译整段去掉。
+  lines.push('export interface PromptTemplateEntry {')
+  lines.push('  version: number')
+  lines.push('  placeholders: ReadonlyArray<string>')
+  lines.push('  zh: string')
+  lines.push('  en: string')
+  lines.push('}')
+  lines.push('')
+  lines.push('export interface PromptFragmentShape {')
+  lines.push('  zh?: string')
+  lines.push('  en?: string')
+  lines.push('  cli?: { readonly zh: string; readonly en: string }')
+  lines.push('  cliBrand?: { readonly zh: string; readonly en: string }')
+  lines.push('}')
+  lines.push('')
+  lines.push('export interface PromptLanguageEntry {')
+  lines.push('  label: { readonly zh: string; readonly en: string }')
+  lines.push('  fallback: ReadonlyArray<string>')
+  lines.push('}')
+  lines.push('')
+  lines.push('export interface PromptLanguageConfig {')
+  lines.push('  default: string')
+  lines.push('  languages: Readonly<Record<string, PromptLanguageEntry>>')
+  lines.push('}')
+  lines.push('')
+
+  // —— 模板 id 联合类型：与 PROMPT_TEMPLATE_IDS 一一对应；增 / 删模板时一并改
+  lines.push('export type PromptTemplateId =')
+  const sortedIds = PROMPT_TEMPLATE_IDS.map((s) => s.id).slice().sort()
+  for (let i = 0; i < sortedIds.length; i++) {
+    const id = sortedIds[i]
+    lines.push('  | \'' + id + '\'')
+  }
+  lines.push('')
+  // —— 模板的占位符声明映射
+  lines.push('export type PromptTemplatePlaceholders = {')
+  for (const spec of PROMPT_TEMPLATE_IDS) {
+    lines.push('  \'' + spec.id + '\': ' + (spec.placeholders.length === 0 ? 'readonly []' : 'readonly [' + spec.placeholders.map((p) => '\'' + p + '\'').join(', ') + ']') + ',')
+  }
+  lines.push('}')
+  lines.push('')
+
+  // —— 模板数据：按族分表，再汇总成一份全表
+  for (const fam of PROMPT_FAMILIES) {
+    lines.push('// 族 ' + fam)
+    lines.push('const TEMPLATES_' + fam.replace(/-/g, '_').toUpperCase() + ': Readonly<Record<string, PromptTemplateEntry>> = Object.freeze({')
+    const table = data.templates[fam] || {}
+    const ids = Object.keys(table).sort()
+    for (const id of ids) {
+      const e = table[id]
+      lines.push('  ' + JSON.stringify(id) + ': Object.freeze({')
+      lines.push('    version: ' + e.version + ',')
+      lines.push('    placeholders: Object.freeze(' + JSON.stringify(e.placeholders) + ') as ReadonlyArray<string>,')
+      lines.push('    zh: ' + JSON.stringify(e.zh) + ',')
+      lines.push('    en: ' + JSON.stringify(e.en) + ',')
+      lines.push('  }),')
+    }
+    lines.push('})')
+    lines.push('')
+  }
+  // 五族的表合起来是一份全表。合并后的类型写成 Record<PromptTemplateId, ...>：
+  //   键联合类型是生成物自己按 YAML 算出来的，所以「YAML 里少写一条 id」在这里就露出来（校验器也会当场红）。
+  lines.push('export const PROMPT_TEMPLATE_DATA = Object.freeze({')
+  for (const fam of PROMPT_FAMILIES) {
+    lines.push('  ...TEMPLATES_' + fam.replace(/-/g, '_').toUpperCase() + ',')
+  }
+  lines.push('}) as Readonly<Record<PromptTemplateId, PromptTemplateEntry>>')
+  lines.push('')
+
+  // —— 片段数据
+  lines.push('export const PROMPT_FRAGMENT_DATA: Readonly<Record<string, PromptFragmentShape>> = Object.freeze({')
+  const fragIds = Object.keys(data.fragments || {}).sort()
+  for (const id of fragIds) {
+    const v = data.fragments[id]
+    lines.push('  ' + JSON.stringify(id) + ': Object.freeze(' + JSON.stringify(v) + '),')
+  }
+  lines.push('})')
+  lines.push('')
+
+  // —— 语言清单
+  lines.push('export const LANGUAGES_YAML: PromptLanguageConfig = Object.freeze({')
+  lines.push('  default: ' + JSON.stringify(data.languages.default) + ',')
+  lines.push('  languages: Object.freeze({')
+  const langIds = Object.keys(data.languages.languages || {}).sort()
+  for (const id of langIds) {
+    const l = data.languages.languages[id]
+    lines.push('    ' + JSON.stringify(id) + ': Object.freeze({')
+    lines.push('      label: Object.freeze({ zh: ' + JSON.stringify(l.label.zh) + ', en: ' + JSON.stringify(l.label.en) + ' }),')
+    lines.push('      fallback: Object.freeze(' + JSON.stringify(l.fallback) + ') as ReadonlyArray<string>,')
+    lines.push('    }),')
+  }
+  lines.push('  }) as Readonly<Record<string, PromptLanguageEntry>>,')
+  lines.push('})')
+  lines.push('')
+  return lines.join('\n')
+}
+
+/** 渲染旧客户端闭包路径所需的 prompt-data.ts（阶段四清退前保持零变化）。 */
+export function renderPromptData(data: PromptConfig): string {
+  return renderPromptDataBody(data, [
+    '// prompt-data.ts —— 提示词配置的生成源码（#1292 立；构建时现场生成、不入库）。',
+    '//',
+    '// 人手不改：本文件由 scripts/generate-prompt-config.mts 按 config/languages.yaml 与 config/prompts/ 下的',
+    '// 五份模板族 YAML 写出（片段与模板同住）。想改提示词文案请改 YAML 再跑生成器；漏改 YAML 直接手改这里的话，',
+    '// 下一次生成会被覆盖（generate --check 也会判红），所以不要在源码里手工改这一段。',
+    '',
+    '/* eslint-disable */',
+    '// tsc 会按本文件顶部的类型标注校验生成物 —— 类型只在文件头注释里用到，运行时只用 const 对象。',
+    '/* tslint:disable */',
+    '',
+  ])
+}
+
+/** 渲染原生模块化 Sidecar 前端直接静态导入的标准浏览器 ESM 模块（src/web/generated/prompt-data.ts）。 */
+export function renderWebPromptData(data: PromptConfig): string {
+  return renderPromptDataBody(data, [
+    '// AUTO-GENERATED — 人手不改：原生模块化 Sidecar 前端提示词配置 ESM 模块（构建时现场生成、不入库）。',
+    '//',
+    '// 本文件由 scripts/generate-prompt-config.mts 按 config/languages.yaml 与 config/prompts/*.yaml 写出，',
+    '// 仅供 src/web/ 直接静态导入（不含 use 字段，零 Node 依赖）。想改提示词文案请改 YAML 再跑生成器。',
+    '',
+    '/* eslint-disable */',
+    '/* tslint:disable */',
+    '',
+  ])
 }

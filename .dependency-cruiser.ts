@@ -371,10 +371,10 @@ module.exports = {
       name: 'web-no-server-or-domain-import',
       severity: 'error',
       comment:
-        '原生 Sidecar 前端（src/web/）严禁引用 Sidecar 服务端、薄 MCP 代理、旧宿主层或任何后端领域实现，'
+        '原生 Sidecar 前端（src/web/）严禁引用 Sidecar 服务端、薄 MCP 代理、旧宿主层、旧客户端闭包或任何后端领域实现，'
         + '仅允许依赖 src/shared/ 共享契约与纯配置真源。',
       from: { path: '^src/web/' },
-      to: { path: '^(src/server/|src/mcp/|src/host/|src/tracker/rooms/|src/workspace-snapshot/|src/refresh/rooms/)' },
+      to: { path: '^(src/server/|src/mcp/|src/host/|src/client/|src/tracker/rooms/|src/workspace-snapshot/|src/refresh/rooms/)' },
     },
     {
       name: 'web-no-node-builtins',

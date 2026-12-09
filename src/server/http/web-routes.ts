@@ -36,8 +36,13 @@ export interface WebRoutesOptions {
   maxBodyBytes?: number
 }
 
+export interface WebRouteRequestContext {
+  readonly backgroundPoll?: boolean
+}
+
 export type ExactWebRouteHandler<P extends WebRoutePath> = (
   payload: WebRouteMap[P]['req'],
+  ctx?: WebRouteRequestContext,
 ) => Promise<ApiResult<WebRouteMap[P]['res']>>
 
 type RouteDispatcherTable = {
@@ -47,7 +52,7 @@ type RouteDispatcherTable = {
 interface CompiledRouteEntry {
   readonly path: WebRoutePath
   readonly method: 'GET' | 'POST'
-  readonly execute: (payload: unknown) => Promise<ApiResult<unknown>>
+  readonly execute: (payload: unknown, ctx?: WebRouteRequestContext) => Promise<ApiResult<unknown>>
 }
 
 function mapErrorCodeToHttpStatus(code: ApiErrorCode): number {
@@ -93,6 +98,14 @@ function readHeaderValue(
   }
   const rec = headers as Record<string, string | string[] | undefined>
   return rec[name] ?? rec[name.toLowerCase()]
+}
+
+function isBackgroundPollRequest(
+  headers: Record<string, string | string[] | undefined> | Headers | undefined,
+): boolean {
+  const raw = readHeaderValue(headers, 'x-sidecar-background-poll')
+  const val = Array.isArray(raw) ? raw[0] : raw
+  return typeof val === 'string' && val.trim() === '1'
 }
 
 function sendJson(
@@ -164,7 +177,7 @@ function buildDispatcherTable(services: SidecarServices): RouteDispatcherTable {
     '/api/v1/workspace.labelColors.save': (req) => services.workspace.saveLabelColors(req),
     '/api/v1/workspace.attention': (req) => services.workspace.reportAttention(req),
     '/api/v1/snapshot.read': (req) => services.snapshot.read(req),
-    '/api/v1/snapshot.changes': (req) => services.snapshot.changes(req),
+    '/api/v1/snapshot.changes': (req, ctx) => services.snapshot.changes(req, ctx),
     '/api/v1/snapshot.refresh': (req) => services.snapshot.refresh(req),
     '/api/v1/notifications.list': (req) => services.snapshot.listNotifications(req),
     '/api/v1/notifications.ack': (req) => services.snapshot.ackNotifications(req),
@@ -187,6 +200,9 @@ function buildDispatcherTable(services: SidecarServices): RouteDispatcherTable {
     '/api/v1/logs.status': () => services.settingsLogs.logsStatus(),
     '/api/v1/logs.export': (req) => services.settingsLogs.logsExport(req),
     '/api/v1/logs.openDir': () => services.settingsLogs.logsOpenDir(),
+    '/api/v1/logs.switch.set': (req) => services.settingsLogs.logsSwitchSet(req),
+    '/api/v1/logs.clear': (req) => services.settingsLogs.logsClear(req),
+    '/api/v1/logs.batch': (req) => services.settingsLogs.logsBatch(req),
     '/api/v1/shell.openPath': (req) => services.shell.openPath(req),
     '/api/v1/shell.pickDirectory': (req) => services.shell.pickDirectory(req),
     '/api/v1/shell.openExternal': (req) => services.shell.openExternal(req),
@@ -202,7 +218,10 @@ function buildRouteMap(services: SidecarServices): ReadonlyMap<string, CompiledR
     if (routePath.includes('*') || routePath.includes(':')) {
       throw new Error(`非法路由契约：${routePath} 禁止包含通配符或路径参数`)
     }
-    const handler = table[routePath] as (payload: unknown) => Promise<ApiResult<unknown>>
+    const handler = table[routePath] as (
+      payload: unknown,
+      ctx?: WebRouteRequestContext,
+    ) => Promise<ApiResult<unknown>>
     map.set(routePath, {
       path: routePath,
       method: descriptor.method,
@@ -273,10 +292,16 @@ export function createWebRouteHandler(
       payload = bodyResult.value
     }
 
+    const backgroundPoll = isBackgroundPollRequest(req.headers)
     try {
-      const result = await entry.execute(payload)
+      const result = await entry.execute(payload, { backgroundPoll })
       const status = result.ok ? 200 : mapErrorCodeToHttpStatus(result.error.code)
-      sendJson(res, status, result)
+      sendJson(
+        res,
+        status,
+        result,
+        backgroundPoll ? { 'X-Sidecar-Background-Poll': '1' } : undefined,
+      )
     } catch {
       sendJson(res, 500, apiErr('internal', 'Sidecar 处理请求时发生未预期内部错误'))
     }
@@ -284,7 +309,7 @@ export function createWebRouteHandler(
   }
 }
 
-/** 将全部 34 条 `/api/v1/*` 精确路径路由挂载到 Antigravity SidecarApp。 */
+/** 将全部 37 条 `/api/v1/*` 精确路径路由挂载到 Antigravity SidecarApp。 */
 export function registerWebRoutes(
   app: SidecarAppLike,
   services: SidecarServices,
@@ -306,8 +331,12 @@ export function registerWebRoutes(
             return apiErr('auth_required', '缺少或非法的 X-Sidecar-Token 请求头')
           }
         }
+        const backgroundPoll = isBackgroundPollRequest(req?.headers)
         try {
-          return await entry.execute(entry.method === 'GET' ? undefined : (data || {}))
+          return await entry.execute(
+            entry.method === 'GET' ? undefined : (data || {}),
+            { backgroundPoll },
+          )
         } catch {
           return apiErr('internal', 'Sidecar 处理请求时发生未预期内部错误')
         }

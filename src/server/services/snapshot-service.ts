@@ -1,5 +1,7 @@
 // src/server/services/snapshot-service.ts —— 域 3：快照读取、增量变化、手动刷新与通知历史服务。
 
+import * as crypto from 'node:crypto'
+
 import {
   apiErr,
   apiOk,
@@ -25,12 +27,25 @@ import {
   safeUnexpectedError,
 } from './shared.js'
 
+export interface SnapshotChangesContext {
+  readonly backgroundPoll?: boolean
+}
+
 export interface SnapshotService {
   read(req: SnapshotReadRequest): Promise<ApiResult<SnapshotReadData>>
-  changes(req: SnapshotChangesRequest): Promise<ApiResult<SnapshotChangesData>>
+  changes(req: SnapshotChangesRequest, ctx?: SnapshotChangesContext): Promise<ApiResult<SnapshotChangesData>>
   refresh(req: SnapshotRefreshRequest): Promise<ApiResult<SnapshotRefreshData>>
   listNotifications(req: NotificationsListRequest): Promise<ApiResult<NotificationsListData>>
   ackNotifications(req: NotificationsAckRequest): Promise<ApiResult<NotificationsAckData>>
+}
+
+function computeSnapshotEtag(canonicalRoot: string, rev: number): string {
+  const digest = crypto
+    .createHash('sha256')
+    .update(`${canonicalRoot}\0${rev}`)
+    .digest('hex')
+    .slice(0, 16)
+  return `snap-${digest}`
 }
 
 function sqliteUnavailableError(assembly: SidecarAssembly): ApiErr {
@@ -126,7 +141,10 @@ export function createSnapshotService(assembly: SidecarAssembly): SnapshotServic
       }
     },
 
-    async changes(req: SnapshotChangesRequest): Promise<ApiResult<SnapshotChangesData>> {
+    async changes(
+      req: SnapshotChangesRequest,
+      ctx?: SnapshotChangesContext,
+    ): Promise<ApiResult<SnapshotChangesData>> {
       try {
         if (!assembly.runtime.sqliteAvailable) {
           return sqliteUnavailableError(assembly)
@@ -140,10 +158,15 @@ export function createSnapshotService(assembly: SidecarAssembly): SnapshotServic
         if (typeof req.sinceRev !== 'number' || !Number.isFinite(req.sinceRev) || req.sinceRev < 0) {
           return apiErr('invalid_input', 'sinceRev 必须是非负数字')
         }
+        if (req.etag !== undefined && typeof req.etag !== 'string') {
+          return apiErr('invalid_input', 'etag 必须是字符串')
+        }
 
+        const sinceVersion = Math.floor(req.sinceRev)
         const res = (await assembly.snapshotOps.handleSnapshotChanges({
           cwd: cwdCheck.canonicalRoot,
-          sinceVersion: Math.floor(req.sinceRev),
+          sinceVersion,
+          ...(ctx?.backgroundPoll ? { backgroundPoll: true } : {}),
         })) as Record<string, unknown> | null
 
         if (!res || res.ok === false) {
@@ -151,14 +174,37 @@ export function createSnapshotService(assembly: SidecarAssembly): SnapshotServic
         }
 
         const rev = typeof res.version === 'number' && Number.isFinite(res.version) ? res.version : req.sinceRev
-        const changed = Boolean(res.changed || res.full || (Array.isArray(res.rows) && res.rows.length > 0))
-        const snapshot = res.full ? res : (changed ? res : undefined)
+        const full = Boolean(res.full)
+        const hasChangedItems = Array.isArray(res.changed) ? res.changed.length > 0 : Boolean(res.changed)
+        const hasMissingItems = Array.isArray(res.missing) && res.missing.length > 0
+        const hasRows = Array.isArray(res.rows) && res.rows.length > 0
+        const revAdvanced = rev !== sinceVersion
+        const changed = Boolean(full || hasChangedItems || hasMissingItems || hasRows || revAdvanced)
+        const etag = computeSnapshotEtag(cwdCheck.canonicalRoot, rev)
+
+        if (!changed && typeof req.etag === 'string' && req.etag === etag) {
+          return apiOk(
+            {
+              cwd: cwdCheck.canonicalRoot,
+              rev,
+              changed: false,
+              unchanged: true,
+              etag,
+            },
+            { rev },
+          )
+        }
+
+        const snapshot = full ? res : (changed ? res : undefined)
 
         return apiOk(
           {
             cwd: cwdCheck.canonicalRoot,
             rev,
             changed,
+            etag,
+            unchanged: !changed,
+            full,
             ...(snapshot !== undefined ? { snapshot } : {}),
           },
           { rev },

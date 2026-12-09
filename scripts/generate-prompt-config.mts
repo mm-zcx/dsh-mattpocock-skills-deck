@@ -29,181 +29,94 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import path from 'node:path'
 import url from 'node:url'
 import {
-  PROMPT_TEMPLATE_IDS,
-  PROMPT_FRAGMENT_IDS,
-  PROMPT_FAMILIES,
+  PROMPT_DATA_REL,
+  WEB_PROMPT_DATA_REL,
   readPromptConfig,
   validatePromptData,
-  type PromptFamily,
+  renderPromptData,
+  renderWebPromptData,
 } from './lib/prompt-config.mts'
 
 const ROOT: string = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..')
-const OUT_PATH: string = path.join(ROOT, 'src', 'client', 'kernel', 'prompt-data.ts')
+const LEGACY_OUT_PATH: string = path.join(ROOT, PROMPT_DATA_REL)
+const WEB_OUT_PATH: string = path.join(ROOT, WEB_PROMPT_DATA_REL)
+
+interface GeneratedTarget {
+  readonly rel: string
+  readonly abs: string
+  readonly text: string
+}
 
 /**
- * 按五族各造一份模板表，再汇总出模板表、片段表与语言清单三样。
+ * 读 YAML → 校验 → 渲染成双轨生成物文本（旧闭包路径 + 原生前端 ESM 路径）。
  *
- * 产物 = 客户端内核闭包要的那一份真数据（运行时只读这份），因此生成的 TypeScript 必须满足两条：
+ * 产物满足两条：
  *   1. 生成的键联合类型 = PROMPT_TEMPLATE_IDS 的 id 联合 → 增 / 删模板遗漏时编译期就红
  *   2. 校验过（生成前再跑一遍 validatePromptData） → 缺 zh/en / 占位符声明不一致都当场红
  */
-function render(): string {
+function renderTargets(): GeneratedTarget[] {
   const data = readPromptConfig(ROOT)
   const errors = validatePromptData(data)
   if (errors.length) {
     throw new Error('YAML 校验失败（生成前必须修好）：\n  ' + errors.join('\n  '))
   }
-
-  const lines: string[] = []
-  lines.push('// prompt-data.ts —— 提示词配置的生成源码（#1292 立；构建时现场生成、不入库）。')
-  lines.push('//')
-  lines.push('// 人手不改：本文件由 scripts/generate-prompt-config.mts 按 config/languages.yaml 与 config/prompts/ 下的')
-  lines.push('// 五份模板族 YAML 写出（片段与模板同住）。想改提示词文案请改 YAML 再跑生成器；漏改 YAML 直接手改这里的话，')
-  lines.push('// 下一次生成会被覆盖（generate --check 也会判红），所以不要在源码里手工改这一段。')
-  lines.push('')
-  lines.push('/* eslint-disable */')
-  lines.push('// tsc 会按本文件顶部的类型标注校验生成物 —— 类型只在文件头注释里用到，运行时只用 const 对象。')
-  lines.push('/* tslint:disable */')
-  lines.push('')
-
-  // —— 共享类型（生成物顶端、消费方按这些类型去 import —— 等于把 KV 联合类型也带出来）
-  // #1292：这些 `export` 在源码阶段有意义（门禁、typecheck 走源码）；构建时这一片按内核模块
-  //   promptData 拼进客户端闭包，拼接机制自己剥行首 export，类型声明由转译整段去掉。
-  lines.push('export interface PromptTemplateEntry {')
-  lines.push('  version: number')
-  lines.push('  placeholders: ReadonlyArray<string>')
-  lines.push('  zh: string')
-  lines.push('  en: string')
-  lines.push('}')
-  lines.push('')
-  lines.push('export interface PromptFragmentShape {')
-  lines.push('  zh?: string')
-  lines.push('  en?: string')
-  lines.push('  cli?: { readonly zh: string; readonly en: string }')
-  lines.push('  cliBrand?: { readonly zh: string; readonly en: string }')
-  lines.push('}')
-  lines.push('')
-  lines.push('export interface PromptLanguageEntry {')
-  lines.push('  label: { readonly zh: string; readonly en: string }')
-  lines.push('  fallback: ReadonlyArray<string>')
-  lines.push('}')
-  lines.push('')
-  lines.push('export interface PromptLanguageConfig {')
-  lines.push('  default: string')
-  lines.push('  languages: Readonly<Record<string, PromptLanguageEntry>>')
-  lines.push('}')
-  lines.push('')
-
-  // —— 模板 id 联合类型：与 PROMPT_TEMPLATE_IDS 一一对应；增 / 删模板时一并改
-  lines.push('export type PromptTemplateId =')
-  const sortedIds = PROMPT_TEMPLATE_IDS.map((s) => s.id).slice().sort()
-  for (let i = 0; i < sortedIds.length; i++) {
-    const id = sortedIds[i]
-    lines.push('  | \'' + id + '\'')
-  }
-  lines.push('')
-  // —— 模板的占位符声明映射
-  lines.push('export type PromptTemplatePlaceholders = {')
-  for (const spec of PROMPT_TEMPLATE_IDS) {
-    lines.push('  \'' + spec.id + '\': ' + (spec.placeholders.length === 0 ? 'readonly []' : 'readonly [' + spec.placeholders.map((p) => '\'' + p + '\'').join(', ') + ']') + ',')
-  }
-  lines.push('}')
-  lines.push('')
-
-  // —— 模板数据：按族分表，再汇总成一份全表
-  for (const fam of PROMPT_FAMILIES) {
-    lines.push('// 族 ' + fam)
-    lines.push('const TEMPLATES_' + fam.replace(/-/g, '_').toUpperCase() + ': Readonly<Record<string, PromptTemplateEntry>> = Object.freeze({')
-    const table = data.templates[fam] || {}
-    const ids = Object.keys(table).sort()
-    for (const id of ids) {
-      const e = table[id]
-      lines.push('  ' + JSON.stringify(id) + ': Object.freeze({')
-      lines.push('    version: ' + e.version + ',')
-      lines.push('    placeholders: Object.freeze(' + JSON.stringify(e.placeholders) + ') as ReadonlyArray<string>,')
-      lines.push('    zh: ' + JSON.stringify(e.zh) + ',')
-      lines.push('    en: ' + JSON.stringify(e.en) + ',')
-      lines.push('  }),')
-    }
-    lines.push('})')
-    lines.push('')
-  }
-  // 五族的表合起来是一份全表。合并后的类型写成 Record<PromptTemplateId, ...>：
-  //   键联合类型是生成物自己按 YAML 算出来的，所以「YAML 里少写一条 id」在这里就露出来（校验器也会当场红）。
-  lines.push('export const PROMPT_TEMPLATE_DATA = Object.freeze({')
-  for (const fam of PROMPT_FAMILIES) {
-    lines.push('  ...TEMPLATES_' + fam.replace(/-/g, '_').toUpperCase() + ',')
-  }
-  lines.push('}) as Readonly<Record<PromptTemplateId, PromptTemplateEntry>>')
-  lines.push('')
-
-  // —— 片段数据
-  lines.push('export const PROMPT_FRAGMENT_DATA: Readonly<Record<string, PromptFragmentShape>> = Object.freeze({')
-  const fragIds = Object.keys(data.fragments || {}).sort()
-  for (const id of fragIds) {
-    const v = data.fragments[id]
-    lines.push('  ' + JSON.stringify(id) + ': Object.freeze(' + JSON.stringify(v) + '),')
-  }
-  lines.push('})')
-  lines.push('')
-
-  // —— 语言清单
-  lines.push('export const LANGUAGES_YAML: PromptLanguageConfig = Object.freeze({')
-  lines.push('  default: ' + JSON.stringify(data.languages.default) + ',')
-  lines.push('  languages: Object.freeze({')
-  const langIds = Object.keys(data.languages.languages || {}).sort()
-  for (const id of langIds) {
-    const l = data.languages.languages[id]
-    lines.push('    ' + JSON.stringify(id) + ': Object.freeze({')
-    lines.push('      label: Object.freeze({ zh: ' + JSON.stringify(l.label.zh) + ', en: ' + JSON.stringify(l.label.en) + ' }),')
-    lines.push('      fallback: Object.freeze(' + JSON.stringify(l.fallback) + ') as ReadonlyArray<string>,')
-    lines.push('    }),')
-  }
-  lines.push('  }) as Readonly<Record<string, PromptLanguageEntry>>,')
-  lines.push('})')
-  lines.push('')
-  return lines.join('\n')
+  return [
+    { rel: PROMPT_DATA_REL, abs: LEGACY_OUT_PATH, text: renderPromptData(data) + '\n' },
+    { rel: WEB_PROMPT_DATA_REL, abs: WEB_OUT_PATH, text: renderWebPromptData(data) + '\n' },
+  ]
 }
 
 /**
- * 主流程：--check 只比对不写文件；对不上就退出码 1（package.json 的 typecheck 脚本靠它看门）。
+ * 主流程：--check 同时校验新旧两处生成物；任一漂移即退出码 1（package.json 的 typecheck 脚本靠它看门）。
  *
- * 全新检出（生成物不在库里）时 --check 会先现场生成一份再判过 —— 与 generate-time-config.mts 同款，
+ * 全新检出（任一生成物不在库里）时 --check 会先现场生成缺失项再判过 —— 与 generate-time-config.mts 同款，
  * 不让 typecheck 在新机器上永远先红一次。
  */
 function main(): void {
   const checkOnly: boolean = process.argv.includes('--check')
-  let text: string
+  let targets: GeneratedTarget[]
   try {
-    text = render() + '\n'
+    targets = renderTargets()
   } catch (err) {
     console.log('FAIL ' + (err instanceof Error ? err.message : String(err)))
     process.exit(1)
   }
   if (checkOnly) {
-    let current: string | null = null
-    try {
-      current = readFileSync(OUT_PATH, 'utf8')
-    } catch {
-      current = null
+    const drifted: string[] = []
+    const missing: GeneratedTarget[] = []
+    for (const t of targets) {
+      let current: string | null = null
+      try {
+        current = readFileSync(t.abs, 'utf8')
+      } catch {
+        current = null
+      }
+      if (current === null) {
+        missing.push(t)
+      } else if (current !== t.text) {
+        drifted.push(t.rel)
+      }
     }
-    if (current === null) {
-      // 全新检出、还没生成过：现场写一次再判过。
-      mkdirSync(path.dirname(OUT_PATH), { recursive: true })
-      writeFileSync(OUT_PATH, text)
-      console.log('PASS 生成源码不在，已按 config/ 下的 YAML 现场生成（' + path.relative(ROOT, OUT_PATH) + '）')
-      return
-    }
-    if (current !== text) {
-      console.log('FAIL 生成源码与 config/ 下的 YAML 对不上：请先跑生成器 —— node scripts/generate-prompt-config.mts（重算后再提交）')
+    if (drifted.length > 0) {
+      console.log('FAIL 生成源码与 config/ 下的 YAML 对不上（' + drifted.join('、') + '）：请先跑生成器 —— node scripts/generate-prompt-config.mts（重算后再提交）')
       process.exit(1)
     }
-    console.log('PASS 生成源码与 config/ 下的 YAML 一致')
+    if (missing.length > 0) {
+      for (const t of missing) {
+        mkdirSync(path.dirname(t.abs), { recursive: true })
+        writeFileSync(t.abs, t.text)
+      }
+      console.log('PASS 生成源码不在，已按 config/ 下的 YAML 现场生成（' + missing.map((t) => t.rel).join('、') + '）')
+      return
+    }
+    console.log('PASS 生成源码与 config/ 下的 YAML 一致（' + targets.map((t) => t.rel).join('、') + '）')
     return
   }
-  mkdirSync(path.dirname(OUT_PATH), { recursive: true })
-  writeFileSync(OUT_PATH, text)
-  console.log('已按 config/ 下的 YAML 写出 ' + path.relative(ROOT, OUT_PATH))
+  for (const t of targets) {
+    mkdirSync(path.dirname(t.abs), { recursive: true })
+    writeFileSync(t.abs, t.text)
+  }
+  console.log('已按 config/ 下的 YAML 写出 ' + targets.map((t) => t.rel).join(' 与 '))
 }
 
 main()
