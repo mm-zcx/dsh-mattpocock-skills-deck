@@ -6,7 +6,7 @@ This file gives an agent working in this repo the context it needs to operate we
 
 ### Issue tracker
 
-Issues live as GitHub issues; read and write them through the deck tools (`deck_*`), not hand-written tracker commands. See `docs/agents/issue-tracker.md`.
+Issues live as Local Markdown files in `.scratch/`; read and write them through the deck tools (`deck_*`), not hand-written tracker commands. See `docs/agents/issue-tracker.md`.
 
 升级插件后、或 deck 工具报错 / 回执被判非法 / 整体不可用时，先跑自检并照 `docs/agents/issue-tracker.md` 的「工具故障」一节处理。
 
