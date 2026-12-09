@@ -17,7 +17,9 @@ import {
   type TicketsHandoverData,
   type TicketsHandoverRequest,
   type TicketsMapDetailData,
+  type TicketsMapDetailMode,
   type TicketsMapDetailRequest,
+  type TicketsMapFeedMeta,
   type TicketsPatchData,
   type TicketsPatchRequest,
   type TicketsWorkRouteData,
@@ -124,6 +126,96 @@ function normalizeTicketFromDeckData(data: Record<string, unknown>): Record<stri
     ...(bodyText ? { body: bodyText } : {}),
     ...(bodyObj && typeof bodyObj.digest === 'string' ? { bodyDigest: bodyObj.digest } : {}),
     ...(Array.isArray(data.comments) ? { comments: data.comments } : {}),
+  }
+}
+
+interface ParsedContainerProjection {
+  map: Record<string, unknown>
+  children: Record<string, unknown>[]
+  stats?: Record<string, unknown>
+  totalCount: number
+  loadedCount: number
+}
+
+function parseMapDetailMode(
+  rawMode: unknown,
+): { ok: true; mode: TicketsMapDetailMode } | { ok: false; err: ApiErr } {
+  if (rawMode === undefined || rawMode === null) {
+    return { ok: true, mode: 'auto' }
+  }
+  if (rawMode === 'projection' || rawMode === 'live' || rawMode === 'auto') {
+    return { ok: true, mode: rawMode }
+  }
+  return {
+    ok: false,
+    err: apiErr('invalid_input', '非法 mode：必须是 projection、live 或 auto'),
+  }
+}
+
+function extractHostFailureReason(raw: unknown, fallback: string): string {
+  if (typeof raw === 'string' && raw.trim()) return raw.trim().slice(0, 200)
+  if (isPlainObject(raw)) {
+    if (typeof raw.reason === 'string' && raw.reason.trim()) return raw.reason.trim().slice(0, 200)
+    if (isPlainObject(raw.error)) {
+      if (typeof raw.error.kind === 'string' && raw.error.kind.trim()) return raw.error.kind.trim().slice(0, 200)
+      if (typeof raw.error.message === 'string' && raw.error.message.trim()) return raw.error.message.trim().slice(0, 200)
+    }
+    if (typeof raw.error === 'string' && raw.error.trim()) return raw.error.trim().slice(0, 200)
+    if (typeof raw.failKind === 'string' && raw.failKind.trim()) return raw.failKind.trim().slice(0, 200)
+  }
+  return fallback
+}
+
+function parseContainerProjectionReply(projRes: unknown): ParsedContainerProjection | null {
+  if (!isPlainObject(projRes) || projRes.ok !== true || !isPlainObject(projRes.container)) {
+    return null
+  }
+  const children = Array.isArray(projRes.tickets)
+    ? projRes.tickets.filter((item): item is Record<string, unknown> => isPlainObject(item))
+    : []
+  const stats = isPlainObject(projRes.stats) ? projRes.stats : undefined
+  const totalCount = stats && typeof stats.total === 'number' && Number.isFinite(stats.total)
+    ? stats.total
+    : children.length
+  return {
+    map: {
+      ...projRes.container,
+      ...(stats ? { stats } : {}),
+    },
+    children,
+    ...(stats ? { stats } : {}),
+    totalCount,
+    loadedCount: children.length,
+  }
+}
+
+function buildLiveFeedMeta(subRes: Record<string, unknown>, childrenCount: number): TicketsMapFeedMeta {
+  const stats = isPlainObject(subRes.stats) ? subRes.stats : undefined
+  const loadedCount = typeof subRes.loadedCount === 'number' && Number.isFinite(subRes.loadedCount)
+    ? subRes.loadedCount
+    : (typeof subRes.fetched === 'number' && Number.isFinite(subRes.fetched) ? subRes.fetched : childrenCount)
+  const totalCount = typeof subRes.totalCount === 'number' && Number.isFinite(subRes.totalCount)
+    ? subRes.totalCount
+    : (typeof subRes.total === 'number' && Number.isFinite(subRes.total) ? subRes.total : childrenCount)
+  const truncated = subRes.truncated === true || subRes.capped === true
+  const missing = typeof subRes.missing === 'number' && Number.isFinite(subRes.missing) && subRes.missing > 0
+    ? subRes.missing
+    : 0
+  const partial = subRes.partial === true || truncated || missing > 0 || totalCount > loadedCount
+  const reason = typeof subRes.reason === 'string' && subRes.reason.trim()
+    ? subRes.reason.trim()
+    : (subRes.capped === true ? 'capped' : (missing > 0 ? 'missing-sub-issues' : undefined))
+
+  return {
+    source: 'live',
+    partial,
+    truncated,
+    totalCount,
+    loadedCount,
+    ...(stats ? { stats } : {}),
+    ...(typeof subRes.stale === 'boolean' ? { stale: subRes.stale } : {}),
+    fetchedAt: Date.now(),
+    ...(reason ? { reason } : {}),
   }
 }
 
@@ -514,52 +606,155 @@ export function createTicketsService(assembly: SidecarAssembly): TicketsService 
       const scopeCheck = validateOptionalScope(req)
       if (!scopeCheck.ok) return scopeCheck.err
 
+      const modeCheck = parseMapDetailMode(req.mode)
+      if (!modeCheck.ok) return modeCheck.err
+
       const sandboxCheck = assertMdWriteSandbox(cwdRes.canonicalRoot, scopeCheck)
       if (!sandboxCheck.ok) return sandboxCheck.err
 
       const effortId = scopeCheck.effort ?? scopeCheck.feature
+      const mode = modeCheck.mode
 
       try {
-        const mapTicketRes = await readFullTicketViaDeck(cwdRes.canonicalRoot, keyCheck.value, effortId, false)
-        const mapObj: Record<string, unknown> = mapTicketRes.ok
-          ? mapTicketRes.ticket
-          : { key: keyCheck.value }
+        // 1. projection / auto 模式先尝试读取本地 SQLite 容器投影，避免阻塞远端请求
+        let projection: ParsedContainerProjection | null = null
+        let projectionReason: string | undefined
 
-        const subRes = await assembly.ticketOps.handleMapTickets({
-          cwd: cwdRes.canonicalRoot,
-          key: keyCheck.value,
-          ...(effortId ? { effortId } : {}),
-        }) as Record<string, unknown> | null
+        if (mode === 'projection' || mode === 'auto') {
+          try {
+            const projRes = await assembly.snapshotOps.handleContainerProjection({
+              cwd: cwdRes.canonicalRoot,
+              key: keyCheck.value,
+              ...(effortId ? { effortId } : {}),
+            })
+            projection = parseContainerProjectionReply(projRes)
+            if (!projection) {
+              projectionReason = extractHostFailureReason(projRes, 'projection-miss')
+            }
+          } catch (projErr) {
+            projectionReason = projErr instanceof Error ? projErr.message : 'projection-error'
+          }
 
-        if (subRes && subRes.ok === true && Array.isArray(subRes.items)) {
-          return apiOk({
-            map: {
-              ...mapObj,
-              ...(subRes.stats ? { stats: subRes.stats } : {}),
-            },
-            children: subRes.items.filter((item): item is Record<string, unknown> => isPlainObject(item)),
-          })
+          if (mode === 'projection' && projection) {
+            return apiOk({
+              map: projection.map,
+              children: projection.children,
+              feedMeta: {
+                source: 'projection',
+                partial: false,
+                truncated: false,
+                totalCount: projection.totalCount,
+                loadedCount: projection.loadedCount,
+                ...(projection.stats ? { stats: projection.stats } : {}),
+                fetchedAt: Date.now(),
+              },
+            })
+          }
         }
 
-        // 部分后端（如 Markdown）若未实现 listSubIssues，则从快照行与关系字段聚合子票
+        // 2. live 模式或 auto 模式拉取地图完整本体与最新实时子票
+        let mapTicketRes: { ok: true; ticket: Record<string, unknown>; bodyDigest?: string } | { ok: false; err: ApiErr } | null = null
+        let liveReason: string | undefined
+
+        if (mode === 'live' || mode === 'auto') {
+          const [ticketAttempt, subAttempt] = await Promise.all([
+            readFullTicketViaDeck(cwdRes.canonicalRoot, keyCheck.value, effortId, false).catch((err) => ({
+              ok: false as const,
+              err: safeUnexpectedError(err, '读取地图详情失败') as ApiErr,
+            })),
+            assembly.ticketOps
+              .handleMapTickets({
+                cwd: cwdRes.canonicalRoot,
+                key: keyCheck.value,
+                ...(effortId ? { effortId } : {}),
+              })
+              .catch((err) => ({
+                ok: false,
+                error: err instanceof Error ? err.message : 'live-fetch-error',
+              })),
+          ])
+
+          mapTicketRes = ticketAttempt
+          const subRes = isPlainObject(subAttempt) ? subAttempt : null
+
+          if (subRes && subRes.ok === true && Array.isArray(subRes.items)) {
+            const children = subRes.items.filter((item): item is Record<string, unknown> => isPlainObject(item))
+            const feedMeta = buildLiveFeedMeta(subRes, children.length)
+            const mapBase: Record<string, unknown> = mapTicketRes.ok
+              ? mapTicketRes.ticket
+              : (projection ? projection.map : { key: keyCheck.value })
+
+            return apiOk({
+              map: {
+                ...mapBase,
+                ...(feedMeta.stats ? { stats: feedMeta.stats } : {}),
+              },
+              children,
+              feedMeta,
+            })
+          }
+
+          liveReason = extractHostFailureReason(subRes, 'live-fetch-failed')
+
+          // 实时拉取失败但先前容器投影命中时，优雅降级返回投影结果并标记 partial
+          if (projection) {
+            const degradedMap = mapTicketRes.ok
+              ? {
+                  ...projection.map,
+                  ...mapTicketRes.ticket,
+                  ...(projection.stats ? { stats: projection.stats } : {}),
+                }
+              : projection.map
+
+            return apiOk({
+              map: degradedMap,
+              children: projection.children,
+              feedMeta: {
+                source: 'projection',
+                partial: true,
+                truncated: false,
+                totalCount: projection.totalCount,
+                loadedCount: projection.loadedCount,
+                ...(projection.stats ? { stats: projection.stats } : {}),
+                stale: true,
+                fetchedAt: Date.now(),
+                reason: liveReason,
+              },
+            })
+          }
+        }
+
+        // 3. 若投影与实时通道均未命中（或部分后端未实现 listSubIssues），回落 handleSnapshot 聚合
         const snapRes = await assembly.snapshotOps.handleSnapshot({
           cwd: cwdRes.canonicalRoot,
-        }) as { ok?: boolean; snapshot?: Record<string, unknown> } | null
+        }) as Record<string, unknown> | null
+
+        const snapBody = snapRes && snapRes.ok === true
+          ? (isPlainObject(snapRes.snapshot) ? snapRes.snapshot : snapRes)
+          : null
 
         const children: Record<string, unknown>[] = []
-        if (snapRes && snapRes.ok === true && isPlainObject(snapRes.snapshot)) {
-          const maps = Array.isArray(snapRes.snapshot.maps) ? snapRes.snapshot.maps : []
-          const matchedMap = maps.find(
-            (m) => isPlainObject(m) && String(m.key ?? m.number ?? '') === keyCheck.value,
-          )
-          if (isPlainObject(matchedMap) && Array.isArray(matchedMap.tickets)) {
+        let matchedMap: Record<string, unknown> | null = null
+        if (snapBody) {
+          const maps = Array.isArray(snapBody.maps) ? snapBody.maps : []
+          const foundMap = maps.find((m) => {
+            if (!isPlainObject(m)) return false
+            if (String(m.key ?? m.number ?? '') !== keyCheck.value) return false
+            if (effortId && typeof m.effortId === 'string' && m.effortId !== effortId) return false
+            return true
+          })
+          if (isPlainObject(foundMap)) {
+            matchedMap = foundMap
+          }
+          if (matchedMap && Array.isArray(matchedMap.tickets) && matchedMap.tickets.length > 0) {
             for (const row of matchedMap.tickets) {
               if (isPlainObject(row)) children.push(row)
             }
           } else {
-            const issues = Array.isArray(snapRes.snapshot.issues) ? snapRes.snapshot.issues : []
+            const issues = Array.isArray(snapBody.issues) ? snapBody.issues : []
             for (const iss of issues) {
               if (!isPlainObject(iss)) continue
+              if (effortId && typeof iss.effortId === 'string' && iss.effortId !== effortId) continue
               const pk = iss.parentKey !== undefined && iss.parentKey !== null ? String(iss.parentKey) : ''
               if (pk === keyCheck.value && String(iss.key ?? '') !== keyCheck.value) {
                 children.push(iss)
@@ -568,11 +763,36 @@ export function createTicketsService(assembly: SidecarAssembly): TicketsService 
           }
         }
 
-        if (!mapTicketRes.ok && children.length === 0) {
-          return mapTicketRes.err
+        const hasTicket = Boolean(mapTicketRes && mapTicketRes.ok)
+        if (!hasTicket && !matchedMap && children.length === 0) {
+          if (mapTicketRes && !mapTicketRes.ok) {
+            return mapTicketRes.err
+          }
+          return apiErr('workspace_not_found', `未找到地图投影或快照数据：${keyCheck.value}`)
         }
 
-        return apiOk({ map: mapObj, children })
+        const fallbackStats = matchedMap && isPlainObject(matchedMap.stats) ? matchedMap.stats : undefined
+        const mapObj: Record<string, unknown> = {
+          key: keyCheck.value,
+          ...(matchedMap ?? {}),
+          ...(mapTicketRes && mapTicketRes.ok ? mapTicketRes.ticket : {}),
+          ...(fallbackStats ? { stats: fallbackStats } : {}),
+        }
+
+        return apiOk({
+          map: mapObj,
+          children,
+          feedMeta: {
+            source: 'snapshot-fallback',
+            partial: true,
+            truncated: false,
+            totalCount: children.length,
+            loadedCount: children.length,
+            ...(fallbackStats ? { stats: fallbackStats } : {}),
+            fetchedAt: Date.now(),
+            reason: liveReason || projectionReason || 'snapshot-fallback',
+          },
+        })
       } catch (err) {
         return safeUnexpectedError(err, '读取地图详情失败')
       }

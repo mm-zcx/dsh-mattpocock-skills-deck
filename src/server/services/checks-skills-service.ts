@@ -188,6 +188,7 @@ export function createChecksSkillsService(assembly: SidecarAssembly): ChecksSkil
         let enText: string | undefined
         let zhText: string | undefined
         let docPath: string | undefined
+        let docPathZh: string | undefined
 
         // 当指定工作区且工作区覆盖目录存在对应技能时，优先读取工作区覆盖版本
         if (scopedCwd) {
@@ -224,6 +225,9 @@ export function createChecksSkillsService(assembly: SidecarAssembly): ChecksSkil
           if (typeof docRes.mdZh === 'string' && docRes.mdZh.trim()) {
             zhText = docRes.mdZh
           }
+          if (typeof docRes.pathZh === 'string' && docRes.pathZh.trim()) {
+            docPathZh = docRes.pathZh.trim()
+          }
         } else if (!enText) {
           // 兜底经端口定位读取插件或用户全局技能目录
           const located = await assembly.skills.locate(
@@ -244,6 +248,26 @@ export function createChecksSkillsService(assembly: SidecarAssembly): ChecksSkil
           }
         }
 
+        // 若宿主 readDoc 已读到中文译文但未返回 pathZh，则校验插件随包 skills-zh 目录并补齐中文路径
+        if (!docPathZh && zhText) {
+          const pluginRoot = assembly.ports?.env?.pluginRoot
+          if (typeof pluginRoot === 'string' && pluginRoot.trim()) {
+            const zhRoot = path.join(pluginRoot, 'skills-zh')
+            const candidateZhPath = path.join(zhRoot, skillName, 'SKILL.md')
+            const zhInsideCheck = assertPathInsideRoot(zhRoot, candidateZhPath)
+            if (zhInsideCheck.ok) {
+              try {
+                const stat = await fsp.stat(zhInsideCheck.resolved)
+                if (stat.isFile()) {
+                  docPathZh = zhInsideCheck.resolved
+                }
+              } catch {
+                // 中文译文文件不存在或不可读时保持未设置
+              }
+            }
+          }
+        }
+
         if (!enText && !zhText) {
           return apiErr('workspace_not_found', `未找到技能文档：${skillName}`)
         }
@@ -256,10 +280,12 @@ export function createChecksSkillsService(assembly: SidecarAssembly): ChecksSkil
           if (zhText) result.zh = zhText
           else if (enText) result.en = enText
           if (docPath) result.path = docPath
+          if (docPathZh) result.pathZh = docPathZh
         } else {
           if (enText) result.en = enText
           if (zhText) result.zh = zhText
           if (docPath) result.path = docPath
+          if (docPathZh) result.pathZh = docPathZh
         }
         return apiOk(result)
       } catch (err) {

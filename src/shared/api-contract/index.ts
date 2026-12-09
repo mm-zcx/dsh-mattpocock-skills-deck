@@ -548,15 +548,34 @@ export interface TicketsCommentsData {
   comments: Array<Record<string, unknown>>
 }
 
+export type TicketsMapDetailMode = 'projection' | 'live' | 'auto'
+
+export type TicketsMapFeedSource = 'projection' | 'live' | 'snapshot-fallback'
+
+/** 地图子票数据源与分页/降级元信息（供前端分层视图判断即时投影、实时刷新或快照兜底）。 */
+export interface TicketsMapFeedMeta {
+  source: TicketsMapFeedSource
+  partial?: boolean
+  truncated?: boolean
+  totalCount?: number
+  loadedCount?: number
+  stats?: Record<string, unknown>
+  stale?: boolean
+  fetchedAt?: number
+  reason?: string
+}
+
 export interface TicketsMapDetailRequest extends WorkspaceScopedRequest {
   key: string
   effort?: string
   feature?: string
+  mode?: TicketsMapDetailMode
 }
 
 export interface TicketsMapDetailData {
   map: Record<string, unknown>
   children: Array<Record<string, unknown>>
+  feedMeta?: TicketsMapFeedMeta
 }
 
 export interface TicketsHandoverRequest extends WorkspaceScopedRequest {
@@ -613,6 +632,7 @@ export interface SkillsReadDocData {
   en?: string
   zh?: string
   path?: string
+  pathZh?: string
 }
 
 export interface SettingsGetData {
