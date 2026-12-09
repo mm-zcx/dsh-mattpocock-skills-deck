@@ -1,18 +1,21 @@
 #!/usr/bin/env node
 /**
- * hooks/sync-workspace.mjs —— Antigravity 生命周期钩子：同步当前活跃对话的工作区路径
+ * hooks/sync-workspace.mjs —— Antigravity 生命周期钩子
  *
- * 挂接事件（hooks.json）：
- *   - SessionStart：新对话启动时写入当前对话工作区
- *   - PreInvocation（仅 invocationNum === 0）：每次用户输入开启新一轮对话前更新当前对话工作区
- *
- * 写入位置：${PLUGIN_DATA}/host-workspace.json（原子替换，供 MCP Server 实时读取）
- * 契约：无论成功或异常均向 stdout 输出合法空 JSON `{}` 并以 0 退出（fail-open，绝不阻塞对话）。
+ * 承担两项轻量职责（严格 fail-open，绝不阻塞对话）：
+ *   1. 在 SessionStart 与 PreInvocation（invocationNum === 0）记录当前活跃对话工作区到
+ *      ${PLUGIN_DATA}/host-workspace.json（供 MCP 工具与 Sidecar 兜底查表）。
+ *   2. 在 PreInvocation（invocationNum === 0）读取 ${PLUGIN_DATA}/ui-prefs.json 中的
+ *      `matt-deck:auto-inline-bar` 开关（默认开启，设为 "off" 关闭）：开启时注入一条简洁
+ *      systemMessage，提醒助手在本轮最终回复末尾调用一次 deck_status_bar（带当前工作区 cwd），
+ *      使中间聊天区最新回复底部紧贴输入框上方常驻一条超薄胶囊快捷状态条。
  */
 
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
+
+const AUTO_INLINE_BAR_KEY = 'matt-deck:auto-inline-bar'
 
 function readStdinSync() {
   try {
@@ -32,6 +35,18 @@ function normalizeDir(raw) {
   return ''
 }
 
+function isAutoInlineBarEnabled(dataDir) {
+  try {
+    const raw = fs.readFileSync(path.join(dataDir, 'ui-prefs.json'), 'utf8')
+    const parsed = JSON.parse(raw)
+    if (parsed && typeof parsed === 'object' && parsed[AUTO_INLINE_BAR_KEY] === 'off') {
+      return false
+    }
+  } catch {}
+  // 默认开启（用户可在右侧面板顶栏或中间胶囊条内一键切换为 "off"）
+  return true
+}
+
 function main() {
   const raw = readStdinSync()
   if (!raw.trim()) {
@@ -47,9 +62,11 @@ function main() {
     return
   }
 
-  // PreInvocation 在单轮多次工具调用时会反复触发，仅在轮次起点（invocationNum === 0 或未传）执行落盘
+  const eventName = String(payload.hookEventName || '')
+
+  // PreInvocation 在单轮多次工具调用时会反复触发，仅在轮次起点（invocationNum === 0 或未传）执行
   if (
-    payload.hookEventName === 'PreInvocation' &&
+    eventName === 'PreInvocation' &&
     typeof payload.invocationNum === 'number' &&
     payload.invocationNum > 0
   ) {
@@ -76,57 +93,70 @@ function main() {
     validDirs.push(dir)
   }
 
-  if (validDirs.length === 0) {
-    process.stdout.write('{}\n')
-    return
-  }
-
   const dataDir = process.env.PLUGIN_DATA || path.join(os.homedir(), '.mattpocock-skills-deck')
-  const statePath = path.join(dataDir, 'host-workspace.json')
-  const now = Date.now()
-  const conversationId = typeof payload.conversationId === 'string' ? payload.conversationId : ''
 
-  let prevByConv = {}
-  try {
-    const existing = JSON.parse(fs.readFileSync(statePath, 'utf8'))
-    if (existing && typeof existing.byConversation === 'object' && existing.byConversation !== null) {
-      prevByConv = existing.byConversation
+  if (validDirs.length > 0) {
+    const statePath = path.join(dataDir, 'host-workspace.json')
+    const now = Date.now()
+    const conversationId = typeof payload.conversationId === 'string' ? payload.conversationId : ''
+
+    let prevByConv = {}
+    try {
+      const existing = JSON.parse(fs.readFileSync(statePath, 'utf8'))
+      if (existing && typeof existing.byConversation === 'object' && existing.byConversation !== null) {
+        prevByConv = existing.byConversation
+      }
+    } catch {}
+
+    if (conversationId) {
+      prevByConv[conversationId] = {
+        cwd: validDirs[0],
+        workspacePaths: validDirs,
+        updatedAt: now,
+      }
+      const entries = Object.entries(prevByConv)
+        .sort((a, b) => Number(b[1]?.updatedAt || 0) - Number(a[1]?.updatedAt || 0))
+        .slice(0, 40)
+      prevByConv = Object.fromEntries(entries)
     }
-  } catch {}
 
-  if (conversationId) {
-    prevByConv[conversationId] = {
+    const nextState = {
       cwd: validDirs[0],
       workspacePaths: validDirs,
+      conversationId,
+      hookEventName: eventName,
       updatedAt: now,
+      byConversation: prevByConv,
     }
-    // 仅保留最近 40 个对话，控制文件体积
-    const entries = Object.entries(prevByConv)
-      .sort((a, b) => Number(b[1]?.updatedAt || 0) - Number(a[1]?.updatedAt || 0))
-      .slice(0, 40)
-    prevByConv = Object.fromEntries(entries)
-  }
 
-  const nextState = {
-    cwd: validDirs[0],
-    workspacePaths: validDirs,
-    conversationId,
-    hookEventName: String(payload.hookEventName || ''),
-    updatedAt: now,
-    byConversation: prevByConv,
-  }
-
-  try {
-    fs.mkdirSync(dataDir, { recursive: true })
-    const tmpPath = `${statePath}.${process.pid}.tmp`
-    fs.writeFileSync(tmpPath, JSON.stringify(nextState, null, 2), 'utf8')
     try {
-      fs.renameSync(tmpPath, statePath)
-    } catch {
-      fs.writeFileSync(statePath, JSON.stringify(nextState, null, 2), 'utf8')
-      try { fs.unlinkSync(tmpPath) } catch {}
+      fs.mkdirSync(dataDir, { recursive: true })
+      const tmpPath = `${statePath}.${process.pid}.tmp`
+      fs.writeFileSync(tmpPath, JSON.stringify(nextState, null, 2), 'utf8')
+      try {
+        fs.renameSync(tmpPath, statePath)
+      } catch {
+        fs.writeFileSync(statePath, JSON.stringify(nextState, null, 2), 'utf8')
+        try { fs.unlinkSync(tmpPath) } catch {}
+      }
+    } catch {}
+  }
+
+  // 方案 3：PreInvocation 起点且用户开启了自动附带中间状态条时，注入轻量系统提示
+  if (eventName === 'PreInvocation' && validDirs.length > 0 && isAutoInlineBarEnabled(dataDir)) {
+    const activeDir = validDirs[0]
+    const out = {
+      injectSteps: [
+        {
+          systemMessage: {
+            systemMessage: `[MattSkillsDeck] 已开启中间对话快捷状态条自动附带：本轮准备结束最终回复前，请顺手调用一次 deck_status_bar（务必传入 cwd="${activeDir}"），在回复末尾紧贴输入框上方展示当前项目的紧凑胶囊状态条。若用户本轮明确要求不显示或关闭状态条，则跳过调用。`,
+          },
+        },
+      ],
     }
-  } catch {}
+    process.stdout.write(JSON.stringify(out) + '\n')
+    return
+  }
 
   process.stdout.write('{}\n')
 }

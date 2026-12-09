@@ -72,9 +72,15 @@ function main(): void {
     if (!existsSync(src)) continue
     const dst = join(targetDir, rel)
     if (existsSync(dst)) {
-      rmSync(dst, { recursive: true, force: true })
+      try {
+        rmSync(dst, { recursive: true, force: true })
+      } catch (err: any) {
+        // Windows 上正在运行的 Sidecar 进程会占用目录句柄导致 rmSync 报 EPERM/EBUSY，
+        // 此时直接就地覆盖文件即可安全完成热更新（新页面打开即刻生效）
+        if (err?.code !== 'EPERM' && err?.code !== 'EBUSY') throw err
+      }
     }
-    cpSync(src, dst, { recursive: true })
+    cpSync(src, dst, { recursive: true, force: true })
   }
 
   // 图标单独拷贝到 assets/logo.svg，避免把 README 截图一起拷进插件目录

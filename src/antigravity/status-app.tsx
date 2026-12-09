@@ -1,10 +1,10 @@
 /**
- * src/antigravity/status-app.tsx —— deck_status_bar 对话内联快捷状态条 MCP App（方案 B）
+ * src/antigravity/status-app.tsx —— deck_status_bar 超薄单行对话内联快捷状态条（方案 3）
  *
- * 在中间对话流最新回复下方渲染一条紧凑胶囊状态条（贴近输入框区域）：
- *   - 展示当前项目名、后端标识，以及 可接 / 故障 / 诊断 / 环境 实时计数
- *   - 支持一键触发 可接任务、故障排查、诊断分诊、沉淀记录、交接上下文、环境检查与打开右侧完整面板
- *   - 共享主面板的「直发对话 / 附上下文」发送模式偏好，并支持就地强制刷新计数
+ * 紧贴中间聊天区最新回复底部（视觉上位于输入框正上方），复刻 DSH 输入区胶囊条的极简观感：
+ *   - 单行超薄胶囊（~36px 高，自动向宿主上报紧凑高度，不占聊天区视野）
+ *   - 完整保留核心快捷项：项目标识 / 可接(+新建需求) / 故障(+新建缺陷) / 诊断 / 沉淀 / 交接 / 环境 / 刷新与时间
+ *   - 右端提供「直发 / 附上下文」模式切换与「自动:开/关」一键开关（与右侧面板共享 ui-prefs.json）
  */
 
 import * as React from 'react'
@@ -33,6 +33,7 @@ interface StatusBarPayload {
 }
 
 const SEND_MODE_STORAGE_KEY = 'matt-deck:antigravity-send-mode'
+const AUTO_INLINE_BAR_KEY = 'matt-deck:auto-inline-bar'
 
 const CSS = `
 :root {
@@ -41,10 +42,13 @@ const CSS = `
 html, body, #root {
   margin: 0;
   padding: 0;
+  height: auto;
   background: transparent;
   color: var(--color-text-primary, #1f2328);
   font-family: var(--font-sans, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
   font-size: 12px;
+  line-height: 1.3;
+  overflow: hidden;
 }
 :root[data-theme="dark"] html,
 :root[data-theme="dark"] body,
@@ -52,73 +56,97 @@ html, body, #root {
   color: var(--color-text-primary, #e6edf3);
 }
 .ag-sb-wrap {
-  padding: 4px 2px;
+  padding: 2px 1px;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 3px;
 }
 .ag-sb-capsule {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 6px;
-  padding: 5px 9px;
-  border-radius: 12px;
-  border: 1px solid var(--color-border-primary, rgba(128, 128, 128, 0.28));
-  background: var(--color-background-secondary, rgba(128, 128, 128, 0.08));
+  gap: 2px 4px;
+  padding: 3px 8px;
+  min-height: 30px;
+  border-radius: 14px;
+  border: 1px solid var(--color-border-primary, #e2e6ec);
+  background: var(--color-background-primary, #ffffff);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
   box-sizing: border-box;
+}
+:root[data-theme="dark"] .ag-sb-capsule {
+  border-color: var(--color-border-primary, #2a2d35);
+  background: var(--color-background-secondary, #16181d);
+  box-shadow: none;
 }
 .ag-sb-brand {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   font-weight: 600;
-  padding: 2px 6px 2px 2px;
-  border-right: 1px solid var(--color-border-primary, rgba(128, 128, 128, 0.24));
+  font-size: 11.5px;
+  padding: 1px 7px 1px 2px;
+  border-right: 1px solid var(--color-border-primary, rgba(128, 128, 128, 0.25));
   margin-right: 2px;
   white-space: nowrap;
+  color: var(--color-text-primary, inherit);
 }
 .ag-sb-repo {
-  max-width: 160px;
+  max-width: 128px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.ag-sb-backend {
-  font-size: 10.5px;
-  font-weight: 500;
-  padding: 1px 5px;
+.ag-sb-group {
+  display: inline-flex;
+  align-items: center;
   border-radius: 999px;
-  border: 1px solid var(--color-border-primary, rgba(128, 128, 128, 0.3));
-  opacity: 0.8;
+}
+.ag-sb-group:hover {
+  background: var(--color-background-tertiary, rgba(128, 128, 128, 0.08));
 }
 .ag-sb-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
+  gap: 3px;
+  padding: 2px 6px;
   border-radius: 999px;
   border: 1px solid transparent;
   background: transparent;
   color: inherit;
   cursor: pointer;
-  font-size: 12px;
-  line-height: 1.45;
+  font-size: 11.5px;
+  line-height: 1.35;
   white-space: nowrap;
-  transition: background 120ms ease, border-color 120ms ease;
+  transition: background 110ms ease, border-color 110ms ease;
 }
 .ag-sb-chip:hover {
   background: var(--color-background-tertiary, rgba(128, 128, 128, 0.14));
-  border-color: var(--color-border-primary, rgba(128, 128, 128, 0.3));
+  border-color: var(--color-border-primary, rgba(128, 128, 128, 0.25));
 }
 .ag-sb-chip:disabled {
   opacity: 0.55;
   cursor: default;
 }
-.ag-sb-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex: none;
+.ag-sb-plus {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.62;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+.ag-sb-plus:hover {
+  opacity: 1;
+  background: var(--color-background-tertiary, rgba(128, 128, 128, 0.18));
 }
 .ag-sb-count {
   font-variant-numeric: tabular-nums;
@@ -131,54 +159,142 @@ html, body, #root {
 .ag-sb-amber { color: #d97706; }
 .ag-sb-purple { color: #7c3aed; }
 .ag-sb-blue { color: #2563eb; }
+.ag-sb-muted { color: var(--color-text-secondary, #59636e); }
 :root[data-theme="dark"] .ag-sb-green { color: #4ade80; }
 :root[data-theme="dark"] .ag-sb-red { color: #f87171; }
 :root[data-theme="dark"] .ag-sb-amber { color: #f59e0b; }
 :root[data-theme="dark"] .ag-sb-purple { color: #c084fc; }
 :root[data-theme="dark"] .ag-sb-blue { color: #58a6ff; }
+:root[data-theme="dark"] .ag-sb-muted { color: var(--color-text-secondary, #a1a1aa); }
 .ag-sb-spacer {
   flex: 1 1 auto;
 }
 .ag-sb-meta {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
 }
-.ag-sb-mode {
-  padding: 2px 7px;
+.ag-sb-pill-btn {
+  padding: 1px 6px;
   border-radius: 999px;
-  border: 1px solid var(--color-border-primary, rgba(128, 128, 128, 0.32));
-  background: var(--color-background-primary, transparent);
-  color: inherit;
-  font-size: 11px;
+  border: 1px solid var(--color-border-primary, rgba(128, 128, 128, 0.3));
+  background: transparent;
+  color: var(--color-text-secondary, inherit);
+  font-size: 10.5px;
+  line-height: 1.45;
   cursor: pointer;
   white-space: nowrap;
 }
-.ag-sb-mode.active {
-  border-color: var(--color-ring-primary, #4f46e5);
+.ag-sb-pill-btn:hover {
+  background: var(--color-background-tertiary, rgba(128, 128, 128, 0.14));
+  color: var(--color-text-primary, inherit);
 }
-.ag-sb-time {
-  font-size: 11px;
-  opacity: 0.72;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+.ag-sb-pill-btn.active {
+  border-color: var(--color-ring-primary, #4f46e5);
+  color: var(--color-text-info, #2563eb);
+}
+:root[data-theme="dark"] .ag-sb-pill-btn.active {
+  color: #58a6ff;
 }
 .ag-sb-toast {
-  font-size: 11.5px;
-  opacity: 0.82;
-  padding-left: 6px;
+  font-size: 11px;
+  opacity: 0.78;
+  padding: 0 8px;
+}
+.ag-sb-ico {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  display: inline-block;
+}
+@keyframes ag-sb-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.ag-sb-spin {
+  animation: ag-sb-spin 900ms linear infinite;
 }
 `
+
+function SvgIcon({ kind, spin }: { kind: string; spin?: boolean }) {
+  const cls = `ag-sb-ico${spin ? ' ag-sb-spin' : ''}`
+  if (kind === 'compass') {
+    return (
+      <svg className={cls} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
+        <circle cx="8" cy="8" r="6.2" />
+        <polygon points="10.8,5.2 9.1,9.1 5.2,10.8 6.9,6.9" fill="currentColor" stroke="none" />
+      </svg>
+    )
+  }
+  if (kind === 'target') {
+    return (
+      <svg className={cls} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
+        <circle cx="8" cy="8" r="5.5" />
+        <circle cx="8" cy="8" r="2" fill="currentColor" stroke="none" />
+      </svg>
+    )
+  }
+  if (kind === 'alert') {
+    return (
+      <svg className={cls} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
+        <path d="M8 2.2L14 13H2L8 2.2Z" />
+        <line x1="8" y1="6.2" x2="8" y2="9.6" />
+        <circle cx="8" cy="11.4" r="0.7" fill="currentColor" stroke="none" />
+      </svg>
+    )
+  }
+  if (kind === 'search') {
+    return (
+      <svg className={cls} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
+        <circle cx="7" cy="7" r="4.3" />
+        <line x1="10.4" y1="10.4" x2="13.8" y2="13.8" strokeLinecap="round" />
+      </svg>
+    )
+  }
+  if (kind === 'note') {
+    return (
+      <svg className={cls} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
+        <rect x="3" y="2.2" width="10" height="11.6" rx="1.6" />
+        <line x1="5.5" y1="5.6" x2="10.5" y2="5.6" />
+        <line x1="5.5" y1="8.4" x2="10.5" y2="8.4" />
+        <line x1="5.5" y1="11.1" x2="8.8" y2="11.1" />
+      </svg>
+    )
+  }
+  if (kind === 'handoff') {
+    return (
+      <svg className={cls} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M2.5 5.5H12.5M10 3L12.5 5.5L10 8" />
+        <path d="M13.5 10.5H3.5M6 8L3.5 10.5L6 13" />
+      </svg>
+    )
+  }
+  if (kind === 'check') {
+    return (
+      <svg className={cls} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="8" cy="8" r="6" />
+        <path d="M5.3 8.2L7.1 10L10.9 6.2" />
+      </svg>
+    )
+  }
+  return (
+    <svg className={cls} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+      <path d="M13.2 8A5.2 5.2 0 1 1 11.7 4.3" />
+      <polyline points="11.8,2.2 12.1,4.6 9.6,4.9" strokeLinejoin="round" />
+    </svg>
+  )
+}
 
 function StatusBarView({ app }: { app: App }) {
   const [data, setData] = React.useState<StatusBarPayload>({})
   const [sendMode, setSendMode] = React.useState<SendMode>('send')
+  const [autoInlineBar, setAutoInlineBar] = React.useState<boolean>(true)
   const [refreshing, setRefreshing] = React.useState<boolean>(false)
   const [feedback, setFeedback] = React.useState<string>('')
 
   const flash = React.useCallback((msg: string) => {
     setFeedback(msg)
-    window.setTimeout(() => setFeedback((cur) => (cur === msg ? '' : cur)), 2800)
+    window.setTimeout(() => setFeedback((cur) => (cur === msg ? '' : cur)), 2600)
   }, [])
 
   React.useEffect(() => {
@@ -209,9 +325,12 @@ function StatusBarView({ app }: { app: App }) {
             name: 'deck_ui_storage',
             arguments: { op: 'load' },
           })
-          const saved = (loaded?.structuredContent as any)?.entries?.[SEND_MODE_STORAGE_KEY]
-          if (saved === 'send' || saved === 'context') {
-            setSendMode(saved)
+          const entries = (loaded?.structuredContent as any)?.entries || {}
+          if (entries[SEND_MODE_STORAGE_KEY] === 'send' || entries[SEND_MODE_STORAGE_KEY] === 'context') {
+            setSendMode(entries[SEND_MODE_STORAGE_KEY])
+          }
+          if (entries[AUTO_INLINE_BAR_KEY] === 'off') {
+            setAutoInlineBar(false)
           }
         } catch {}
       })
@@ -225,7 +344,7 @@ function StatusBarView({ app }: { app: App }) {
   const toggleSendMode = async () => {
     const next: SendMode = sendMode === 'send' ? 'context' : 'send'
     setSendMode(next)
-    flash(next === 'send' ? '已切换：点击按钮直接发送到对话' : '已切换：点击按钮附为待编辑上下文')
+    flash(next === 'send' ? '按钮动作：直接发送到对话' : '按钮动作：附为下条消息上下文')
     try {
       await app.callServerTool({
         name: 'deck_ui_storage',
@@ -234,16 +353,39 @@ function StatusBarView({ app }: { app: App }) {
     } catch {}
   }
 
-  const deliverPrompt = async (prompt: string, label: string) => {
+  const toggleAutoInline = async () => {
+    const next = !autoInlineBar
+    setAutoInlineBar(next)
+    flash(next ? '已开启：每轮回复末尾自动在中间展示状态条' : '已关闭：不再自动附带中间状态条（仍可随时说 /deck-bar 唤出）')
+    try {
+      await app.callServerTool({
+        name: 'deck_ui_storage',
+        arguments: { op: 'set', key: AUTO_INLINE_BAR_KEY, value: next ? 'on' : 'off' },
+      })
+    } catch {}
+  }
+
+  const deliverPrompt = async (prompt: string, label: string, opts?: { newSession?: boolean }) => {
     const clean = prompt.trim()
     if (!clean) return
+    if (opts?.newSession && canMessage) {
+      try {
+        await (app as any).sendMessage({
+          role: 'user',
+          content: [{ type: 'text', text: clean }],
+          _meta: { 'com.google.antigravity/message': { target: 'new' } },
+        })
+        flash(`已在新会话发起「${label}」`)
+        return
+      } catch {}
+    }
     if (sendMode === 'send' && canMessage) {
       try {
         await app.sendMessage({
           role: 'user',
           content: [{ type: 'text', text: clean }],
         })
-        flash(`已发送「${label}」指令到当前对话`)
+        flash(`已发送「${label}」到当前对话`)
         return
       } catch {}
     }
@@ -258,7 +400,7 @@ function StatusBarView({ app }: { app: App }) {
             },
           ],
         })
-        flash(`已将「${label}」附为下条消息上下文`)
+        flash(`已将「${label}」附为待编辑上下文`)
         return
       } catch {}
     }
@@ -268,11 +410,11 @@ function StatusBarView({ app }: { app: App }) {
           role: 'user',
           content: [{ type: 'text', text: clean }],
         })
-        flash(`已发送「${label}」指令到当前对话`)
+        flash(`已发送「${label}」到当前对话`)
         return
       } catch {}
     }
-    flash('当前视图不支持直接发送指令')
+    flash('当前视图不支持发送指令')
   }
 
   const handleRefresh = async () => {
@@ -295,71 +437,84 @@ function StatusBarView({ app }: { app: App }) {
     }
   }
 
-  const handleOpenPanel = async (tab?: 'list' | 'checks') => {
-    try {
-      await app.callServerTool({
-        name: 'open_matt_skills_deck',
-        arguments: {
-          ...(data.cwd ? { cwd: data.cwd } : {}),
-          ...(tab ? { tab } : {}),
-        },
-      })
-    } catch {}
-    try {
-      await (app as any).request?.(
-        {
-          method: 'com.google.antigravity/toggle-aux-pane',
-          params: { open: true },
-        },
-      )
-    } catch {}
-    flash(tab === 'checks' ? '已请求在右侧打开环境检查页' : '已请求在右侧打开 MattSkillsDeck 面板')
-  }
-
   const cwdHint = data.cwd ? `（工作区：${data.cwd}）` : ''
   const takeable = Number(data.takeableCount || 0)
   const bugs = Number(data.bugCount || 0)
   const triage = Number(data.triageCount || 0)
   const envPassed = Number(data.envPassed || 0)
   const envTotal = Number(data.envTotal || 0)
-  const envCls = envTotal === 0 ? '' : envPassed === envTotal ? 'ag-sb-green' : 'ag-sb-amber'
+  const envCls = envTotal === 0 ? 'ag-sb-muted' : envPassed === envTotal ? 'ag-sb-green' : 'ag-sb-amber'
+  const shortTime = data.updatedAt ? data.updatedAt.split(' ').pop() || data.updatedAt : ''
 
   return (
     <div className="ag-sb-wrap">
       <div className="ag-sb-capsule">
-        <span className="ag-sb-brand" title={data.cwd || 'MattSkillsDeck'}>
+        <span
+          className="ag-sb-brand"
+          title={`${data.repoName || 'MattSkills'}${data.backendId ? ` [${data.backendId}]` : ''}${data.cwd ? `\n${data.cwd}` : ''}`}
+        >
+          <SvgIcon kind="compass" />
           <span className="ag-sb-repo">{data.repoName || 'MattSkills'}</span>
-          {data.backendId && <span className="ag-sb-backend">{data.backendId}</span>}
         </span>
 
-        <button
-          className="ag-sb-chip ag-sb-green"
-          onClick={() =>
-            void deliverPrompt(
-              `请用 deck_issue_list 查看当前项目${cwdHint}的可接工单（open 且 ready-for-agent / 未阻塞），按优先级推荐下一张最适合立即推进的票。`,
-              '查看可接任务',
-            )
-          }
-          title="查看当前项目可接任务并推荐下一步"
-        >
-          <span className="ag-sb-dot" style={{ background: 'currentColor' }} />
-          <span>可接</span>
-          <span className="ag-sb-count">{takeable}</span>
-        </button>
+        <span className="ag-sb-group ag-sb-green">
+          <button
+            className="ag-sb-chip"
+            onClick={() =>
+              void deliverPrompt(
+                `请用 deck_issue_list 查看当前项目${cwdHint}的可接工单（open 且 ready-for-agent / 未阻塞），按优先级推荐下一张最适合立即推进的票。`,
+                '查看可接任务',
+              )
+            }
+            title="查看当前项目可接任务并推荐下一步"
+          >
+            <SvgIcon kind="target" />
+            <span>可接</span>
+            <span className="ag-sb-count">{takeable}</span>
+          </button>
+          <button
+            className="ag-sb-plus"
+            onClick={() =>
+              void deliverPrompt(
+                `/wayfinder\n请结合当前项目${cwdHint}开启一张新的需求探索地图，先向我了解需求目标与边界。`,
+                '新建需求',
+                { newSession: false },
+              )
+            }
+            title="发起新需求探索（/wayfinder）"
+          >
+            +
+          </button>
+        </span>
 
-        <button
-          className="ag-sb-chip ag-sb-red"
-          onClick={() =>
-            void deliverPrompt(
-              `请用 deck_issue_list 查看当前项目${cwdHint}带 bug 标签的未关闭缺陷单，并结合 diagnosing-bugs 技能协助定位优先级最高的故障。`,
-              '故障排查',
-            )
-          }
-          title="查看未关闭故障单并进入故障排查"
-        >
-          <span>故障</span>
-          <span className="ag-sb-count">{bugs}</span>
-        </button>
+        <span className="ag-sb-group ag-sb-red">
+          <button
+            className="ag-sb-chip"
+            onClick={() =>
+              void deliverPrompt(
+                `请用 deck_issue_list 查看当前项目${cwdHint}带 bug 标签的未关闭缺陷单，并结合 diagnosing-bugs 技能协助定位优先级最高的故障。`,
+                '故障排查',
+              )
+            }
+            title="查看未关闭故障单并进入故障排查"
+          >
+            <SvgIcon kind="alert" />
+            <span>故障</span>
+            <span className="ag-sb-count">{bugs}</span>
+          </button>
+          <button
+            className="ag-sb-plus"
+            onClick={() =>
+              void deliverPrompt(
+                `请帮我在当前项目${cwdHint}记录一张新的缺陷工单（bug + needs-triage），先问我复现现象、预期行为和影响范围，确认后用 deck_issue_create 建票。`,
+                '新建缺陷',
+              )
+            }
+            title="快速记录新缺陷单（+bug）"
+          >
+            +
+          </button>
+        </span>
 
         <button
           className="ag-sb-chip ag-sb-amber"
@@ -371,6 +526,7 @@ function StatusBarView({ app }: { app: App }) {
           }
           title="分诊待诊断（needs-triage）工单"
         >
+          <SvgIcon kind="search" />
           <span>诊断</span>
           <span className="ag-sb-count">{triage}</span>
         </button>
@@ -385,6 +541,7 @@ function StatusBarView({ app }: { app: App }) {
           }
           title="沉淀本轮重要结论与领域约定"
         >
+          <SvgIcon kind="note" />
           <span>沉淀</span>
         </button>
 
@@ -398,14 +555,21 @@ function StatusBarView({ app }: { app: App }) {
           }
           title="生成结构化会话交接摘要"
         >
+          <SvgIcon kind="handoff" />
           <span>交接</span>
         </button>
 
         <button
           className={`ag-sb-chip ${envCls}`}
-          onClick={() => void handleOpenPanel('checks')}
-          title="在右侧面板查看环境与后端自检结果"
+          onClick={() =>
+            void deliverPrompt(
+              `请用 deck_context 检查当前项目${cwdHint}的追踪器后端与运行环境是否全部就绪，列出任何缺失项和修复方式。`,
+              '环境检查',
+            )
+          }
+          title="检查当前项目追踪器后端与依赖环境"
         >
+          <SvgIcon kind="check" />
           <span>环境</span>
           <span className="ag-sb-count">{envTotal > 0 ? `${envPassed}/${envTotal}` : '--'}</span>
         </button>
@@ -413,31 +577,33 @@ function StatusBarView({ app }: { app: App }) {
         <span className="ag-sb-spacer" />
 
         <span className="ag-sb-meta">
-          {data.updatedAt && <span className="ag-sb-time" title="快照最近更新时间">{data.updatedAt}</span>}
           <button
-            className="ag-sb-chip"
+            className="ag-sb-chip ag-sb-muted"
             disabled={refreshing}
             onClick={() => void handleRefresh()}
-            title="强制刷新当前项目任务与环境计数"
+            title={data.updatedAt ? `最近快照：${data.updatedAt}，点击强制刷新` : '强制刷新实时计数'}
           >
-            {refreshing ? '刷新中…' : '刷新'}
+            <SvgIcon kind="refresh" spin={refreshing} />
+            {shortTime && <span className="ag-sb-count">{shortTime}</span>}
           </button>
-          <button
-            className="ag-sb-chip"
-            onClick={() => void handleOpenPanel()}
-            title="在右侧辅助面板打开完整 MattSkillsDeck 任务板"
-          >
-            打开面板
-          </button>
+
           {(canMessage || canContext) && (
             <button
-              className={`ag-sb-mode ${sendMode === 'context' ? 'active' : ''}`}
+              className={`ag-sb-pill-btn ${sendMode === 'context' ? 'active' : ''}`}
               onClick={() => void toggleSendMode()}
-              title="切换快捷按钮动作：直接发送消息 或 附为下条消息上下文"
+              title="切换按钮动作：直发当前对话 / 附为待编辑上下文"
             >
               {sendMode === 'send' ? '直发' : '附上下文'}
             </button>
           )}
+
+          <button
+            className={`ag-sb-pill-btn ${autoInlineBar ? 'active' : ''}`}
+            onClick={() => void toggleAutoInline()}
+            title={autoInlineBar ? '已开启每轮自动附带中间状态条，点击可关闭' : '已关闭每轮自动附带，点击可重新开启'}
+          >
+            {autoInlineBar ? '自动:开' : '自动:关'}
+          </button>
         </span>
       </div>
 

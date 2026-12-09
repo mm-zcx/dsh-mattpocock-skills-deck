@@ -90,33 +90,37 @@ html, body, #root {
 .ag-deck-topbar {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 8px;
+  gap: 4px;
+  padding: 4px 7px;
   border-bottom: 1px solid var(--dsw-alias-border-l1);
   background: var(--dsw-alias-bg-layer-2);
   flex-shrink: 0;
   flex-wrap: wrap;
+  order: 1;
+}
+.ag-deck-pathbar {
+  order: 2;
 }
 .ag-deck-ws-select {
-  flex: 1 1 160px;
-  min-width: 120px;
-  max-width: 340px;
-  height: 26px;
-  padding: 0 8px;
+  flex: 1 1 130px;
+  min-width: 100px;
+  max-width: 280px;
+  height: 24px;
+  padding: 0 6px;
   border-radius: 6px;
   border: 1px solid var(--dsw-alias-border-l1);
   background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary);
-  font-size: 12px;
+  font-size: 11.5px;
 }
 .ag-deck-btn {
-  height: 26px;
-  padding: 0 8px;
+  height: 24px;
+  padding: 0 7px;
   border-radius: 6px;
   border: 1px solid var(--dsw-alias-border-l1);
   background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary);
-  font-size: 12px;
+  font-size: 11.5px;
   cursor: pointer;
   white-space: nowrap;
 }
@@ -134,14 +138,14 @@ html, body, #root {
 .ag-deck-follow-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 8px;
+  gap: 4px;
+  height: 24px;
+  padding: 0 7px;
   border-radius: 999px;
   border: 1px solid var(--dsw-alias-border-l1);
   background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-secondary);
-  font-size: 11.5px;
+  font-size: 11px;
   cursor: pointer;
   white-space: nowrap;
 }
@@ -163,6 +167,7 @@ html, body, #root {
   flex-direction: column;
   overflow: hidden;
   position: relative;
+  order: 4;
 }
 .ag-deck-settings-scroll {
   flex: 1 1 auto;
@@ -176,6 +181,12 @@ html, body, #root {
   background: var(--dsw-alias-bg-layer-2);
   padding: 5px 8px 6px;
   flex-shrink: 0;
+  order: 5;
+}
+.ag-deck-footer.is-top {
+  border-top: none;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  order: 3;
 }
 /* 方案 A：适配窄侧栏（320~480px）的吸底紧凑胶囊快捷条，不截断、不误关整个插件 */
 .ag-deck-footer .dsws-capsule {
@@ -252,6 +263,25 @@ html, body, #root {
 }
 `
 
+type PaneBarPos = 'bottom' | 'top' | 'hidden'
+const PANE_BAR_POS_KEY = 'matt-deck:pane-bar-pos'
+const AUTO_INLINE_BAR_KEY = 'matt-deck:auto-inline-bar'
+
+function readSavedPaneBarPos(): PaneBarPos {
+  try {
+    const v = window.localStorage.getItem(PANE_BAR_POS_KEY)
+    if (v === 'bottom' || v === 'top' || v === 'hidden') return v
+  } catch {}
+  return 'bottom'
+}
+
+function readSavedAutoInlineBar(): boolean {
+  try {
+    return window.localStorage.getItem(AUTO_INLINE_BAR_KEY) !== 'off'
+  } catch {}
+  return true
+}
+
 export function DeckShell({ bridge }: { bridge: AntigravityUiBridge }) {
   const [, forceUpdate] = React.useReducer((x: number) => x + 1, 0)
   const [workspaces, setWorkspaces] = React.useState<WorkspaceOption[]>([])
@@ -260,14 +290,39 @@ export function DeckShell({ bridge }: { bridge: AntigravityUiBridge }) {
   const [manualPath, setManualPath] = React.useState<string>('')
   const [showPathEditor, setShowPathEditor] = React.useState<boolean>(false)
   const [showSettings, setShowSettings] = React.useState<boolean>(false)
-  const [showStatusBar, setShowStatusBar] = React.useState<boolean>(true)
+  const [paneBarPos, setPaneBarPos] = React.useState<PaneBarPos>(() => readSavedPaneBarPos())
+  const [autoInlineBar, setAutoInlineBar] = React.useState<boolean>(() => readSavedAutoInlineBar())
   const [toast, setToast] = React.useState<string>('')
   const refreshListInFlightRef = React.useRef<boolean>(false)
 
   const flashToast = React.useCallback((msg: string) => {
     setToast(msg)
-    window.setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 2600)
+    window.setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 2800)
   }, [])
+
+  const cyclePaneBarPos = () => {
+    const next: PaneBarPos = paneBarPos === 'bottom' ? 'top' : paneBarPos === 'top' ? 'hidden' : 'bottom'
+    setPaneBarPos(next)
+    try { window.localStorage.setItem(PANE_BAR_POS_KEY, next) } catch {}
+    flashToast(
+      next === 'bottom'
+        ? '右侧胶囊条：已固定在底部'
+        : next === 'top'
+          ? '右侧胶囊条：已固定在顶部'
+          : '右侧胶囊条：已隐藏（中间对话状态条仍可用）',
+    )
+  }
+
+  const toggleAutoInlineBar = () => {
+    const next = !autoInlineBar
+    setAutoInlineBar(next)
+    try { window.localStorage.setItem(AUTO_INLINE_BAR_KEY, next ? 'on' : 'off') } catch {}
+    flashToast(
+      next
+        ? '已开启中间自动状态条：每轮回复底部贴近输入框自动展示胶囊条'
+        : '已关闭中间自动状态条：不再每轮自动附带（仍可输入 /deck-bar 随叫随到）',
+    )
+  }
 
   // 刷新下拉候选列表与当前工作区状态
   const refreshWorkspaceList = React.useCallback(async () => {
@@ -468,19 +523,33 @@ export function DeckShell({ bridge }: { bridge: AntigravityUiBridge }) {
           </button>
         )}
 
+        {viewMode === 'aux_pane' && (
+          <button
+            className={`ag-deck-btn ${autoInlineBar ? 'active' : ''}`}
+            onClick={toggleAutoInlineBar}
+            title={
+              autoInlineBar
+                ? '中间聊天区每轮回复底部自动展示超薄胶囊条（点击关闭）'
+                : '中间聊天区自动状态条已关闭，点击开启（或随时发 /deck-bar 唤出）'
+            }
+          >
+            {autoInlineBar ? '中间条:开' : '中间条:关'}
+          </button>
+        )}
+
         {StatusBar && (
           <button
-            className={`ag-deck-btn ${showStatusBar ? 'active' : ''}`}
-            onClick={() => setShowStatusBar((v) => !v)}
-            title="显示或隐藏底部胶囊状态栏"
+            className={`ag-deck-btn ${paneBarPos !== 'hidden' ? 'active' : ''}`}
+            onClick={cyclePaneBarPos}
+            title="切换右侧面板胶囊条位置：底栏 → 顶栏 → 隐藏（开启中间条时可隐藏右侧条避免重复）"
           >
-            状态栏
+            {paneBarPos === 'bottom' ? '侧条:底' : paneBarPos === 'top' ? '侧条:顶' : '侧条:隐'}
           </button>
         )}
       </div>
 
       {showPathEditor && (
-        <div className="ag-deck-topbar">
+        <div className="ag-deck-topbar ag-deck-pathbar">
           <form
             className="ag-deck-path-form"
             style={{ width: '100%', marginTop: 0 }}
@@ -539,7 +608,10 @@ export function DeckShell({ bridge }: { bridge: AntigravityUiBridge }) {
       </div>
 
       {StatusBar && activeCwd && (
-        <div className="ag-deck-footer" style={{ display: showStatusBar ? 'block' : 'none' }}>
+        <div
+          className={`ag-deck-footer ${paneBarPos === 'top' ? 'is-top' : ''}`}
+          style={{ display: paneBarPos === 'hidden' ? 'none' : 'block' }}
+        >
           <StatusBar
             key={`sb:${sessionId}`}
             sessionId={sessionId}

@@ -294,7 +294,7 @@ test('Antigravity MCP Server 端到端全流程验证', async (t) => {
         env: { ...process.env, PLUGIN_DATA: dataDir },
       })
       assert.equal(r.status, 0, `钩子退出码异常：${r.stderr}`)
-      assert.equal(r.stdout.trim(), '{}', `钩子必须输出合法空 JSON，实得：${r.stdout}`)
+      return JSON.parse(r.stdout.trim()) as Record<string, any>
     }
 
     // 1) global 视图先选定 mdWorkspace（写入 workspaces.json），绝不应锁死新打开的 aux_pane
@@ -304,12 +304,13 @@ test('Antigravity MCP Server 端到端全流程验证', async (t) => {
     })
 
     // 2) 对话 A 启动，钩子上报 projectA → 新打开的标签 A 自动绑定到 projectA
-    runHook({
+    const startOut = runHook({
       hookEventName: 'SessionStart',
       conversationId: 'conv-a',
       cwd: projectA,
       workspacePaths: [projectA],
     })
+    assert.deepEqual(startOut, {}, 'SessionStart 应返回空对象')
     const tabAInit = (await client.callTool({
       name: 'deck_ui_workspaces',
       arguments: { op: 'list', view: 'aux_pane' },
@@ -317,14 +318,47 @@ test('Antigravity MCP Server 端到端全流程验证', async (t) => {
     assert.equal(tabAInit.structuredContent?.activeCwd, path.resolve(projectA))
     assert.equal(tabAInit.structuredContent?.hostCwd, path.resolve(projectA))
 
-    // 3) 切到对话 B（PreInvocation invocationNum=0 上报 projectB）
+    // 3) 切到对话 B（PreInvocation invocationNum=0 上报 projectB，并按默认开启策略注入中间状态条提示）
     await new Promise((r) => setTimeout(r, 30))
-    runHook({
+    const preOut0 = runHook({
       hookEventName: 'PreInvocation',
       invocationNum: 0,
       conversationId: 'conv-b',
       cwd: projectB,
       workspacePaths: [projectB],
+    })
+    assert.ok(
+      Array.isArray(preOut0.injectSteps) &&
+        String(preOut0.injectSteps[0]?.systemMessage?.systemMessage || '').includes('deck_status_bar'),
+      `默认开启自动中间条时，PreInvocation(0) 应注入 deck_status_bar 提示，实得：${JSON.stringify(preOut0)}`,
+    )
+
+    // invocationNum > 0 不得重复注入
+    const preOut1 = runHook({
+      hookEventName: 'PreInvocation',
+      invocationNum: 1,
+      conversationId: 'conv-b',
+      cwd: projectB,
+      workspacePaths: [projectB],
+    })
+    assert.deepEqual(preOut1, {}, 'PreInvocation(1) 必须静默返回空对象')
+
+    // 关闭 matt-deck:auto-inline-bar 开关后，PreInvocation(0) 也不再注入
+    await client.callTool({
+      name: 'deck_ui_storage',
+      arguments: { op: 'set', key: 'matt-deck:auto-inline-bar', value: 'off' },
+    })
+    const preOutOff = runHook({
+      hookEventName: 'PreInvocation',
+      invocationNum: 0,
+      conversationId: 'conv-b',
+      cwd: projectB,
+      workspacePaths: [projectB],
+    })
+    assert.deepEqual(preOutOff, {}, '关闭自动中间条后应返回空对象')
+    await client.callTool({
+      name: 'deck_ui_storage',
+      arguments: { op: 'remove', key: 'matt-deck:auto-inline-bar' },
     })
 
     // 3a) 已绑定的标签 A 刷新列表（携带自己的 cwd: projectA）→ 仍保持在 projectA，绝不被对话 B 拖走！
