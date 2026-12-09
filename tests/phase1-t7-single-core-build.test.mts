@@ -61,9 +61,12 @@ describe('阶段一 #07 单核构建产物、瘦身红线与隔离安装链路�
         'utf8',
       )
 
-      // 预置旧版残留文件，验证 install-plugin.mts 会主动清理遗留全页壳与侧栏缓存目录
+      // 预置旧版残留文件，验证 install-plugin.mts 会主动清理遗留全页壳、插件根目录缓存与侧栏缓存目录
       await fsp.mkdir(path.join(installTarget, 'dist'), { recursive: true })
       await fsp.writeFile(path.join(installTarget, 'dist', 'ui-deck.html'), '<html>stale</html>', 'utf8')
+      await fsp.mkdir(path.join(installTarget, '.dsh-mattskillsdeck-cache', 'logs'), {
+        recursive: true,
+      })
       await fsp.mkdir(path.join(installTarget, 'sidecars', 'deck_pane', '.dsh-mattskillsdeck-cache'), {
         recursive: true,
       })
@@ -99,6 +102,11 @@ describe('阶段一 #07 单核构建产物、瘦身红线与隔离安装链路�
         assert.equal(fsSync.existsSync(path.join(installTarget, rel)), true, `安装目录缺少文件：${rel}`)
       }
       assert.equal(fsSync.existsSync(path.join(installTarget, 'dist', 'ui-deck.html')), false, '安装目录残留了 dist/ui-deck.html')
+      assert.equal(
+        fsSync.existsSync(path.join(installTarget, '.dsh-mattskillsdeck-cache')),
+        false,
+        '安装目录根下存在未清理的缓存目录',
+      )
       assert.equal(
         fsSync.existsSync(path.join(installTarget, 'sidecars', 'deck_pane', '.dsh-mattskillsdeck-cache')),
         false,

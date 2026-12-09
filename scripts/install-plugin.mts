@@ -94,9 +94,24 @@ function main(): void {
     })
   }
 
-  // 显式清理目标安装目录可能残留的旧版全页壳 dist/ui-deck.html 与侧栏缓存目录
+  // 显式清理目标安装目录可能残留的旧版全页壳 dist/ui-deck.html 以及插件根目录与侧栏目录下的旧缓存目录
   rmSync(join(targetDir, 'dist', 'ui-deck.html'), { force: true })
-  rmSync(join(targetDir, 'sidecars', 'deck_pane', '.dsh-mattskillsdeck-cache'), { recursive: true, force: true })
+  const staleCacheDirs = [
+    join(targetDir, '.dsh-mattskillsdeck-cache'),
+    join(targetDir, 'sidecars', 'deck_pane', '.dsh-mattskillsdeck-cache'),
+  ]
+  for (const staleDir of staleCacheDirs) {
+    if (!existsSync(staleDir)) continue
+    try {
+      rmSync(staleDir, { recursive: true, force: true })
+    } catch (err: any) {
+      if (err?.code === 'EPERM' || err?.code === 'EBUSY') {
+        console.warn(`[install-plugin] 警告：${staleDir} 正被尚未重启的旧进程占用，请在重启 Antigravity 后清理或重跑安装`)
+      } else {
+        throw err
+      }
+    }
+  }
 
   // 图标单独拷贝到 assets/logo.svg，避免把 README 截图一起拷进插件目录
   const dstAssets = join(targetDir, 'assets')
