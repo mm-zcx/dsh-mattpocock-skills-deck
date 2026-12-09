@@ -35,6 +35,7 @@
 //   - 六条读口与三条写口分别住在 read-ports.ts / write-ports.ts（单文件 350 有效行的门禁）；
 //     这个文件只留开库与写模型这条主干。
 import { dirname, existsSync, mkdirSync, resolve } from './node-builtins.js'
+declare const process: { pid: number }
 import type {
   MarkMissingResult,
   OpenWorkspaceSnapshotOptions,

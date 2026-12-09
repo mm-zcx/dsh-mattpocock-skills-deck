@@ -14,11 +14,8 @@
  *   3. 把一段补丁写成 0600 普通临时文件并在执行后删掉——规格第 8 节规定宿主给 git 的标准输入
  *      除 fast-import 外一律 ignore，逐块暂存只能走临时补丁文件这条路；路径不进票据、不进日志。
  */
-// @ts-expect-error 本域 tsconfig 有意不加载 Node 类型包（types 为空）；运行时一定是 Node，这些内建模块必然存在。
 import { writeFile as fsWriteFile, unlink as fsUnlink } from 'node:fs/promises'
-// @ts-expect-error 同上：系统临时目录只用来放一次性的补丁文件。
 import { tmpdir as osTmpdir } from 'node:os'
-// @ts-expect-error 同上：票据绑定表用 sha256 的前 16 位十六进制做摘要，不把原文带进票据。
 import { createHash as cryptoCreateHash } from 'node:crypto'
 import { VC_CHANGES_READ_TIMEOUT_MS, VC_CHANGES_WRITE_TIMEOUT_MS } from '../shared/time-config/src/values.js'
 

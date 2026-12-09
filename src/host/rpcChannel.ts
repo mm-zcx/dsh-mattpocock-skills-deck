@@ -32,7 +32,6 @@ type WfArgs = any;
 // 为什么单独一个文件（#596）：这段协议代码把 index.js 顶过了文件粒度门禁的零增长基线，
 //   而门禁要求已冻结的文件只许减不许增——搬出来既过门禁，也让通道的注册与协议自成一页。
 // 本域 tsconfig 有意不加载任何类型包（types 为空），Node 内建模块的类型声明随 @types/node 一起被挡在门外；运行时一定是 Node，这些模块必然存在。所以只忽略这一行导入的类型错误（纯类型层面，不影响运行时转译）。
-// @ts-expect-error
 import { readFileSync } from 'node:fs'
 
 // 通道名与载体（#596）。客户端 src/seam/rpc.ts 调 conn.rpc.call('/api', 'dsws', { method, payload })，

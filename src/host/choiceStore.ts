@@ -19,11 +19,8 @@
 // 本域 tsconfig 有意不加载任何类型包（types 为空），node:crypto / node:fs/promises / node:path 的类型声明
 // 随 @types/node 一起被挡在门外；运行时一定是 Node，这三个模块必然存在。所以只忽略导入这一行的类型错误
 // （纯类型层面，不影响 esbuild 的运行时转译）——与 src/host/platform/index.ts 同一写法。
-// @ts-expect-error
 import { createHash, randomUUID } from 'node:crypto'
-// @ts-expect-error
 import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
-// @ts-expect-error
 import { join } from 'node:path'
 // 布局取值的唯一真源（#1342）：文件里遗留的布局记录仍按这份名单校验，但布局读写（#1449）已经搬走，不再对外提供。
 import { DOC_LAYOUT_VALUES } from '../shared/doc-layout/src/layouts.js'

@@ -85,21 +85,30 @@ export async function probeFsExists(curFs: ProbeFs | null | undefined, platform:
 // 纪律：轻探只读；直读仅在技能标准根使用，绝不写、绝不读其他路径；绿牌需名片合法（frontmatter name 匹配）。
 // 直读通道的文件读取只住这一只函数：只读技能标准根下的 SKILL.md，绝不读别的路径，读不到按“没有”处理，证据留给别的通道分类。
 // 用动态导入而不是静态导入：本文件同时被宿主与测试加载，静态导入 node 内建模块会让非 Node 加载方起不来。
-// 本仓不挂 @types/node（见 src/shared/tsconfig.json 的 types: []），下面忽略的只是类型层的找不到模块错误，运行时一定是 Node，模块必然存在。
+// 通过 Node 24 内建模块加载口读取只读 fs/promises：在 `types: []` 与 `types: ["node"]` 两种配置下
+// 均无需 `@ts-expect-error`，且在非 Node 运行环境（浏览器）中安全返回 null。
+function loadBuiltinFsPromises(): { readFile(p: string, enc: string): Promise<string>; stat(p: string): Promise<unknown> } | null {
+  try {
+    const proc = (globalThis as { process?: { getBuiltinModule?: (id: string) => unknown } }).process
+    const mod = proc && typeof proc.getBuiltinModule === 'function' ? proc.getBuiltinModule('node:fs/promises') : null
+    if (!mod || typeof mod !== 'object') return null
+    const fsp = (mod as { default?: unknown }).default || mod
+    return fsp as { readFile(p: string, enc: string): Promise<string>; stat(p: string): Promise<unknown> }
+  } catch { return null }
+}
+
 export async function directSkillCardRead(absPath: string): Promise<string | null> {
   try {
-    // @ts-expect-error —— 见上：node:fs/promises 的类型声明随 @types/node 一起缺席，运行时模块必然存在。
-    const mod: any = await import('node:fs/promises')
-    const fsp = mod.default || mod
+    const fsp = loadBuiltinFsPromises()
+    if (!fsp) return null
     return await fsp.readFile(absPath, 'utf8')
   } catch { return null }
 }
 // #296：直读存在性探测（只读；用于 .git 项目根识别的兜底——围栏环境 DSH fs 服务可能读不到祖目录）
 export async function directPathExists(absPath: string): Promise<boolean> {
   try {
-    // @ts-expect-error —— 见上：node:fs/promises 的类型声明随 @types/node 一起缺席，运行时模块必然存在。
-    const mod: any = await import('node:fs/promises')
-    const fsp = mod.default || mod
+    const fsp = loadBuiltinFsPromises()
+    if (!fsp) return false
     const st = await fsp.stat(absPath)
     return !!st
   } catch { return false }

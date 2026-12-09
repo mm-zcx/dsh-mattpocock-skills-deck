@@ -126,7 +126,6 @@ export function createClonePhones(deps: any): any {
   /** 票里绑的计划摘要：哈希走 node:crypto，只在宿主做（共享层不带 Node 依赖）。 */
   async function digest16Of(text: string): Promise<string> {
     try {
-      // @ts-expect-error 宿主类型检查不带 Node 类型（见 src/host/versionControlChanges.ts:17 先例），node: 模块只在运行期存在
       const crypto: any = await import('node:crypto')
       const hex: string = crypto.createHash('sha256').update(text, 'utf8').digest('hex')
       return hex.slice(0, 16)
@@ -299,7 +298,6 @@ export function createClonePhones(deps: any): any {
       try {
         if (typeof removeTree === 'function') await removeTree(plan.dir)
         else {
-          // @ts-expect-error 宿主类型检查不带 Node 类型；运行期才有 node:fs/promises（见 src/host/versionControlTask.ts 先例）
           const fsp: any = await import('node:fs/promises')
           await fsp.rm(plan.dir, { recursive: true, force: false })
         }

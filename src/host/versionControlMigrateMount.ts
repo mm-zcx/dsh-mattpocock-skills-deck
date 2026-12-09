@@ -7,9 +7,7 @@
  * 门禁可以注入假 probe 把边界一个个试出来。
  */
 // 本域 tsconfig 不加载 Node 类型：运行时一定是 Node，这里只按用到的成员声明形状，编译后整体剥离。
-// @ts-expect-error 宿主域没有 @types/node，node: 内建模块的类型由这行豁免；运行时真实存在。
 import { stat, readdir, mkdir, readFile } from 'node:fs/promises'
-// @ts-expect-error 同上：createHash 来自 node:crypto，只在运行时存在。
 import { createHash } from 'node:crypto'
 import { createMigrateCheck } from './versionControlMigrateCheck.js'
 import { createMigrateWrite } from './versionControlMigrateWrite.js'

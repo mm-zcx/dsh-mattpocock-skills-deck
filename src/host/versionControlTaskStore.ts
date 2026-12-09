@@ -9,7 +9,6 @@
 //      原始路径都不许进文件；落盘前过滤是最后一道闸。
 //   2. 路径来自调用方传入的目录；文件名固定前缀加仓库指纹，不让外部决定文件名。
 //   3. 文件坏了当空任务库处理并继续，界面要能打开；不许因为一条坏记录让整个面板崩掉。
-// @ts-expect-error 本域 tsconfig 有意不加载 Node 类型包（types 为空），运行时一定是 Node，这个内建模块必然存在
 import path from 'node:path'
 import { TASK_RECORD_FIELDS } from '../shared/version-control/src/task-protocol.js'
 

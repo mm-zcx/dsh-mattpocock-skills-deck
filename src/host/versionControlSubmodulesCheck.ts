@@ -19,9 +19,7 @@ import { submoduleJudge, submodulePlanOf, submodulePlanDigestInput, submoduleSta
 import { makeTicket, makeBindings, pathAbsentFromScreen } from '../shared/version-control/src/write-ticket.js'
 import { VC_SUBMODULE_READ_TIMEOUT_MS as READ_TIMEOUT_MS } from '../shared/time-config/src/values.js'
 import { createSubmoduleBoardReader } from './versionControlSubmodules.js'
-// @ts-expect-error 本域 tsconfig 有意不加载 Node 类型包（types 为空）；运行时一定是 Node，内建模块必然存在。
 import { createHash as cryptoCreateHash } from 'node:crypto'
-// @ts-expect-error 同上：真实文件系统只在宿主侧用，DSH 的 fs 服务没有列目录。
 import { stat as fsStat, readdir as fsReaddir } from 'node:fs/promises'
 
 const STDOUT_LIMIT: number = 8 * 1024 * 1024

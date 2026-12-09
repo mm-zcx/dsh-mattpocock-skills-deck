@@ -45,7 +45,6 @@ export function createLazyWorkRouteBindings(deps?: WorkRouteBindingsHostDeps): (
       p = (async function (): Promise<any> {
         let platform: any = null
         try { platform = (typeof d.getPlatform === 'function') ? await d.getPlatform() : null } catch (eP) { platform = null }
-        // @ts-expect-error
         const fsPromises: any = await import('node:fs/promises')
         let workPathHome = ''
         try { if (platform && typeof platform.getHome === 'function') workPathHome = String(await platform.getHome() || '') } catch (eH) {}

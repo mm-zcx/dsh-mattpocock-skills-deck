@@ -23,11 +23,8 @@ import { createTaskStore } from './versionControlTaskStore.js'
 import { createTaskRunner } from './versionControlTaskRun.js'
 import { VC_TASK_POLL_INTERVAL_MS, VC_TASK_CANCEL_GRACE_MS, VC_TASK_HARD_KILL_MS, PROC_GRACE_MS } from '../shared/time-config/src/values.js'
 // 本域 tsconfig 有意不加载 Node 类型包（types 为空），运行时一定是 Node，这些内建模块必然存在。
-// @ts-expect-error
 import { lstat as fsLstat, readFile as fsReadFile } from 'node:fs/promises'
-// @ts-expect-error
 import { isAbsolute as pathIsAbsolute } from 'node:path'
-// @ts-expect-error
 import { createHash as cryptoCreateHash } from 'node:crypto'
 
 // 查询进度的节奏：太密会白读收集器，太稀会让界面上的百分比一跳一大段。值住中央 YAML。

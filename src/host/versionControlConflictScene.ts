@@ -16,7 +16,6 @@ import { canonicalJson, makeBindings, pathAbsentFromScreen } from '../shared/ver
 import { conflictStateOfScreen, conflictKindOf, conflictSidesOf } from '../shared/version-control/src/conflict-ops.js'
 import { conflictTextKindOf, splitConflictHunks } from '../shared/version-control/src/conflict-text.js'
 import { VC_CONFLICT_READ_TIMEOUT_MS } from '../shared/time-config/src/values.js'
-// @ts-expect-error 本域 tsconfig 有意不加载 Node 类型包（types 为空）；运行时一定是 Node，内建模块必然存在。
 import { createHash as cryptoCreateHash } from 'node:crypto'
 
 /** 读命令的输出上限：冲突清单与补丁都不大，但统一给一个上限，超了显式失败而不是悄悄截断。 */

@@ -38,11 +38,8 @@ import {
   parseCheckMailmap,
 } from '../shared/version-control/src/config-rules.js'
 import { VC_CONFIG_READ_TIMEOUT_MS as READ_TIMEOUT_MS } from '../shared/time-config/src/values.js'
-// @ts-expect-error 本域 tsconfig 有意不加载 Node 类型包（types 为空）；运行时一定是 Node，内建模块必然存在。
 import { createHash as cryptoCreateHash } from 'node:crypto'
-// @ts-expect-error 同一原因：宿主运行时一定有 node:fs。
 import { existsSync as fsExists, readFileSync as fsReadFile, readdirSync as fsReaddir, statSync as fsStat } from 'node:fs'
-// @ts-expect-error 同一原因：宿主运行时一定有 node:path。
 import { isAbsolute as pathIsAbsolute, resolve as pathResolve, join as pathJoin } from 'node:path'
 
 /** 摘要：票据绑定表只用 16 位十六进制，够判「两次读数一样不一样」且不把原文带进票据。

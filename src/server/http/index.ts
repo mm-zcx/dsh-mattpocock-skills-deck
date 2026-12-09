@@ -1,0 +1,14 @@
+/**
+ * src/server/http/index.ts —— Sidecar 双通道传输层边界入口（阶段一 #02 立边界，#04/#05 接入路由实现）
+ *
+ * 架构红线（由 .dependency-cruiser.ts 的 server-http-no-deep-room-import 机器锁死）：
+ * 本目录只允许调用 src/server/services/ 应用服务与共享契约，严禁越层直连后端房间实现或 SQLite 持久化层。
+ */
+
+export {
+  IPC_ROUTES,
+  WEB_ROUTES,
+  type ApiResult,
+  type IpcRouteMap,
+  type WebRouteMap,
+} from '../../shared/api-contract/index.js'

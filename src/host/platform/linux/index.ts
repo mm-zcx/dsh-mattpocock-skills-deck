@@ -16,9 +16,7 @@
 // 本域 tsconfig 有意不加载任何类型包（types 为空），node:path / node:os 的类型声明随 @types/node
 // 一起被挡在门外；运行时一定是 Node，这两个模块必然存在。所以只忽略导入这一行的类型错误
 // （纯类型层面，不影响 esbuild 的运行时转译）——与 src/tracker/rooms/markdown/path.ts 同一写法。
-// @ts-expect-error
 import nodePath from 'node:path'
-// @ts-expect-error
 import nodeOs from 'node:os'
 
 /** 宿主上下文的最小形状：适配器只从它取 subprocess 原语，外加两个测试注入点（#113/#131）。 */

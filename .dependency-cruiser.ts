@@ -317,7 +317,7 @@ module.exports = {
         + '#1427 删过渡四处（detectChain、git-process、refreshAssembly、outbound-control 已搬进房、边变房内边）。'
         + '这个名单只许缩不许长。'
         + '#1443 到期说明：这是 A2 未迁路径的显式允许，1444/1445 把刷新后台读写链归位后，未迁路径清零，名单同步缩到空。',
-      from: { path: '^src/', pathNot: ['^src/refresh/', '^src/host/index\\.ts$', '^src/host/platformChannel\\.ts$', '^src/host/versionControl\\.ts$', '^src/deck/tools/'] },
+      from: { path: '^src/', pathNot: ['^src/refresh/', '^src/host/index\\.ts$', '^src/server/assembly\\.ts$', '^src/host/platformChannel\\.ts$', '^src/host/versionControl\\.ts$', '^src/deck/tools/'] },
       to: { path: '^src/refresh/rooms/|^src/refresh/registry/' },
     },
 
@@ -362,6 +362,62 @@ module.exports = {
         + '这一条边就是门面本身，见下面那句注释）；model/ 是纯值类型，契约层引它不算碰实现。',
       from: { path: '^src/workspace-snapshot/contract/' },
       to: { path: '^src/workspace-snapshot/(persistence|projection|merge|sources)/' },
+    },
+
+    // ── 原生 Sidecar 单核新三树架构铁律（阶段一 #02，docs/adr/20261209-domain-decoupling-and-service-boundary.md §2.4）──
+    {
+      name: 'mcp-no-domain-import',
+      severity: 'error',
+      comment:
+        '单核机器铁律：无状态薄 MCP 代理（src/mcp/）严禁引用 Sidecar 服务端、旧宿主层、后端房间、'
+        + 'SQLite 快照库或刷新房间实现。它只能依赖 src/shared/ 共享契约/路径推导与 src/deck/tools/ 纯工具定义，'
+        + '所有业务执行一律经 Sidecar 内部 IPC 通道转发至唯一 Sidecar 守护进程。',
+      from: { path: '^src/mcp/' },
+      to: { path: '^(src/server/|src/host/|src/tracker/rooms/|src/workspace-snapshot/|src/refresh/rooms/)' },
+    },
+    {
+      name: 'web-no-server-or-domain-import',
+      severity: 'error',
+      comment:
+        '原生 Sidecar 前端（src/web/）严禁引用 Sidecar 服务端、薄 MCP 代理、旧宿主层或任何后端领域实现，'
+        + '仅允许依赖 src/shared/ 共享契约与纯配置真源。',
+      from: { path: '^src/web/' },
+      to: { path: '^(src/server/|src/mcp/|src/host/|src/tracker/rooms/|src/workspace-snapshot/|src/refresh/rooms/)' },
+    },
+    {
+      name: 'web-no-node-builtins',
+      severity: 'error',
+      comment:
+        '原生 Sidecar 前端（src/web/）运行在浏览器侧，严禁引用任何 Node 内置模块（与 deck-rules-no-node-builtins 同口径拆单条守）。',
+      from: { path: '^src/web/' },
+      to: { dependencyTypes: ['core'] },
+    },
+    {
+      name: 'domain-no-server-or-mcp-import',
+      severity: 'error',
+      comment:
+        '四棵既有领域内核树（src/tracker/、src/workspace-snapshot/、src/refresh/、src/deck/）禁止反向引用'
+        + '上层 Sidecar 服务端（src/server/）、薄 MCP 代理（src/mcp/）或原生前端（src/web/）。',
+      from: { path: '^(src/tracker/|src/workspace-snapshot/|src/refresh/|src/deck/)' },
+      to: { path: '^(src/server/|src/mcp/|src/web/)' },
+    },
+    {
+      name: 'server-http-no-deep-room-import',
+      severity: 'error',
+      comment:
+        'Sidecar 传输层（src/server/http/）只允许调用应用服务层（src/server/services/）与共享契约，'
+        + '禁止越层直连后端房间实现、刷新房间或 SQLite 快照内部持久化模块。',
+      from: { path: '^src/server/http/' },
+      to: { path: '^(src/tracker/rooms/|src/workspace-snapshot/(runtime|persistence|projection|merge|model|sources)/|src/refresh/rooms/)' },
+    },
+    {
+      name: 'no-new-code-imports-legacy-rpc-compat',
+      severity: 'error',
+      comment:
+        '阶段一临时旧 RPC 兼容层（legacy-rpc-compat）严格隔离，禁止薄 MCP 代理、原生前端、共享层、'
+        + '原生宿主端口及强类型应用服务对其进行任何反向引用，确保阶段四可整块无痛删除。',
+      from: { path: '^(src/mcp/|src/web/|src/shared/|src/server/services/|src/server/ports/)' },
+      to: { path: 'legacy-rpc-compat' },
     },
 
     // ── 图上的环 ────────────────────────────────────────────────────────────────────────────

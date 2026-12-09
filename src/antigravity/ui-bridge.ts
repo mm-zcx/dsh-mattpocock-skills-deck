@@ -222,9 +222,10 @@ export async function createAntigravityUiBridge(
   const callAppTool = async (name: string, args: Record<string, unknown>): Promise<any> => {
     const res = await app.callServerTool({ name, arguments: args })
     if (res?.isError) {
-      const firstText = Array.isArray(res.content)
-        ? res.content.find((c: any) => c?.type === 'text')?.text
-        : ''
+      const textBlock = Array.isArray(res.content)
+        ? res.content.find((c: unknown): c is { type: 'text'; text: string } => Boolean(c && typeof c === 'object' && (c as { type?: unknown }).type === 'text' && typeof (c as { text?: unknown }).text === 'string'))
+        : undefined
+      const firstText = textBlock?.text ?? ''
       throw new Error(String((res.structuredContent as any)?.error || firstText || `工具调用失败：${name}`))
     }
     return res?.structuredContent
@@ -438,7 +439,7 @@ export async function createAntigravityUiBridge(
         {
           method: 'com.google.antigravity/toggle-aux-pane',
           params: { tabType: 'fileView', uri },
-        },
+        } as never,
         z.object({ isError: z.boolean().optional() }).passthrough(),
       )
     } catch {

@@ -12,7 +12,6 @@ import type { OpResult } from '../../../contract/results.js'
 // 本域 tsconfig 有意不加载任何类型包（types 为空），node:async_hooks 的类型声明随 @types/node
 // 一起被挡在门外；运行时一定是 Node，这个模块必然存在。与 src/refresh/kernel/step-pricing.ts
 // 同一写法：只忽略导入这一行的类型错误，不影响 esbuild 的运行时转译。
-// @ts-expect-error 本域类型配置没有加载 @types/node
 import { AsyncLocalStorage } from 'node:async_hooks'
 
 /** 一次操作自己的计数器：真正发出去的请求条数与点数。 */

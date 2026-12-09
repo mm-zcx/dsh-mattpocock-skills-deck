@@ -16,7 +16,6 @@ import { canonicalJson, makeBindings, pathAbsentFromScreen, worktreeBindingInput
 import { conflictStateOfScreen } from '../shared/version-control/src/conflict-ops.js'
 import { gitVersionAtLeast, rebaseAutosquashPairsOf, rebasePlanOf, rebaseTargetProblem, REBASE_MERGES_MIN_VERSION } from '../shared/version-control/src/rebase-ops.js'
 import { VC_REBASE_READ_TIMEOUT_MS } from '../shared/time-config/src/values.js'
-// @ts-expect-error 本域 tsconfig 有意不加载 Node 类型包（types 为空）；运行时一定是 Node，内建模块必然存在。
 import { createHash as cryptoCreateHash } from 'node:crypto'
 
 /** 读命令的输出上限：待办窗口与范围清单都很小，但统一给上限，超了显式失败而不是悄悄截断。 */

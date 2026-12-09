@@ -21,7 +21,6 @@ import { BRANCH_CHECK_CONTRACT, BRANCH_CHECK_VERSION, BRANCH_TICKET_OPS, BRANCH_
   branchPlanOf, branchPlanDigestInput, branchWorktreeInput, branchConfigInput, branchSceneSummary } from '../shared/version-control/src/branch-ticket.js'
 import { capabilityAvailability } from '../shared/version-control/src/capabilities.js'
 import { CAPABILITIES } from '../shared/version-control/src/capability-ledger.js'
-// @ts-expect-error 本域 tsconfig 有意不加载 Node 类型包（types 为空）；运行时一定是 Node，内建模块必然存在。
 import { createHash as cryptoCreateHash } from 'node:crypto'
 import { VC_BRANCH_READ_TIMEOUT_MS as READ_TIMEOUT_MS } from '../shared/time-config/src/values.js'
 

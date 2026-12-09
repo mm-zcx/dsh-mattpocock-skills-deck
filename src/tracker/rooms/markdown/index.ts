@@ -27,7 +27,6 @@ import { emitPreflightCheck, emitReadDegraded } from './read-log.js'
 // #1446：本地房的读额度是一条纯回答（离网口径），实现在 ./budget.ts。
 import { readMarkdownBudget } from './budget.js'
 // node:path 无类型声明（与 path.ts 同款）：压住这一行，拿到的 nodePath 按 any 用。
-// @ts-expect-error node:path has no types here (types: []), same as path.ts
 import nodePath from 'node:path'
 // 运行本文件时没有文件服务：声明一个最小的 process 视图（只读 platform 选换行那套路径实现）。
 declare const process: { platform?: string } | undefined

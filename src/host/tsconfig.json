@@ -25,10 +25,8 @@
     "noEmit": true,
     // strict 开着是有意的：这一域标注得起，能严格标注才说明「转换完成」不是嘴上说的。
     "strict": true,
-    // 不挂任何类型包（本仓没有装 @types/node，其余配置也都是空数组）。宿主确实要读 process.cwd()
-    // 这类全局量，但那几处是按「可能不存在」写的（typeof process !== 'undefined' 守着），
-    // 所以类型也照实声明成可能缺席，写在用它的那几个文件里，而不是挂一份 Node 类型把全局打开。
-    "types": [],
+    // 阶段一 #02：Antigravity 2.0 已内置 @types/node，宿主层运行在 Node 24 下，直接启用以消除过时的 @ts-expect-error 噪音。
+    "types": ["node"],
     "skipLibCheck": true
   },
   // include 只写目录通配，不点名文件清单：新增的文件自动进检查，不必有人记得去别处登记。

@@ -18,9 +18,7 @@ import { backupSummaryOf, backupRestoreStepsOf } from '../shared/version-control
 import { VC_REWRITE_WRITE_TIMEOUT_MS } from '../shared/time-config/src/values.js'
 import { createBackupRunner } from './versionControlBackup.js'
 // 本域 tsconfig 有意不加载 Node 类型包（types 为空），运行时一定是 Node，这些内建模块必然存在。
-// @ts-expect-error
 import { writeFile, unlink } from 'node:fs/promises'
-// @ts-expect-error
 import { tmpdir } from 'node:os'
 
 /** 起一条写命令的输出上限：备份命令的输出只需要读到最后一行结论。 */

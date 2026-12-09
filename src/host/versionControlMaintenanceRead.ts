@@ -18,9 +18,7 @@ import { maintenancePlanInput, maintenanceOpMetaOf, maintenanceVersionAtLeast, m
 import { rewriteBackupPlanOf } from '../shared/version-control/src/rewrite-ops.js'
 import { VC_MAINTENANCE_READ_TIMEOUT_MS } from '../shared/time-config/src/values.js'
 // 本域 tsconfig 有意不加载 Node 类型包（types 为空），运行时一定是 Node，这些内建模块必然存在。
-// @ts-expect-error
 import { stat, readdir, readFile, statfs } from 'node:fs/promises'
-// @ts-expect-error
 import { createHash } from 'node:crypto'
 
 /** 只读命令的输出上限：对象清单、不可达清单与配置读数都按这一个上限读。 */

@@ -237,9 +237,7 @@ export function createPlatformChannel(deps: Deps) {
         // 本域 tsconfig 有意不加载任何类型包（types 为空），node:path / node:os 的类型声明随 @types/node
         // 一起被挡在门外；运行时一定是 Node，这两个模块必然存在。所以只忽略这两行导入的类型错误
         // （纯类型层面，不影响 esbuild 的运行时转译）——与 src/host/platform/darwin/index.ts:15-21 同一写法。
-        // @ts-expect-error
         try { const m = await import('node:path'); nodePath = (m.default || m) as unknown as PathModule } catch {}
-        // @ts-expect-error
         try { const m2 = await import('node:os'); nodeOs = (m2.default || m2) as unknown as OsModule } catch {}
         if (!nodePath || !nodeOs) {
           const sepWin = String.fromCharCode(92)

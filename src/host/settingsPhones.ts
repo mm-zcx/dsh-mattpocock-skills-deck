@@ -39,7 +39,6 @@ type WfArgs = any;
 // 外部手改文件或者多个进程同时写仍然可以交错，这两种情况不在本串行的保证范围内。
 // 日志走调用方传进来的已有包装，类型统一记成设置，事件只用已有的两个电话事件，不新增事件名。
 // 本域 tsconfig 有意不加载任何类型包（types 为空），Node 内建模块的类型声明随 @types/node 一起被挡在门外；运行时一定是 Node，这些模块必然存在。所以只忽略这一行导入的类型错误（纯类型层面，不影响运行时转译）。
-// @ts-expect-error
 import { mkdir as nodeMkdir, readFile as nodeReadFile, unlink as nodeUnlink, writeFile as nodeWriteFile } from 'node:fs/promises'
 
 // #1612：设置文件里每个工作区多了 deckTools（on / off）这条记录，宿主侧的 deck 工具闸门

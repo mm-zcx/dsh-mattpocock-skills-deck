@@ -14,7 +14,6 @@
 import { firstLine } from '../shared/version-control/exec-envelope.js'
 import { backupPointOf } from '../shared/version-control/src/recovery-point.js'
 // 本域 tsconfig 有意不加载 Node 类型包（types 为空），运行时一定是 Node，这些内建模块必然存在。
-// @ts-expect-error
 import { stat, readdir } from 'node:fs/promises'
 
 /** 起一条备份命令的输出上限：备份命令的输出只需要读到最后一行结论。 */

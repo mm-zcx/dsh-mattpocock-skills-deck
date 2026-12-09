@@ -16,7 +16,6 @@ import type { OpResult } from '../../contract/results.js'
 import { remoteUrlsOfGitConfig } from '../../kernel/git-remote.js'
 import { STATUS_CACHE_MS, OUTBOUND_PROBE_TIMEOUT_MS } from '../../../shared/time-config/src/values.js'
 // 本域 tsconfig 有意将 types 置空（不加载 @types/node），与 gitlab 房保持同一写法。
-// @ts-expect-error 本域类型配置未加载 @types/node
 import { AsyncLocalStorage } from 'node:async_hooks'
 
 /** 允许只传入半份上下文；缺平台或执行器时统一按退出码 127 返回，不抛空指针异常。 */

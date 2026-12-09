@@ -19,7 +19,6 @@
  */
 
 // 本域 tsconfig 有意不加载 Node 类型包（types 为空），运行时一定是 Node，这个内建模块必然存在。
-// @ts-expect-error
 import { unlink as nodeUnlink } from 'node:fs/promises'
 
 import { LOG_EVENT_LIST } from '../shared/log-event-list.js'

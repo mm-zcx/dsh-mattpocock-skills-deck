@@ -1,0 +1,19 @@
+{
+  // 原生模块化 Sidecar 前端层（src/web/）的 TypeScript 类型检查配置（阶段一 #02 预留边界，阶段二启用）。
+  //
+  // 架构红线（由 .dependency-cruiser.ts 的 web-no-server-or-domain-import 与 web-no-node-builtins 机器锁死）：
+  // 浏览器侧不挂 @types/node，严禁引用 Node 内置模块、src/server/、src/mcp/ 或任何后端领域实现，
+  // 仅允许通过 src/shared/api-contract/ 与后端通信。
+  "compilerOptions": {
+    "target": "ES2020",
+    "lib": ["ES2020", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "noEmit": true,
+    "strict": true,
+    "types": [],
+    "skipLibCheck": true
+  },
+  "include": ["**/*.ts", "**/*.tsx"]
+}

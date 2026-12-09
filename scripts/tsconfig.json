@@ -36,7 +36,6 @@
     "log-trace.ts",
     "node-ambient.d.ts",
     "asar-extract.ts",
-    "browser-host.mts",
     "build.mts",
     "bundle-update-entry.mts",
     "create-release-issue.mts",
@@ -74,45 +73,25 @@
     "release-integrity.mts",
     // #1766：候选清单校验与发布字节对账的命令行入口（发布脚本调它，测试也直接跑）。
     "release-candidate-check.mts",
-    // 发布门禁的组合根：两条发布路径与 tests/verify-release-gate.ts 共用同一份接线。
-    "lib/release-preflight-gate.mts",
-    "release-preflight.mts",
+    // 注（阶段一 #02）：原依赖已卸载外部包（playwright / dsh-featherhunter-plugin-base）的 13 份退役 DSH 脚本
+    // （browser-host.mts、ui-*.mts、release-preflight.mts、lib/release-preflight-gate.mts 及 ../verify/*.ts）归入阶段四清退名单，此处移出检查。
     "seed-1460-dedup-drill.ts",
     "star-history.mts",
     "sync-matt-skills.mts",
     "t3-extract.mts",
     "ts-hook.mts",
-    "ui-align-black-panel.mts",
-    "ui-click-select-backend.mts",
-    "ui-repro-matt-demo.mts",
-    "ui-verify-new-settings.mts",
-    "ui-verify-registry.mts",
     "update-star-history.mts",
     "update-thanks.mts",
     "verify-all.mts",
     "verify-chain.ts",
+    "verify-domain.mts",
     "verify-parallel.mts",
     "wire-subissues.mts",
-    // 真机验证工具台。通用能力（复制 home、起停实例、隔离探针、冻结候选、批次、预检、
-    // 界面断言、双实例冒烟、清理）已迁进 base 的 dsh-verify（fixture/exe 里以 devDependency 引用），
-    // 阶段 B 连同旧命令与旧库一并删除；这里只登记留下的插件特有命令、它们依赖的库，以及场景钩子。
     "real-machine/lib/logs.mts",
     "real-machine/lib/paths.mts",
     "real-machine/lib/util.mts",
     "real-machine/lib/workspaces.mts",
-    // 真机场景钩子只种工作区、不复制 profile：种子实现独立成这个文件（verify/hooks.ts 与场景门禁共用）。
     "real-machine/lib/workspace-seed.mts",
-    // 插件特有：GitLab 沙箱、种子票池、日志查询、报告索引、deck 直写与读回（真机批次仍在用）。
-    "real-machine/commands/log-query.mts",
-    // 阶段 B1：真机界面断言迁进 base 的场景机制（钩子与场景各登记一次，漏登记就静默不检查）。
-    "../verify/hooks.ts",
-    // 发布门禁的票面适配器（GitHub/gh 版）；verification profile 里按相对模块声明。
-    "../verify/ticket-face.mts",
-    "../verify/scenarios/ui.ts",
-    "../verify/scenarios/smoke.ts",
-    // #1830：标签筛选下推与列表回执两层截断的真机场景（web profile，经宿主代执行通道调 deck 工具）。
-    "../verify/scenarios/1830-list-honesty.ts",
-    // #1831：读操作总时限、部分结果与读口径的真机场景（两个模式：真 gh / 挂住的假 gh）。
-    "../verify/scenarios/1831-read-timeout.ts",
+    "real-machine/commands/log-query.mts"
   ]
 }

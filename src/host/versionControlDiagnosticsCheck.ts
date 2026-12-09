@@ -9,7 +9,6 @@
  * 预检之后有人先在终端里重置了二分、撤了替换，执行前重算就与票里记的不一致，按 target-changed 零进程拒绝。
  * 计划摘要（planDigest）绑住动作与两个对象：预检开始二分、执行换成替换对象会被 this 挡住。
  */
-// @ts-expect-error 本域 tsconfig 有意不加载 Node 类型包（types 为空）；运行时一定是 Node，createHash 必然存在。
 import { createHash as cryptoCreateHash } from 'node:crypto'
 import { diagnosticsWritePlanOf, diagnosticsDecisionOf, diagnosticsConfirmRequiredOf, diagnosticsConfirmOf, diagnosticsPlanDigestInput, diagnosticsSceneDigestInput, diagnosticsBisectStateOf, diagnosticsReplaceListOf, DIAGNOSTICS_CHECK_CONTRACT, DIAGNOSTICS_CHECK_VERSION } from '../shared/version-control/src/diagnostics-commands.js'
 import { makeTicket, makeBindings } from '../shared/version-control/src/write-ticket.js'

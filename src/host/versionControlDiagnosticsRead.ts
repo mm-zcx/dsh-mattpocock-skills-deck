@@ -9,9 +9,7 @@
  * 13.12「应用补丁」只跑 git apply --check 做预演：补丁原文落一个临时文件，预演完立刻删掉，
  * 绝不真实应用；临时路径不进票据、不进日志。
  */
-// @ts-expect-error 本域 tsconfig 有意不加载 Node 类型包（types 为空）；运行时一定是 Node，这些内建模块必然存在。
 import { writeFile as fsWriteFile, unlink as fsUnlink } from 'node:fs/promises'
-// @ts-expect-error 同上：系统临时目录只用来放一次性的补丁文件。
 import { tmpdir as osTmpdir } from 'node:os'
 import { diagnosticsReadPlanOf, diagnosticsBisectStateOf, diagnosticsTrailersOf, diagnosticsReplaceListOf } from '../shared/version-control/src/diagnostics-commands.js'
 import { VC_DIAGNOSTICS_READ_TIMEOUT_MS as READ_TIMEOUT_MS } from '../shared/time-config/src/values.js'

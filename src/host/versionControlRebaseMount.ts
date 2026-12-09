@@ -11,9 +11,7 @@
  *
  * 约定：本层懒加载，第一次打电话才去加载四片；装配失败不静默——电话回明确失败并说明原因。
  */
-// @ts-expect-error 本域 tsconfig 有意不加载 Node 类型包（types 为空）；运行时一定是 Node，这些内建模块必然存在。
 import { writeFile as fsWriteFile, readFile as fsReadFile, unlink as fsUnlink } from 'node:fs/promises'
-// @ts-expect-error 同上：一次性临时文件放系统临时目录，不落仓库目录。
 import { tmpdir as osTmpdir } from 'node:os'
 
 /**

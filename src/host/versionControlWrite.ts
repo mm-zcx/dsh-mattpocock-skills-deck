@@ -20,7 +20,6 @@
  *    类型不替代运行时的判空与判形逻辑。
  * 4. 没有新增任何 import 边：只给已有引用加类型，不引入新模块依赖。
  */
-// @ts-expect-error
 import { createHash } from 'node:crypto'
 import { fixedPrefix, stageArgs, unstageArgs, pullArgs, pushArgs, fetchArgs, lsFilesStageArgs, remoteListArgs, checkRefArgs, REMOTE_PATTERN } from '../shared/version-control/src/commands.js'
 import { commitPlanOf, commitPlanProblem, commitArgvOf } from '../shared/version-control/src/commit-plan.js'

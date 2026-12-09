@@ -36,5 +36,5 @@ declare module 'node:sqlite' {
 // 取它们，避免契约入口被刷新房间导入时，把这两个模块的类型声明带进宿主的编译程序
 // （那里有一批 @ts-expect-error 依赖「node:fs / node:path 不可见」才成立）。
 
-// 生成默认租约标识要用进程号；宿主那几份文件也是按「可能不存在」的方式局部声明的。
-declare const process: { pid: number }
+// 生成默认租约标识用的 process.pid 改为在用到它的模块（runtime/open.ts、runtime/rebuild-lock.ts）内局部声明，
+// 避免在全局作用域覆盖 @types/node 的完整 Process 类型定义。

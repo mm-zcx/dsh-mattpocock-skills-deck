@@ -86,7 +86,6 @@ export async function probeFileExists(check: Check, ctx: PredicateContext): Prom
           try{
             const pathJoin = (p && p.path && typeof p.path.join === 'function') ? p.path.join : function(a: string,b: string){ return (String(a||'').replace(/[\\/]+$/, '') + '/' + String(b||'').replace(/^[\\/]+/, '')) }
             const absDirect = pathJoin(String(ctx.cwd||''), String(rel||''))
-            // @ts-expect-error —— 本域 types 为空，node:fs/promises 的类型声明缺席；运行时一定是 Node，该模块必然存在（纯类型层面，不影响运行时转译，同 bootstrap.ts 写法）。
             const mod: any = await import('node:fs/promises')
             const fsp = mod.default || mod
             await fsp.stat(absDirect)
@@ -103,7 +102,6 @@ export async function probeFileExists(check: Check, ctx: PredicateContext): Prom
         try{
           const pathJoin2 = (p && p.path && typeof p.path.join === 'function') ? p.path.join : function(a: string,b: string){ return (String(a||'').replace(/[\\/]+$/, '') + '/' + String(b||'').replace(/^[\\/]+/, '')) }
           const absDirect2 = pathJoin2(String(ctx.cwd||''), String(rel||''))
-          // @ts-expect-error —— 见上，node:fs/promises 同理。
           const mod2: any = await import('node:fs/promises')
           const fsp2 = mod2.default || mod2
           await fsp2.stat(absDirect2)

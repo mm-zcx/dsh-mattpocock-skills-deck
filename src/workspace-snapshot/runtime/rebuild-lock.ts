@@ -39,6 +39,7 @@ import {
 import type { SnapshotLogEvent } from '../contract/types.js'
 import { dirname, existsSync, join, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from './node-builtins.js'
 import { logSnapshot, shortHash } from './log.js'
+declare const process: { pid: number }
 
 /** 锁目录后缀：与库文件同目录，库被删掉时它还在。 */
 export const REBUILD_LOCK_SUFFIX = '.rebuild-lock'

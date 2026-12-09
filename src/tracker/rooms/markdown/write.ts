@@ -2,7 +2,6 @@ import { classifyError } from '../../kernel/preflight.js'
 import { failFromError } from './error-fail.js'
 import { ERROR_KIND } from '../../contract/vocabulary.js'
 import type { BackendPlatform, OpContext, SandboxFs } from '../../contract/contexts.js'
-// @ts-expect-error 本域 tsconfig 有意不加载任何类型包（types 为空），
 // node:path 的类型声明随 @types/node 被挡在外面；运行时一定是 Node，该模块必然存在（同本房 path.ts）。
 import nodePath from 'node:path'
 

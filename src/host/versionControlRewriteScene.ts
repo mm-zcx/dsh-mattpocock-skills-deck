@@ -16,9 +16,7 @@ import { makeBindings, worktreeBindingInput } from '../shared/version-control/sr
 import { rewritePlanInput, rewriteFormProblem, rewriteDisplayCommandOf, rewriteBackupPlanOf, rewriteThresholdBytesOf, rewriteFormOf } from '../shared/version-control/src/rewrite-ops.js'
 import { VC_REWRITE_READ_TIMEOUT_MS } from '../shared/time-config/src/values.js'
 // 本域 tsconfig 有意不加载 Node 类型包（types 为空），运行时一定是 Node，这两个内建模块必然存在。
-// @ts-expect-error
 import { statfs } from 'node:fs/promises'
-// @ts-expect-error
 import { createHash } from 'node:crypto'
 
 /** 只读命令的输出上限：对象计数、提交清单与作者清单都按这一个上限读。 */

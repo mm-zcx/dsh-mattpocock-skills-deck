@@ -1,6 +1,5 @@
 import type { BackendPlatform, OpContext } from '../../contract/contexts.js'
 import type { RepositoryRef } from '../../contract/entities.js'
-// @ts-expect-error 本域 tsconfig 有意不加载任何类型包（types 为空），
 // node:path 的类型声明随 @types/node 被挡在外面；运行时一定是 Node，该模块必然存在。
 // 忽略这一行导入的类型错误（纯类型层面，不影响 esbuild 的运行时转译）。
 // issues-locate.ts 与 index.ts 的同名导入同理，各自加一行忽略。

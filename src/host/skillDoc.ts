@@ -100,11 +100,8 @@ export function createSkillDoc(deps?: any): any {
   let modsCache: any = null
   async function loadMods() {
     if (modsCache) return modsCache
-    // @ts-expect-error —— Node 内建模块的动态引用：类型声明随 @types/node 缺席，运行时一定存在（纯类型层面）。
     const pathMod: any = await import('node:path')
-    // @ts-expect-error —— Node 内建模块的动态引用：类型声明随 @types/node 缺席，运行时一定存在（纯类型层面）。
     const fsSync: any = await import('node:fs')
-    // @ts-expect-error —— Node 内建模块的动态引用：类型声明随 @types/node 缺席，运行时一定存在（纯类型层面）。
     const osMod: any = await import('node:os')
     modsCache = { pathMod: pathMod, fsSync: fsSync, osMod: osMod }
     return modsCache
@@ -284,7 +281,6 @@ export function createSkillDoc(deps?: any): any {
   }
   /** 读一份随包文件；超长、空文件、读不动都按「没有这一篇」。中文译文按既有规则有就一起回。 */
   async function readEntry(rootPath: string, entry: any, mods: any) {
-    // @ts-expect-error —— Node 内建模块的动态引用：类型声明随 @types/node 缺席，运行时一定存在（纯类型层面）。
     const fsp: any = await import('node:fs/promises')
     const pathMod = mods.pathMod
     const file = pathMod.join(rootPath, entry.skill, entry.rel)
@@ -372,7 +368,6 @@ export function createSkillDoc(deps?: any): any {
       const found = await findCardPath(name)
       if (!found) return { ok: false, missing: true }
       const file = found.file
-      // @ts-expect-error —— Node 内建模块的动态引用：类型声明随 @types/node 缺席，运行时一定存在（纯类型层面）。
       const fsp: any = await import('node:fs/promises')
       const raw = await (fsp.default || fsp).readFile(file, 'utf8')
       if (raw == null || raw.length > MAX_BYTES) return { ok: false, missing: true }

@@ -47,11 +47,8 @@ export function createBootstrap(deps: BootstrapDeps): BootstrapPhones {
         ;(async () => {
           let bundledDir: string | null = null
           try {
-            // @ts-expect-error —— 本域 tsconfig 有意不加载任何类型包（types 为空），node:path / node:fs / node:os 的类型声明随 @types/node 一起缺席；运行时一定是 Node，这三个模块必然存在（纯类型层面，不影响运行时转译）。
             const pathMod: any = await import('node:path')
-            // @ts-expect-error —— 见上，node:fs 同理。
             const fsSync: any = await import('node:fs')
-            // @ts-expect-error —— 见上，node:os 同理。
             const osMod: any = await import('node:os')
             const candidates: string[] = []
             try {
@@ -144,9 +141,7 @@ export function createBootstrap(deps: BootstrapDeps): BootstrapPhones {
               name: PROVIDER_NAME,
               async list(opts: any): Promise<any[]> {
                 try {
-                  // @ts-expect-error —— 见上，node:fs/promises 同理。
                   const fsp: any = await import('node:fs/promises')
-                  // @ts-expect-error —— 见上，node:path 同理。
                   const pathMod2: any = await import('node:path')
                   if (opts && opts.signal && opts.signal.aborted) throw opts.signal.reason
                   let entries: any[] = []
@@ -185,7 +180,6 @@ export function createBootstrap(deps: BootstrapDeps): BootstrapPhones {
               },
               async get(candidate: any, opts: any): Promise<any> {
                 try {
-                  // @ts-expect-error —— 见上，node:fs/promises 同理。
                   const fsp2: any = await import('node:fs/promises')
                   if (opts && opts.signal && opts.signal.aborted) throw opts.signal.reason
                   const loc: any = candidate && candidate.locator ? candidate.locator : null
@@ -196,7 +190,6 @@ export function createBootstrap(deps: BootstrapDeps): BootstrapPhones {
                   const parsed: any = parseSkillRaw(raw)
                   if (!parsed) return undefined
                   if (parsed.name !== candidate.name) return undefined
-                  // @ts-expect-error —— 见上，node:path 同理。
                   const dir: string = loc && loc.directory ? loc.directory : (await import('node:path')).dirname(p)
                   if (opts && opts.signal && opts.signal.aborted) throw opts.signal.reason
                   // 模型读到的正文就是盘上原文：这里不做任何追加或改写（#1412 的规则节机制已经

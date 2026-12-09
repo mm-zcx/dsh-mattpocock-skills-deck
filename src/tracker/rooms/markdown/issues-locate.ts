@@ -22,7 +22,6 @@ import type { BackendPlatform, OpContext } from '../../contract/contexts.js'
 import type { RepositoryRef } from '../../contract/entities.js'
 import type { Issue } from '../../contract/entities.js'
 import type { IssueFileKind } from './status.js'
-// @ts-expect-error 本域 tsconfig 有意不加载任何类型包（types 为空），node:path 的类型声明被挡在外面；
 // 运行时一定是 Node，该模块必然存在。忽略这一行导入的类型错误（path.ts 同款，不影响运行时转译）。
 import nodePath from 'node:path'
 
