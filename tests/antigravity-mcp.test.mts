@@ -536,4 +536,44 @@ test('Antigravity MCP Server 端到端全流程验证', async (t) => {
       killChild()
     }
   })
+
+  await t.test('11. Gitea 内置后端注册、自动识别与环境检查链端到端验证', async () => {
+    const giteaWorkspace = path.join(tempRoot, 'gitea-workspace')
+    await fsp.mkdir(path.join(giteaWorkspace, '.git'), { recursive: true })
+    await fsp.mkdir(path.join(giteaWorkspace, 'docs', 'agents'), { recursive: true })
+    await fsp.writeFile(
+      path.join(giteaWorkspace, '.git', 'config'),
+      '[remote "origin"]\n\turl = https://gitea.example.com/demo-org/demo-repo.git\n',
+      'utf8',
+    )
+    await fsp.writeFile(
+      path.join(giteaWorkspace, 'docs', 'agents', 'issue-tracker.md'),
+      '# Issue tracker: Gitea\n\nUse `tea` CLI.\n',
+      'utf8',
+    )
+
+    // 1) deck_context 自动识别 Gitea 后端
+    const ctxRes = await client.callTool({
+      name: 'deck_context',
+      arguments: { cwd: giteaWorkspace },
+    })
+    assert.ok(!ctxRes.isError, 'deck_context 不应报错')
+    const ctxText = String((ctxRes.content as any[])?.[0]?.text || '')
+    assert.ok(ctxText.includes('gitea'), `deck_context 应识别到 gitea 后端，实际返回：${ctxText}`)
+
+    // 2) 通过 deck_ui_rpc 的 wf.chain 校验检查链包含 tea:* 三项且能真实执行
+    const chainRes = (await client.callTool({
+      name: 'deck_ui_rpc',
+      arguments: { method: 'wf.chain', args: { cwd: giteaWorkspace, force: true } },
+    })) as any
+    assert.ok(!chainRes.isError, 'wf.chain 不应报错')
+    const chainVal = chainRes.structuredContent?.value
+    assert.equal(chainVal?.ok, true, `wf.chain 失败：${JSON.stringify(chainVal)}`)
+    assert.equal(chainVal?.backendId, 'gitea', `wf.chain 应返回 gitea 后端，实际：${JSON.stringify(chainVal?.backendId)}`)
+    const steps: any[] = chainVal?.fullSnapshot?.steps || chainVal?.steps || []
+    const stepIds = steps.map((s) => s?.id)
+    assert.ok(stepIds.includes('tea:installed'), `检查链应包含 tea:installed，实际：${JSON.stringify(stepIds)}`)
+    assert.ok(stepIds.includes('tea:authed'), `检查链应包含 tea:authed，实际：${JSON.stringify(stepIds)}`)
+    assert.ok(stepIds.includes('tea:repoAccess'), `检查链应包含 tea:repoAccess，实际：${JSON.stringify(stepIds)}`)
+  })
 })

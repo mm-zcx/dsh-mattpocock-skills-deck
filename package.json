@@ -1,7 +1,7 @@
 {
   "name": "mattpocock-skills-deck",
   "version": "2.0.0",
-  "description": "原生 Google Antigravity 插件：内置 mattpocock/skills v1.3.2 的 27 个工程与效率技能、多后端工单追踪（GitHub / GitLab / 本地 Markdown）与 MCP App 可视化任务面板。",
+  "description": "原生 Google Antigravity 插件：内置 mattpocock/skills v1.3.2 的 27 个工程与效率技能、多后端工单追踪（GitHub / GitLab / Gitea / 本地 Markdown）与 MCP App 可视化任务面板。",
   "repository": {
     "type": "git",
     "url": "https://github.com/mm-zcx/dsh-mattpocock-skills-deck.git"
@@ -15,7 +15,7 @@
     "build:force": "node scripts/build-antigravity.mts --force",
     "install:local": "node scripts/install-plugin.mts",
     "generate:config": "node scripts/generate-locale-config.mts && node scripts/generate-prompt-config.mts && node scripts/generate-time-config.mts && node scripts/generate-md-format-config.mts",
-    "test": "node --test tests/antigravity-mcp.test.mts",
+    "test": "node --test tests/antigravity-mcp.test.mts && node --import ./scripts/ts-hook.mts --test tests/gitea-t1-base.test.mts tests/gitea-t2-issues.test.mts tests/gitea-t3-labels-project.test.mts tests/gitea-t4-graph.test.mts",
     "sync:matt": "node scripts/sync-matt-skills.mts --verify"
   },
   "dependencies": {
