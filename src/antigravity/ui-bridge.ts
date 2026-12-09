@@ -85,6 +85,7 @@ export interface AntigravityUiBridge {
   unpinWorkspace(): Promise<WorkspaceSnapshot>
   subscribe(fn: () => void): () => void
   onInitialPayload(fn: (payload: InitialDeckPayload) => void): () => void
+  onOpenPanel(fn: () => void): () => void
 }
 
 const SEND_MODE_STORAGE_KEY = 'matt-deck:antigravity-send-mode'
@@ -159,6 +160,7 @@ export async function createAntigravityUiBridge(
   let sendMode: SendMode = 'send'
   const listeners = new Set<() => void>()
   const payloadListeners = new Set<(p: InitialDeckPayload) => void>()
+  const openPanelListeners = new Set<() => void>()
   let lastInitialPayload: InitialDeckPayload | null = null
   let syncWorkspacesNow: (() => Promise<WorkspaceSnapshot>) | null = null
 
@@ -631,10 +633,30 @@ export async function createAntigravityUiBridge(
     },
   }
 
+  const notifyOpenPanel = () => {
+    for (const fn of openPanelListeners) {
+      try { fn() } catch {}
+    }
+  }
+
+  const sidebarRightService = {
+    open: () => { notifyOpenPanel() },
+    close: () => {},
+    toggle: () => { notifyOpenPanel() },
+    openTab: (_kind?: string, _opts?: Record<string, unknown>) => {
+      notifyOpenPanel()
+      return true
+    },
+    openTabIn: (_sid?: string, _kind?: string, _opts?: Record<string, unknown>) => {
+      notifyOpenPanel()
+      return true
+    },
+  }
+
   const services = new Map<string, any>([
     ['slots', slotsService],
     ['sidebarRightTabs', { register: () => () => {} }],
-    ['sidebarRight', { open: () => {}, close: () => {}, toggle: () => {} }],
+    ['sidebarRight', sidebarRightService],
     ['locale', localeService],
     ['i18n', localeService],
     ['sessions', sessionsService],
@@ -725,6 +747,10 @@ export async function createAntigravityUiBridge(
         try { fn(lastInitialPayload) } catch {}
       }
       return () => { payloadListeners.delete(fn) }
+    },
+    onOpenPanel(fn: () => void) {
+      openPanelListeners.add(fn)
+      return () => { openPanelListeners.delete(fn) }
     },
   }
 }

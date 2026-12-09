@@ -296,6 +296,9 @@ function DeckShell({ bridge }: { bridge: AntigravityUiBridge }) {
       if (payload.mode === 'follow' || payload.mode === 'pinned') setWsMode(payload.mode)
       if (payload.initialTab === 'settings') setShowSettings(true)
     })
+    const off3 = bridge.onOpenPanel(() => {
+      setShowSettings(false)
+    })
     void syncWorkspaces()
 
     const onFocus = () => {
@@ -319,6 +322,7 @@ function DeckShell({ bridge }: { bridge: AntigravityUiBridge }) {
     return () => {
       off1()
       off2()
+      off3()
       window.removeEventListener('focus', onFocus)
       document.removeEventListener('visibilitychange', onVisibility)
       window.clearInterval(timerId)
