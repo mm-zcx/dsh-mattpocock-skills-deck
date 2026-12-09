@@ -237,14 +237,23 @@ describe('阶段二 #08 稳定语义分包构建、隔离安装与全量三接�
     assert.ok(builtIndexHtml.includes('/assets/app.css?v='))
     assert.ok(builtIndexHtml.includes('<div id="root"></div>'))
     assert.ok(builtIndexHtml.includes('/assets/app.js?v='))
+    assert.equal(
+      builtIndexHtml.includes('type="module"'),
+      false,
+      'index.html 必须使用经典 <script src> 以兼容 Antigravity plugin:// 自定义协议（禁止 type="module"）',
+    )
 
-    // 校验所有分包内部相对导入 100% 闭合且无任何 __esbuild_ 残留
+    // 校验所有分包无任何 __esbuild_ 残留、无顶层 ESM import 泄漏且页签分包均注册至 window.__MSD_TABS__
     for (const rel of webFiles.filter((f) => f.endsWith('.js'))) {
       const code = await fsp.readFile(path.join(webDir, ...rel.split('/')), 'utf8')
       assert.equal(code.includes('__esbuild_'), false, `${rel} 中残留了 __esbuild_ 临时引用`)
-      for (const spec of collectRelativeJsImports(code)) {
-        const targetAbs = path.resolve(path.dirname(path.join(webDir, ...rel.split('/'))), spec)
-        assert.equal(fsSync.existsSync(targetAbs), true, `${rel} 引用的分包不存在：${spec}`)
+      assert.equal(
+        collectRelativeJsImports(code).length,
+        0,
+        `${rel} 必须为 classic IIFE 产物，不得残留 ESM 相对导入`,
+      )
+      if (rel.startsWith('assets/chunks/tab-')) {
+        assert.ok(code.includes('__MSD_TABS__'), `${rel} 必须将页签组件注册至 window.__MSD_TABS__`)
       }
     }
 

@@ -35,10 +35,7 @@ import {
   isEditableElement,
 } from './shell-parts.js'
 import type { PromptDeliveryOutcome, SidecarHostBridge } from './sidecar-host.js'
-
-const LazyBoardFeature = React.lazy(() => import('../features/board/index.js'))
-const LazyChecksFeature = React.lazy(() => import('../features/checks/index.js'))
-const LazySettingsFeature = React.lazy(() => import('../features/settings/index.js'))
+import { LazyBoardFeature, LazyChecksFeature, LazySettingsFeature } from './tab-loader.js'
 
 export interface AppShellFeatureOverrides {
   readonly board?: React.ComponentType<FeatureTabProps>
@@ -170,8 +167,12 @@ export function AppShell({
   }
 
   const openLegacyUrl = (target: 'self' | 'blank', tab: AppTabId) => {
+    const params = new URLSearchParams(
+      typeof window !== 'undefined' && window.location?.search ? window.location.search : '',
+    )
+    params.set('tab', tab)
     const sep = legacyPath.includes('?') ? '&' : '?'
-    const targetUrl = `${legacyPath}${sep}tab=${encodeURIComponent(tab)}`
+    const targetUrl = `${legacyPath}${sep}${params.toString()}`
     if (onOpenLegacy) onOpenLegacy(targetUrl, target)
     else defaultOpenLegacy(targetUrl, target)
   }

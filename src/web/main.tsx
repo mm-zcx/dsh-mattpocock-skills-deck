@@ -14,6 +14,7 @@ import './styles/pixel-cards.css'
 import './styles/narrow-pane.css'
 
 import * as React from 'react'
+import * as ReactJsxRuntime from 'react/jsx-runtime'
 import { createRoot, type Root } from 'react-dom/client'
 
 import { createWebApiClient, type WebApiClient } from './api/client.js'
@@ -64,12 +65,24 @@ class RootErrorBoundary extends React.Component<
           <button type="button" className="ms-btn is-active" onClick={() => this.setState({ errorMessage: null })}>
             重试渲染
           </button>
-          <button type="button" className="ms-btn" onClick={() => { if (typeof window !== 'undefined') window.location.href = '/legacy' }}>
+          <button type="button" className="ms-btn" onClick={() => { if (typeof window !== 'undefined') window.location.href = `/legacy${window.location.search || ''}` }}>
             打开经典完整版 (/legacy)
           </button>
         </div>
       </div>
     )
+  }
+}
+
+if (typeof window !== 'undefined') {
+  ;(window as Window & {
+    __MSD_RUNTIME__?: {
+      readonly react: typeof React
+      readonly jsxRuntime: typeof ReactJsxRuntime
+    }
+  }).__MSD_RUNTIME__ = {
+    react: React,
+    jsxRuntime: ReactJsxRuntime,
   }
 }
 

@@ -1,17 +1,18 @@
 /**
- * scripts/lib/web-bundle.mts —— 原生模块化 Sidecar 前端稳定语义多文件 esbuild 分包器（阶段二 #08）
+ * scripts/lib/web-bundle.mts —— 原生模块化 Sidecar 前端稳定语义多文件经典脚本分包器（阶段二 #08 + plugin:// 兼容）
  *
- * 设计约束（ADR 20261209 §2.1 & 阶段二规格 #08）：
- *   1. 严格零内容哈希文件名：先让 esbuild 用临时占位命名 `assets/chunks/__esbuild_[hash]` 彻底拆出所有
- *      业务页签与多共享子集分包（避免多共享 chunk 同时抢 `chunks/chunk.js` 冲突），随后在内存中遍历
- *      `metafile.outputs` 将全部临时分包映射为 100% 确定性的稳定语义文件名：
- *      - `src/web/features/board/index.tsx`    -> `assets/chunks/tab-board.js`
- *      - `src/web/features/checks/index.tsx`   -> `assets/chunks/tab-checks.js`
- *      - `src/web/features/settings/index.tsx` -> `assets/chunks/tab-settings.js`
- *      - 其余自动拆出的共享分包              -> 按其 `inputs` 排序后的稳定键依次命名为 `assets/chunks/shared-1.js`, `shared-2.js`...
- *   2. 在内存中精确重写全部 `outputFiles` 中的临时 chunk 相对路径引用（`./__esbuild_XXXX.js` / `./chunks/__esbuild_XXXX.js`），
- *      校验零临时名与零内容哈希残留后再落盘写入 `outDir`（写入前清理任何残留 `__esbuild_` 或过时文件）；
- *   3. 生成严格 `< 5 KiB` 的轻量入口 `index.html`，加载 `/preload.js`、`/assets/app.css?v=<buildId>` 与 `/assets/app.js?v=<buildId>`。
+ * 设计约束（ADR 20261209 §2.1 & Antigravity `plugin://` 协议实测结论）：
+ *   1. Antigravity 桌面端将 Sidecar Web UI 托管在 Electron 自定义协议 `plugin://<plugin>--<sidecar>-<port>/` 下。
+ *      Chromium 对 `<script type="module">` 及静态/动态 ESM `import` 强制启用 CORS 模块抓取，在 `plugin://`
+ *      自定义协议下会静默挂起；而经典 `<script src="...">`（与官方内置 `swarm_board` 一致）走 `no-cors`
+ *      通道，能稳定执行。
+ *   2. 严格保留「零内容哈希、稳定语义多文件按需分包」架构：
+ *      - 主壳与共享运行时：`assets/app.js` + `assets/app.css`（classic IIFE，挂载 `window.__MSD_RUNTIME__` 共享单份 React 实例）；
+ *      - 按需懒加载业务页签：`assets/chunks/tab-board.js`、`assets/chunks/tab-checks.js`、`assets/chunks/tab-settings.js`
+ *        （各自独立打包为 classic IIFE，共享 `window.__MSD_RUNTIME__`，执行后登记至 `window.__MSD_TABS__`）；
+ *      - 轻量入口 `index.html`（严格 `< 5 KiB`）：只用经典 `<script src="/preload.js">`、`<link rel="stylesheet" href="/assets/app.css?v=...">`
+ *        与经典 `<script src="/assets/app.js?v=...">`，绝不包含 `type="module"`。
+ *   3. 落盘前校验零 `__esbuild_`、零内容哈希后缀、零 ESM `import` 泄漏，并在 Windows 占用句柄时回退逐文件热覆盖。
  */
 
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -20,11 +21,29 @@ import * as esbuild from 'esbuild'
 
 const MAX_INDEX_HTML_BYTES = 5 * 1024
 
-const TAB_CHUNK_BY_ENTRY: Record<string, string> = {
-  'src/web/features/board/index.tsx': 'assets/chunks/tab-board.js',
-  'src/web/features/checks/index.tsx': 'assets/chunks/tab-checks.js',
-  'src/web/features/settings/index.tsx': 'assets/chunks/tab-settings.js',
+interface TabChunkSpec {
+  readonly id: 'board' | 'checks' | 'settings'
+  readonly entryPoint: string
+  readonly outRel: string
 }
+
+const TAB_CHUNK_SPECS: ReadonlyArray<TabChunkSpec> = [
+  {
+    id: 'board',
+    entryPoint: 'src/web/features/board/index.tsx',
+    outRel: 'assets/chunks/tab-board.js',
+  },
+  {
+    id: 'checks',
+    entryPoint: 'src/web/features/checks/index.tsx',
+    outRel: 'assets/chunks/tab-checks.js',
+  },
+  {
+    id: 'settings',
+    entryPoint: 'src/web/features/settings/index.tsx',
+    outRel: 'assets/chunks/tab-settings.js',
+  },
+]
 
 export interface BuildNativeWebBundleOptions {
   readonly rootDir: string
@@ -53,18 +72,6 @@ export interface BuildNativeWebBundleResult {
   readonly chunks: ReadonlyArray<BuiltWebBundleChunk>
 }
 
-interface SharedChunkCandidate {
-  readonly oldRel: string
-  readonly stableInputKey: string
-}
-
-interface ChunkMappingEntry {
-  readonly oldRel: string
-  readonly newRel: string
-  readonly kind: 'tab' | 'shared'
-  readonly entryPoint: string | null
-}
-
 /** 将平台路径统一为正斜杠相对路径。 */
 function toPosixPath(p: string): string {
   return p.replace(/\\/g, '/')
@@ -77,30 +84,6 @@ function compareLexAscii(a: string, b: string): number {
   return 0
 }
 
-/** 取 POSIX 相对路径所在目录（根目录用空串表示）。 */
-function posixDirname(relPosix: string): string {
-  const idx = relPosix.lastIndexOf('/')
-  return idx >= 0 ? relPosix.slice(0, idx) : ''
-}
-
-/** 计算从 `fromDirPosix` 指向 `toFilePosix` 的 ESM 相对模块说明符（保证以 `./` 或 `../` 开头）。 */
-function toPosixDotRelative(fromDirPosix: string, toFilePosix: string): string {
-  const fromParts = fromDirPosix ? fromDirPosix.split('/').filter(Boolean) : []
-  const toParts = toFilePosix.split('/').filter(Boolean)
-  let common = 0
-  while (common < fromParts.length && common < toParts.length && fromParts[common] === toParts[common]) {
-    common += 1
-  }
-  const ups = fromParts.length - common
-  const rest = toParts.slice(common)
-  if (ups === 0) {
-    return './' + rest.join('/')
-  }
-  const upSegs: string[] = []
-  for (let i = 0; i < ups; i += 1) upSegs.push('..')
-  return [...upSegs, ...rest].join('/')
-}
-
 /** 判断输出文件名是否仍含有临时占位标记或内容哈希后缀。 */
 export function hasContentHashOrTempChunkName(relPosix: string): boolean {
   if (relPosix.includes('__esbuild_')) return true
@@ -110,9 +93,10 @@ export function hasContentHashOrTempChunkName(relPosix: string): boolean {
   return false
 }
 
-/** 构造严格小于 5 KiB 的原生模块化前端轻量 HTML 入口文档（附带沙箱 CORS/启动异常诊断护栏）。 */
+/** 构造严格小于 5 KiB 的原生模块化前端轻量 HTML 入口文档（经典脚本通道，全面兼容 plugin:// 协议）。 */
 function renderWebIndexHtml(buildId: string): string {
   const safeVersion = encodeURIComponent(buildId)
+  const appScriptUrl = `/assets/app.js?v=${safeVersion}`
   return [
     '<!doctype html>',
     '<html lang="zh-CN">',
@@ -127,6 +111,7 @@ function renderWebIndexHtml(buildId: string): string {
     '  <div id="root"></div>',
     '  <script>',
     '    (function(){',
+    `      var appUrl=${JSON.stringify(appScriptUrl)};`,
     '      var root0=document.getElementById("root");',
     '      if(root0&&!window.__MSD_BOOTED__){root0.innerHTML="<div style=\\"padding:16px;font-family:system-ui,sans-serif;font-size:13px;opacity:.75\\">正在加载 MattSkillsDeck…</div>";}',
     '      function show(reason){',
@@ -137,20 +122,21 @@ function renderWebIndexHtml(buildId: string): string {
     '        var h=document.createElement("div");h.style.cssText="font-weight:600;margin-bottom:6px;color:#ef4444";',
     '        h.textContent="MattSkillsDeck 原生面板未能完成加载";',
     '        var p=document.createElement("pre");p.style.cssText="white-space:pre-wrap;word-break:break-all;padding:8px;border-radius:6px;background:rgba(128,128,128,.12);font-size:11.5px";',
-    '        p.textContent=String(reason||"unknown")+"\\nhref="+location.href+"\\nbaseURI="+document.baseURI+"\\norigin="+window.origin;',
+    '        p.textContent=String(reason||"unknown")+"\\nhref="+location.href+"\\norigin="+window.origin;',
+    '        if(typeof fetch==="function"){fetch(appUrl).then(function(res){p.textContent+="\\nprobe="+res.status+" "+(res.headers.get("content-type")||"");}).catch(function(err){p.textContent+="\\nprobeErr="+String(err&&err.message||err);});}',
     '        var row=document.createElement("div");row.style.cssText="display:flex;gap:8px;margin-top:10px";',
     '        var b1=document.createElement("button");b1.textContent="重试加载";b1.onclick=function(){location.reload();};',
-    '        var b2=document.createElement("button");b2.textContent="打开经典完整版 (/legacy)";b2.onclick=function(){location.href="/legacy";};',
+    '        var b2=document.createElement("button");b2.textContent="打开经典完整版 (/legacy)";b2.onclick=function(){location.href="/legacy"+(location.search||"");};',
     '        row.appendChild(b1);row.appendChild(b2);d.appendChild(h);d.appendChild(p);d.appendChild(row);',
     '        r.innerHTML="";r.appendChild(d);',
     '      }',
     '      window.__msdBootFail=show;',
     '      window.addEventListener("error",function(e){if(!window.__MSD_BOOTED__)show((e&&e.message)||"script-error");});',
     '      window.addEventListener("unhandledrejection",function(e){if(!window.__MSD_BOOTED__)show((e&&e.reason&&e.reason.message)||String(e&&e.reason||"promise-rejection"));});',
-    '      setTimeout(function(){if(!window.__MSD_BOOTED__)show("module-boot-timeout (/assets/app.js 未在 4 秒内执行)");},4000);',
+    '      setTimeout(function(){if(!window.__MSD_BOOTED__)show("script-boot-timeout (/assets/app.js 未在 5 秒内完成启动)");},5000);',
     '    })();',
     '  </script>',
-    `  <script type="module" src="/assets/app.js?v=${safeVersion}" onerror="window.__msdBootFail&&window.__msdBootFail('module-load-error: /assets/app.js')"></script>`,
+    `  <script src="${appScriptUrl}" onerror="window.__msdBootFail&&window.__msdBootFail('script-load-error: /assets/app.js')"></script>`,
     '</body>',
     '</html>',
     '',
@@ -183,6 +169,37 @@ export const tsExtensionResolverPlugin: esbuild.Plugin = {
         }
       }
       return null
+    })
+  },
+}
+
+/**
+ * 业务页签经典分包共享运行时插件：
+ * 让 tab-board / tab-checks / tab-settings 复用主入口 `window.__MSD_RUNTIME__` 上的同一份
+ * `react` 与 `react/jsx-runtime` 实例，既防止多 React 实例 Hooks 崩溃，又避免重复打包 React 体积。
+ */
+const sharedRuntimeExternalsPlugin: esbuild.Plugin = {
+  name: 'msd-shared-runtime-externals',
+  setup(build) {
+    build.onResolve({ filter: /^react$/ }, () => ({
+      path: 'react',
+      namespace: 'msd-runtime',
+    }))
+    build.onResolve({ filter: /^react\/jsx-(?:dev-)?runtime$/ }, () => ({
+      path: 'jsxRuntime',
+      namespace: 'msd-runtime',
+    }))
+    build.onLoad({ filter: /.*/, namespace: 'msd-runtime' }, (args) => {
+      if (args.path === 'react') {
+        return {
+          contents: 'module.exports = window.__MSD_RUNTIME__.react;',
+          loader: 'js',
+        }
+      }
+      return {
+        contents: 'module.exports = window.__MSD_RUNTIME__.jsxRuntime;',
+        loader: 'js',
+      }
     })
   },
 }
@@ -241,10 +258,10 @@ function cleanStaleFilesInOutDir(outDirAbs: string, expectedRelSet: ReadonlySet<
 }
 
 /**
- * 将 `src/web/main.tsx` 打包为零内容哈希、确定性稳定语义文件名的多文件前端资产目录：
- * - `index.html`（`< 5 KiB`）
+ * 将 `src/web/main.tsx` 及各业务页签打包为零内容哈希、确定性稳定语义文件名的经典多文件资产目录：
+ * - `index.html`（`< 5 KiB`，经典 `<script src>`，无 `type="module"`）
  * - `assets/app.js`、`assets/app.css`
- * - `assets/chunks/tab-{board,checks,settings}.js` 与 `assets/chunks/shared-{1,2,...}.js`
+ * - `assets/chunks/tab-{board,checks,settings}.js`
  */
 export async function buildNativeWebBundle(
   options: BuildNativeWebBundleOptions,
@@ -259,153 +276,101 @@ export async function buildNativeWebBundle(
     throw new Error(`[web-bundle] 找不到原生前端主入口：${entryAbs}`)
   }
 
-  const result = await esbuild.build({
+  const sharedDefine: Record<string, string> = {
+    'process.env.NODE_ENV': '"production"',
+    __MSD_CLASSIC_CHUNKS__: 'true',
+    __MSD_BUILD_ID__: JSON.stringify(buildId),
+  }
+
+  // 1. 打包主入口壳层 + 全局样式（classic IIFE，零 ESM import）
+  const mainBuild = await esbuild.build({
     absWorkingDir: rootAbs,
     entryPoints: { app: 'src/web/main.tsx' },
     bundle: true,
     platform: 'browser',
-    format: 'esm',
+    format: 'iife',
     target: ['es2020', 'chrome114'],
     jsx: 'automatic',
-    splitting: true,
+    splitting: false,
     write: false,
-    metafile: true,
     minify,
     charset: 'utf8',
     outdir: outDirAbs,
     entryNames: 'assets/[name]',
-    chunkNames: 'assets/chunks/__esbuild_[hash]',
     assetNames: 'assets/[name]',
-    define: { 'process.env.NODE_ENV': '"production"' },
+    define: sharedDefine,
     plugins: [tsExtensionResolverPlugin],
   })
 
-  if (!result.metafile || !result.outputFiles || result.outputFiles.length === 0) {
-    throw new Error('[web-bundle] esbuild 未返回预期的 metafile 或 outputFiles')
+  if (!mainBuild.outputFiles || mainBuild.outputFiles.length === 0) {
+    throw new Error('[web-bundle] 主入口 esbuild 未返回预期产出')
   }
 
-  const chunkMapping = new Map<string, ChunkMappingEntry>()
-  const sharedCandidates: SharedChunkCandidate[] = []
-
-  for (const [metaKey, metaOutput] of Object.entries(result.metafile.outputs)) {
-    const relOut = toPosixPath(relative(outDirAbs, resolve(rootAbs, metaKey)))
-
-    if (relOut.startsWith('assets/chunks/__esbuild_') && relOut.endsWith('.js')) {
-      const entryRel = metaOutput.entryPoint
-        ? toPosixPath(relative(rootAbs, resolve(rootAbs, metaOutput.entryPoint)))
-        : null
-
-      if (entryRel && TAB_CHUNK_BY_ENTRY[entryRel]) {
-        chunkMapping.set(relOut, {
-          oldRel: relOut,
-          newRel: TAB_CHUNK_BY_ENTRY[entryRel],
-          kind: 'tab',
-          entryPoint: entryRel,
-        })
-      } else if (entryRel) {
-        const featureMatch = entryRel.match(/^src\/web\/features\/([a-z0-9-]+)\/index\.(?:ts|tsx)$/i)
-        if (!featureMatch) {
-          throw new Error(`[web-bundle] 发现未登记映射规则的懒加载入口分包：${entryRel} -> ${relOut}`)
-        }
-        chunkMapping.set(relOut, {
-          oldRel: relOut,
-          newRel: `assets/chunks/tab-${featureMatch[1]}.js`,
-          kind: 'tab',
-          entryPoint: entryRel,
-        })
-      } else {
-        const sortedInputKeys = Object.keys(metaOutput.inputs || {})
-          .map((inputKey) => toPosixPath(relative(rootAbs, resolve(rootAbs, inputKey))))
-          .sort(compareLexAscii)
-        sharedCandidates.push({
-          oldRel: relOut,
-          stableInputKey: sortedInputKeys.join('\n'),
-        })
+  // 2. 并行打包全部业务页签独立懒加载经典分包（共享 window.__MSD_RUNTIME__ 单例 React）
+  const tabBuilds = await Promise.all(
+    TAB_CHUNK_SPECS.map(async (spec) => {
+      const tabEntryAbs = join(rootAbs, ...spec.entryPoint.split('/'))
+      if (!existsSync(tabEntryAbs)) {
+        throw new Error(`[web-bundle] 找不到页签入口文件：${tabEntryAbs}`)
       }
-      continue
-    }
-
-    if (relOut.includes('__esbuild_')) {
-      throw new Error(`[web-bundle] 检测到未映射的临时分包产物：${relOut}`)
-    }
-  }
-
-  sharedCandidates.sort((a, b) => {
-    const cmp = compareLexAscii(a.stableInputKey, b.stableInputKey)
-    if (cmp !== 0) return cmp
-    return compareLexAscii(a.oldRel, b.oldRel)
-  })
-
-  for (let i = 0; i < sharedCandidates.length; i += 1) {
-    const item = sharedCandidates[i]
-    chunkMapping.set(item.oldRel, {
-      oldRel: item.oldRel,
-      newRel: `assets/chunks/shared-${i + 1}.js`,
-      kind: 'shared',
-      entryPoint: null,
-    })
-  }
-
-  const seenNewChunkPaths = new Set<string>()
-  for (const mapped of chunkMapping.values()) {
-    if (seenNewChunkPaths.has(mapped.newRel)) {
-      throw new Error(`[web-bundle] 稳定语义分包目标路径冲突：${mapped.newRel}`)
-    }
-    seenNewChunkPaths.add(mapped.newRel)
-  }
+      const globalVar = `__MSD_TAB_${spec.id.toUpperCase()}__`
+      const res = await esbuild.build({
+        absWorkingDir: rootAbs,
+        entryPoints: [spec.entryPoint],
+        bundle: true,
+        platform: 'browser',
+        format: 'iife',
+        globalName: globalVar,
+        target: ['es2020', 'chrome114'],
+        jsx: 'automatic',
+        splitting: false,
+        write: false,
+        minify,
+        charset: 'utf8',
+        outfile: join(outDirAbs, ...spec.outRel.split('/')),
+        define: sharedDefine,
+        footer: {
+          js: `\n;(function(e){if(e){(window.__MSD_TABS__=window.__MSD_TABS__||{})[${JSON.stringify(spec.id)}]=e.default||e;}})(typeof ${globalVar}!=="undefined"?${globalVar}:null);`,
+        },
+        plugins: [sharedRuntimeExternalsPlugin, tsExtensionResolverPlugin],
+      })
+      if (!res.outputFiles || res.outputFiles.length === 0) {
+        throw new Error(`[web-bundle] 页签分包 esbuild 未返回预期产出：${spec.outRel}`)
+      }
+      return { spec, outputFile: res.outputFiles[0] }
+    }),
+  )
 
   const rewrittenBuffers = new Map<string, Uint8Array>()
   const chunksOut: BuiltWebBundleChunk[] = []
 
-  for (const outFile of result.outputFiles) {
-    const oldRel = toPosixPath(relative(outDirAbs, outFile.path))
-    const mappedChunk = chunkMapping.get(oldRel)
-    const newRel = mappedChunk ? mappedChunk.newRel : oldRel
-
-    if (hasContentHashOrTempChunkName(newRel)) {
-      throw new Error(`[web-bundle] 输出文件名违反零内容哈希红线：${newRel}`)
+  for (const outFile of mainBuild.outputFiles) {
+    const relOut = toPosixPath(relative(outDirAbs, outFile.path))
+    if (hasContentHashOrTempChunkName(relOut)) {
+      throw new Error(`[web-bundle] 输出文件名违反零内容哈希红线：${relOut}`)
     }
-
-    let finalBytes: Uint8Array
-    if (/\.(?:js|mjs|css)$/i.test(newRel)) {
-      const fileDir = posixDirname(newRel)
-      let text = outFile.text
-
-      for (const entry of chunkMapping.values()) {
-        const oldSpec = toPosixDotRelative(fileDir, entry.oldRel)
-        const newSpec = toPosixDotRelative(fileDir, entry.newRel)
-        if (text.includes(oldSpec)) {
-          text = text.replaceAll(oldSpec, newSpec)
-        }
-        const oldBase = entry.oldRel.slice(entry.oldRel.lastIndexOf('/') + 1)
-        if (text.includes(oldBase)) {
-          throw new Error(`[web-bundle] ${newRel} 中仍残留未替换的临时 chunk 引用：${oldBase}`)
-        }
-      }
-
-      if (text.includes('__esbuild_')) {
-        throw new Error(`[web-bundle] ${newRel} 中仍残留未预期的 __esbuild_ 标记`)
-      }
-
-      finalBytes = Buffer.from(text, 'utf8') as Uint8Array
-    } else {
-      finalBytes = outFile.contents
+    if (rewrittenBuffers.has(relOut)) {
+      throw new Error(`[web-bundle] 输出文件目标路径冲突：${relOut}`)
     }
+    rewrittenBuffers.set(relOut, outFile.contents)
+  }
 
-    if (rewrittenBuffers.has(newRel)) {
-      throw new Error(`[web-bundle] 输出文件目标路径冲突：${newRel}`)
+  for (const { spec, outputFile } of tabBuilds) {
+    const relOut = spec.outRel
+    if (hasContentHashOrTempChunkName(relOut)) {
+      throw new Error(`[web-bundle] 页签分包文件名违反零内容哈希红线：${relOut}`)
     }
-    rewrittenBuffers.set(newRel, finalBytes)
-
-    if (mappedChunk) {
-      chunksOut.push({
-        path: newRel,
-        name: newRel.slice(newRel.lastIndexOf('/') + 1),
-        kind: mappedChunk.kind,
-        entryPoint: mappedChunk.entryPoint,
-        bytes: finalBytes.byteLength,
-      })
+    if (rewrittenBuffers.has(relOut)) {
+      throw new Error(`[web-bundle] 页签分包目标路径冲突：${relOut}`)
     }
+    rewrittenBuffers.set(relOut, outputFile.contents)
+    chunksOut.push({
+      path: relOut,
+      name: relOut.slice(relOut.lastIndexOf('/') + 1),
+      kind: 'tab',
+      entryPoint: spec.entryPoint,
+      bytes: outputFile.contents.byteLength,
+    })
   }
 
   const indexHtml = renderWebIndexHtml(buildId)
