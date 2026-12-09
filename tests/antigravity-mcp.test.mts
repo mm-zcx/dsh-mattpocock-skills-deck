@@ -272,7 +272,9 @@ test('Antigravity MCP Server 端到端全流程验证', async (t) => {
     const sc = res.structuredContent
     assert.equal(sc?.ok, true)
     assert.equal(sc?.backendId, 'markdown')
-    assert.ok(Number(sc?.takeableCount) >= 1, `预期至少 1 张可接工单，实得：${JSON.stringify(sc)}`)
+    assert.equal(sc?.repoName, 'md-workspace')
+    assert.ok(Number(sc?.openTotal) >= 1, `预期至少 1 张未关闭工单，实得：${JSON.stringify(sc)}`)
+    assert.ok(Number(sc?.envTotal) > 0 && Number(sc?.envPassed) > 0, `预期返回真实环境检查项计数，实得：${JSON.stringify(sc)}`)
     assert.ok(typeof res.content?.[0]?.text === 'string' && res.content[0].text.includes('可接'))
   })
 

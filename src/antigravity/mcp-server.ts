@@ -556,10 +556,39 @@ async function main(): Promise<void> {
           const snap = snapRes && snapRes.ok ? snapRes : null
           if (snap) {
             backendId = String(snap.selection?.backendId || snap.backendId || '')
-            if (typeof snap.repo === 'string' && snap.repo.trim()) repoName = snap.repo.trim()
-            const issues: any[] = Array.isArray(snap.issues) ? snap.issues : []
-            const openIssues = issues.filter((it) => {
-              if (!it || it.pull_request || it.isPullRequest) return false
+            const rawRefId = typeof snap.repository?.refId === 'string' ? snap.repository.refId.trim() : ''
+            if (rawRefId && !/^[a-zA-Z]:[\\/]/.test(rawRefId) && !rawRefId.startsWith('/')) {
+              repoName = rawRefId
+            } else if (typeof snap.repo === 'string' && snap.repo.trim() && !/^[a-zA-Z]:[\\/]/.test(snap.repo.trim())) {
+              repoName = snap.repo.trim()
+            } else if (snap.repo && typeof snap.repo === 'object' && snap.repo.name) {
+              repoName = String(snap.repo.owner ? `${snap.repo.owner}/${snap.repo.name}` : snap.repo.name)
+            }
+
+            // 合并池子票与地图/规格子票（按 id/number 去重），与主面板计数口径保持一致
+            const allRaw: any[] = []
+            const seenTicket = new Set<string>()
+            const pushTicket = (it: any) => {
+              if (!it || typeof it !== 'object') return
+              if (it.pull_request || it.isPullRequest) return
+              const key = String(it.id ?? `${it.effort || ''}:${it.number ?? ''}`)
+              if (key && seenTicket.has(key)) return
+              if (key) seenTicket.add(key)
+              allRaw.push(it)
+            }
+            if (Array.isArray(snap.issues)) {
+              for (const it of snap.issues) pushTicket(it)
+            }
+            if (Array.isArray(snap.maps)) {
+              for (const m of snap.maps) {
+                pushTicket(m)
+                if (Array.isArray(m?.tickets)) {
+                  for (const t of m.tickets) pushTicket(t)
+                }
+              }
+            }
+
+            const openIssues = allRaw.filter((it) => {
               const st = String(it.state || 'open').toLowerCase()
               return st !== 'closed' && st !== 'merged'
             })
@@ -577,16 +606,26 @@ async function main(): Promise<void> {
                 blockedSet.add(String(it.id ?? it.number ?? ''))
               }
             }
-            const countsTakeable = Number(snap.counts?.takeable)
-            if (Number.isFinite(countsTakeable) && countsTakeable >= 0) {
-              takeableCount = countsTakeable
+            const dc = snap.deck?.counts
+            const hasValidDeckCounts =
+              dc &&
+              typeof dc === 'object' &&
+              typeof dc.takeable === 'number' &&
+              Number.isFinite(dc.takeable) &&
+              dc.takeable >= 0 &&
+              (dc.completeness === 'complete' || dc.completeness === 'known')
+            if (hasValidDeckCounts) {
+              takeableCount = dc.takeable
             } else {
               takeableCount = openIssues.filter((it) => {
                 const key = String(it.id ?? it.number ?? '')
                 if (blockedSet.has(key)) return false
                 const lbls = labelsOf(it)
                 if (lbls.includes('wayfinder:map')) return false
-                return lbls.includes('ready-for-agent') || (!lbls.includes('needs-info') && !lbls.includes('ready-for-human') && !lbls.includes('wontfix'))
+                return (
+                  lbls.includes('ready-for-agent') ||
+                  (!lbls.includes('needs-info') && !lbls.includes('ready-for-human') && !lbls.includes('wontfix'))
+                )
               }).length
             }
             const genMs = Number(snap.generatedMs || 0)
@@ -598,10 +637,17 @@ async function main(): Promise<void> {
           }
 
           const chain = chainRes && chainRes.ok ? chainRes : null
-          const steps: any[] = Array.isArray(chain?.steps) ? chain.steps : []
+          const chainSnap = chain?.fullSnapshot || chain?.snapshot || null
+          const steps: any[] = Array.isArray(chainSnap?.steps)
+            ? chainSnap.steps
+            : Array.isArray(chain?.steps)
+              ? chain.steps
+              : []
           const measurable = steps.filter((st) => st && st.status !== 'pending' && st.status !== 'skipped')
           envTotal = measurable.length
-          envPassed = measurable.filter((st) => st.status === 'ok' || st.status === 'pass' || st.ok === true).length
+          envPassed = measurable.filter(
+            (st) => st.status === 'done' || st.status === 'ok' || st.status === 'pass' || st.ok === true,
+          ).length
         }
 
         const statusPayload = {
