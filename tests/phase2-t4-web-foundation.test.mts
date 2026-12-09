@@ -22,6 +22,8 @@ import { describe, it } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import * as esbuild from 'esbuild'
 
+import { buildNativeWebBundle } from '../scripts/lib/web-bundle.mts'
+
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 // 注册测试内 .tsx 即时转译钩子，使 Node 24 可直接动态加载 AppShell.tsx 与 React.lazy 业务页签
@@ -1703,45 +1705,34 @@ describe('阶段二 #04 原生模块化 Sidecar 前端底座验收测试', () =>
     assert.ok(renderedPrompt.includes('https://example.com/issues/42'))
     assert.ok(renderedPrompt.includes('/implement'))
 
-    // 5d. esbuild 浏览器端代码分割实测：main.tsx 产出独立 CSS 与三组懒加载业务分包
+    // 5d. 稳定语义多文件分包构建实测：调用 buildNativeWebBundle 产出轻量入口、独立 CSS 与确定性懒加载分包
     const outDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'msd-p2-t4-esbuild-'))
     try {
-      const buildRes = await esbuild.build({
-        entryPoints: [path.join(REPO_ROOT, 'src', 'web', 'main.tsx')],
-        bundle: true,
-        splitting: true,
-        format: 'esm',
-        platform: 'browser',
-        target: ['es2020', 'chrome114'],
-        jsx: 'automatic',
-        outdir: outDir,
-        metafile: true,
-        chunkNames: 'chunks/[name]',
-        plugins: [
-          {
-            name: 'ts-ext-resolver',
-            setup(b) {
-              b.onResolve({ filter: /^\.\.?\/.*\.js$/ }, (args) => {
-                const noExt = path.resolve(args.resolveDir, args.path.slice(0, -3))
-                for (const ext of ['.ts', '.tsx', '.mts', '.js']) {
-                  if (fsSync.existsSync(noExt + ext)) return { path: noExt + ext }
-                }
-                const dir = path.dirname(noExt)
-                const base = path.basename(noExt)
-                for (const ext of ['.ts', '.tsx', '.mts', '.js']) {
-                  const srcP = path.join(dir, 'src', base + ext)
-                  if (fsSync.existsSync(srcP)) return { path: srcP }
-                }
-                return null
-              })
-            },
-          },
-        ],
+      const bundleRes = await buildNativeWebBundle({
+        rootDir: REPO_ROOT,
+        outDir,
+        buildId: 'p2-t4-test',
+        minify: true,
       })
-      const outputs = Object.keys(buildRes.metafile?.outputs || {})
-      assert.ok(outputs.some((p) => p.endsWith('main.js')), 'esbuild 应产出主入口 JS')
-      assert.ok(outputs.some((p) => p.endsWith('main.css')), 'esbuild 应产出主样式 CSS')
-      assert.ok(outputs.filter((p) => p.includes('/chunks/') || p.includes('\\chunks\\')).length >= 3, '应至少拆出 3 组懒加载分包')
+      assert.equal(bundleRes.buildId, 'p2-t4-test')
+      assert.ok(bundleRes.indexHtmlBytes > 0 && bundleRes.indexHtmlBytes < 5 * 1024, 'index.html 必须严格小于 5 KiB')
+      const relPaths = bundleRes.files.map((f) => f.path)
+      assert.equal(relPaths.includes('index.html'), true, '应产出 index.html')
+      assert.equal(relPaths.includes('assets/app.js'), true, '应产出主入口 JS assets/app.js')
+      assert.equal(relPaths.includes('assets/app.css'), true, '应产出主样式 CSS assets/app.css')
+      assert.equal(relPaths.includes('assets/chunks/tab-board.js'), true, '应产出任务板懒加载分包 assets/chunks/tab-board.js')
+      assert.equal(relPaths.includes('assets/chunks/tab-checks.js'), true, '应产出环境检查懒加载分包 assets/chunks/tab-checks.js')
+      assert.equal(relPaths.includes('assets/chunks/tab-settings.js'), true, '应产出设置懒加载分包 assets/chunks/tab-settings.js')
+      assert.equal(
+        relPaths.some((p) => p.includes('__esbuild_')),
+        false,
+        '产出文件名不得包含 __esbuild_ 临时名或内容哈希',
+      )
+      assert.ok(bundleRes.chunks.length >= 3, '应至少拆出 3 组懒加载与共享分包')
+      const indexHtml = await fsp.readFile(path.join(outDir, 'index.html'), 'utf8')
+      assert.ok(indexHtml.includes('<script src="/preload.js"></script>'))
+      assert.ok(indexHtml.includes('/assets/app.css?v=p2-t4-test'))
+      assert.ok(indexHtml.includes('/assets/app.js?v=p2-t4-test'))
     } finally {
       await fsp.rm(outDir, { recursive: true, force: true }).catch(() => {})
     }

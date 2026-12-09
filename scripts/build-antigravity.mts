@@ -3,11 +3,12 @@
  * scripts/build-antigravity.mts —— MattSkillsDeck 原生 Antigravity 插件统一构建脚本
  *
  * 产出单核 Antigravity 插件构建产物：
- *   1. dist/mcp-server.mjs         —— Node 24 ESM 无状态薄 MCP 代理（压缩后严格 < 350 KiB）
- *   2. dist/ui-suggest.html        —— 单文件自包含「下一步建议」内联气泡 MCP App
- *   3. dist/ui-status.html         —— 单文件自包含「快捷状态条」对话内联 MCP App
- *   4. sidecars/deck_pane/main.mjs —— 唯一 Sidecar 守护进程（承接内部 IPC + Web /api/v1/* + 临时兼容桥）
- *   5. sidecars/deck_pane/index.html —— 原生右侧辅助面板页面
+ *   1. dist/mcp-server.mjs          —— Node 24 ESM 无状态薄 MCP 代理（压缩后严格 < 350 KiB）
+ *   2. dist/ui-suggest.html         —— 单文件自包含「下一步建议」内联气泡 MCP App
+ *   3. dist/ui-status.html          —— 单文件自包含「快捷状态条」对话内联 MCP App
+ *   4. sidecars/deck_pane/main.mjs  —— 唯一 Sidecar 守护进程（承接内部 IPC + Web /api/v1/* + 临时兼容桥）
+ *   5. sidecars/deck_pane/index.html —— 阶段二 /legacy 经典旧壳回退入口（阶段四清零）
+ *   6. sidecars/deck_pane/web/      —— 原生模块化右侧辅助面板多文件稳定语义分包（index.html < 5 KiB + 零内容哈希）
  */
 
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -19,6 +20,11 @@ import * as esbuild from 'esbuild'
 import { deriveClient as deriveLogClient } from './derive-log-from-package.mts'
 import { readSpliceFragmentSource } from './lib/transpile-domains.mts'
 import { TRANSPILE_OPTIONS, generatedHeader, inlineExportDeclarations } from './lib/transpile-unit.mts'
+import {
+  buildNativeWebBundle,
+  hasContentHashOrTempChunkName,
+  tsExtensionResolverPlugin,
+} from './lib/web-bundle.mts'
 import {
   CLIENT_TIME_NAMES,
   KERNEL_MODULES,
@@ -229,32 +235,6 @@ function buildSplicedClientModule(meta: { version: string; repoUrl: string; buil
   return outPath
 }
 
-/** esbuild 插件：将仓内 .js 相对说明符解析到同目录同名 .ts/.tsx 或域源码子目录 src/*.ts。 */
-const tsExtensionResolverPlugin: esbuild.Plugin = {
-  name: 'ts-extension-resolver',
-  setup(build) {
-    build.onResolve({ filter: /^\.\.?\/.*\.js$/ }, (args) => {
-      const noExt = resolve(args.resolveDir, args.path.slice(0, -3))
-      for (const ext of ['.ts', '.tsx', '.mts', '.js']) {
-        const candidate = noExt + ext
-        if (existsSync(candidate)) {
-          return { path: candidate }
-        }
-      }
-      // 域源码约定：../shared/<domain>/<file>.js -> ../shared/<domain>/src/<file>.ts
-      const dir = dirname(noExt)
-      const base = noExt.slice(dir.length + 1)
-      for (const ext of ['.ts', '.tsx', '.mts', '.js']) {
-        const srcCandidate = join(dir, 'src', base + ext)
-        if (existsSync(srcCandidate)) {
-          return { path: srcCandidate }
-        }
-      }
-      return null
-    })
-  },
-}
-
 const THIN_MCP_DECK_TOOL_FILES = [
   'context',
   'issue-get',
@@ -455,7 +435,7 @@ async function buildSingleFileHtmlApp(opts: {
 
 async function main(): Promise<void> {
   const t0 = Date.now()
-  console.log('[build-antigravity] 1/7 生成中央配置与派生文件...')
+  console.log('[build-antigravity] 1/8 生成中央配置与派生文件...')
   runNodeScript('scripts/generate-locale-config.mts')
   runNodeScript('scripts/generate-prompt-config.mts')
   runNodeScript('scripts/generate-time-config.mts')
@@ -471,30 +451,30 @@ async function main(): Promise<void> {
   rmSync(join(DIST_DIR, 'ui-deck.html'), { force: true })
   rmSync(join(SIDECAR_DIR, '.dsh-mattskillsdeck-cache'), { recursive: true, force: true })
 
-  console.log('[build-antigravity] 2/7 打包 Node 24 无状态薄 MCP 代理 (dist/mcp-server.mjs)...')
+  console.log('[build-antigravity] 2/8 打包 Node 24 无状态薄 MCP 代理 (dist/mcp-server.mjs)...')
   await buildMcpServer()
 
-  console.log('[build-antigravity] 3/7 拼接原版右侧面板客户端闭包...')
+  console.log('[build-antigravity] 3/8 拼接原版右侧面板客户端闭包...')
   const clientModulePath = buildSplicedClientModule(meta)
 
-  console.log('[build-antigravity] 4/7 打包单文件下一步建议气泡 MCP App (ui-suggest.html)...')
+  console.log('[build-antigravity] 4/8 打包单文件下一步建议气泡 MCP App (ui-suggest.html)...')
   await buildSingleFileHtmlApp({
     entry: 'src/web/inline/suggest-bubble/index.tsx',
     title: 'MattSkillsDeck Suggestions',
     outFile: 'ui-suggest.html',
   })
 
-  console.log('[build-antigravity] 5/7 打包单文件快捷状态条 MCP App (ui-status.html)...')
+  console.log('[build-antigravity] 5/8 打包单文件快捷状态条 MCP App (ui-status.html)...')
   await buildSingleFileHtmlApp({
     entry: 'src/web/inline/status-bar/index.tsx',
     title: 'MattSkillsDeck StatusBar',
     outFile: 'ui-status.html',
   })
 
-  console.log('[build-antigravity] 6/7 打包唯一 Sidecar 守护进程 (sidecars/deck_pane/main.mjs)...')
+  console.log('[build-antigravity] 6/8 打包唯一 Sidecar 守护进程 (sidecars/deck_pane/main.mjs)...')
   await buildSidecarServer()
 
-  console.log('[build-antigravity] 7/7 打包原生 Antigravity Sidecar 右侧面板 (sidecars/deck_pane/index.html)...')
+  console.log('[build-antigravity] 7/8 打包阶段二 /legacy 经典回退页面 (sidecars/deck_pane/index.html)...')
   await buildSingleFileHtmlApp({
     entry: 'src/antigravity/sidecar-app.tsx',
     title: 'MattSkillsDeck',
@@ -504,6 +484,34 @@ async function main(): Promise<void> {
     bootstrapFnName: 'bootstrapSidecarDeckApp',
     headScripts: ['/preload.js'],
   })
+
+  console.log('[build-antigravity] 8/8 打包原生模块化 Sidecar 前端分包 (sidecars/deck_pane/web/)...')
+  const shortCommit = meta.buildCommit && meta.buildCommit !== 'unknown'
+    ? meta.buildCommit.slice(0, 8)
+    : 'local'
+  const buildId = `${meta.version}-${shortCommit}-${Date.now().toString(36)}`
+  const webBundle = await buildNativeWebBundle({
+    rootDir: ROOT,
+    outDir: join(SIDECAR_DIR, 'web'),
+    buildId,
+    minify: true,
+  })
+  if (webBundle.indexHtmlBytes >= 5 * 1024) {
+    throw new Error(`[build-antigravity] sidecars/deck_pane/web/index.html 体积 ${webBundle.indexHtmlBytes} B 超过 5 KiB 红线`)
+  }
+  for (const f of webBundle.files) {
+    if (hasContentHashOrTempChunkName(f.path)) {
+      throw new Error(`[build-antigravity] sidecars/deck_pane/web/${f.path} 含非法内容哈希或临时名`)
+    }
+  }
+  const appJsBytes = webBundle.files.find((f) => f.path === 'assets/app.js')?.bytes ?? 0
+  const appCssBytes = webBundle.files.find((f) => f.path === 'assets/app.css')?.bytes ?? 0
+  console.log(
+    `[build-antigravity] sidecars/deck_pane/web/index.html (${webBundle.indexHtmlBytes} B), `
+    + `assets/app.js (${(appJsBytes / 1024).toFixed(1)} KiB), `
+    + `assets/app.css (${(appCssBytes / 1024).toFixed(1)} KiB), `
+    + `chunks=${webBundle.chunks.map((c) => `${c.name}(${(c.bytes / 1024).toFixed(1)} KiB)`).join(', ')}`,
+  )
 
   console.log(`[build-antigravity] OK (v${meta.version}, ${Date.now() - t0}ms)`)
 }

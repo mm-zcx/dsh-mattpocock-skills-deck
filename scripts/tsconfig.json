@@ -63,6 +63,7 @@
     "lib/release-candidate-audit.mts",
     "lib/transpile-domains.mts",
     "lib/transpile-unit.mts",
+    "lib/web-bundle.mts",
     "lib/prompt-config.mts",
     "lib/copy-config.mts",
     "lib/time-config-expr.mts",

@@ -802,8 +802,22 @@ describe('阶段二 #07 原生设置、动作模板、共享偏好与诊断日�
     assert.equal(store.getState().view.prefs.paneBarPos, 'top')
     assert.equal(store.getState().view.prefs.autoInlineBar, false)
 
-    // 通过真实 HTTP `/api/v1/prefs.get` 与磁盘 `ui-prefs.json` 双重验证落盘
-    const prefsGetRes = await postApiJson<{ prefs: Record<string, string> }>(baseUrl, token, '/api/v1/prefs.get')
+    // 通过真实 HTTP `/api/v1/prefs.get` 与磁盘 `ui-prefs.json` 双重验证落盘（等待 4 笔串行原子写盘落定）
+    let prefsGetRes = await postApiJson<{ prefs: Record<string, string> }>(baseUrl, token, '/api/v1/prefs.get')
+    const prefsDeadline = Date.now() + 4000
+    while (
+      Date.now() < prefsDeadline
+      && !(
+        prefsGetRes.ok === true
+        && prefsGetRes.data?.prefs[webMod.PREF_KEY_LOCALE] === 'en'
+        && prefsGetRes.data?.prefs[webMod.PREF_KEY_SEND_MODE] === 'context'
+        && prefsGetRes.data?.prefs[webMod.PREF_KEY_PANE_BAR_POS] === 'top'
+        && prefsGetRes.data?.prefs[webMod.PREF_KEY_AUTO_INLINE_BAR] === 'off'
+      )
+    ) {
+      await sleep(30)
+      prefsGetRes = await postApiJson<{ prefs: Record<string, string> }>(baseUrl, token, '/api/v1/prefs.get')
+    }
     assert.equal(prefsGetRes.ok, true)
     assert.equal(prefsGetRes.data?.prefs[webMod.PREF_KEY_LOCALE], 'en')
     assert.equal(prefsGetRes.data?.prefs[webMod.PREF_KEY_SEND_MODE], 'context')

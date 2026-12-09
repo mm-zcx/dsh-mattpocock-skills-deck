@@ -8,9 +8,9 @@
  *   - 环境变量：MATT_DECK_INSTALL_TARGET=/custom/plugins/mattpocock-skills-deck
  */
 
-import { cpSync, existsSync, mkdirSync, rmSync, statSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -34,6 +34,20 @@ function assertExists(rel: string): void {
   }
 }
 
+function listRelativeFiles(dirAbs: string): string[] {
+  if (!existsSync(dirAbs)) return []
+  const out: string[] = []
+  const walk = (cur: string): void => {
+    for (const ent of readdirSync(cur, { withFileTypes: true })) {
+      const abs = join(cur, ent.name)
+      if (ent.isDirectory()) walk(abs)
+      else if (ent.isFile()) out.push(relative(dirAbs, abs).replace(/\\/g, '/'))
+    }
+  }
+  walk(dirAbs)
+  return out.sort()
+}
+
 function main(): void {
   const targetDir = parseTarget(process.argv.slice(2))
   const required = [
@@ -51,6 +65,9 @@ function main(): void {
     'sidecars/deck_pane/sidecar.json',
     'sidecars/deck_pane/main.mjs',
     'sidecars/deck_pane/index.html',
+    'sidecars/deck_pane/web/index.html',
+    'sidecars/deck_pane/web/assets/app.js',
+    'sidecars/deck_pane/web/assets/app.css',
   ]
   for (const item of required) assertExists(item)
 
@@ -88,10 +105,24 @@ function main(): void {
       force: true,
       filter: (sourcePath: string) => {
         const name = basename(sourcePath)
-        if (name === 'ui-deck.html' || name === '.dsh-mattskillsdeck-cache') return false
+        if (name === 'ui-deck.html' || name === '.dsh-mattskillsdeck-cache' || name.includes('__esbuild_')) return false
         return true
       },
     })
+  }
+
+  // 若 Windows 占锁导致 sidecars 未能整目录删除，清理安装目标 web/ 中不再属于当前构建的过时文件
+  const srcWebDir = join(ROOT, 'sidecars', 'deck_pane', 'web')
+  const dstWebDir = join(targetDir, 'sidecars', 'deck_pane', 'web')
+  const expectedWebFiles = new Set(listRelativeFiles(srcWebDir))
+  for (const relWeb of listRelativeFiles(dstWebDir)) {
+    if (!expectedWebFiles.has(relWeb) || relWeb.includes('__esbuild_')) {
+      try {
+        rmSync(join(dstWebDir, ...relWeb.split('/')), { force: true })
+      } catch (err: any) {
+        if (err?.code !== 'EPERM' && err?.code !== 'EBUSY') throw err
+      }
+    }
   }
 
   // 显式清理目标安装目录可能残留的旧版全页壳 dist/ui-deck.html 以及插件根目录与侧栏目录下的旧缓存目录
@@ -123,13 +154,20 @@ function main(): void {
   const statusSize = (statSync(join(targetDir, 'dist', 'ui-status.html')).size / 1024).toFixed(1)
   const sidecarServerSize = (statSync(join(targetDir, 'sidecars', 'deck_pane', 'main.mjs')).size / 1024).toFixed(1)
   const sidecarHtmlSize = (statSync(join(targetDir, 'sidecars', 'deck_pane', 'index.html')).size / 1024).toFixed(1)
+  const webIndexBytes = statSync(join(dstWebDir, 'index.html')).size
+  const webAppJsSize = (statSync(join(dstWebDir, 'assets', 'app.js')).size / 1024).toFixed(1)
+  const webAppCssSize = (statSync(join(dstWebDir, 'assets', 'app.css')).size / 1024).toFixed(1)
+  const webChunksCount = listRelativeFiles(join(dstWebDir, 'assets', 'chunks')).length
 
   console.log(`[install-plugin] 安装完成 → ${targetDir}`)
-  console.log(`  - mcp-server.mjs               : ${serverSize} KiB`)
-  console.log(`  - ui-suggest.html              : ${suggestSize} KiB`)
-  console.log(`  - ui-status.html               : ${statusSize} KiB`)
-  console.log(`  - sidecars/deck_pane/main.mjs  : ${sidecarServerSize} KiB`)
-  console.log(`  - sidecars/deck_pane/index.html: ${sidecarHtmlSize} KiB`)
+  console.log(`  - mcp-server.mjs                     : ${serverSize} KiB`)
+  console.log(`  - ui-suggest.html                    : ${suggestSize} KiB`)
+  console.log(`  - ui-status.html                     : ${statusSize} KiB`)
+  console.log(`  - sidecars/deck_pane/main.mjs        : ${sidecarServerSize} KiB`)
+  console.log(`  - sidecars/deck_pane/index.html      : ${sidecarHtmlSize} KiB (legacy fallback)`)
+  console.log(`  - sidecars/deck_pane/web/index.html  : ${webIndexBytes} B (${(webIndexBytes / 1024).toFixed(2)} KiB)`)
+  console.log(`  - sidecars/deck_pane/web/assets/app.js : ${webAppJsSize} KiB (${webChunksCount} chunks)`)
+  console.log(`  - sidecars/deck_pane/web/assets/app.css: ${webAppCssSize} KiB`)
 }
 
 main()
