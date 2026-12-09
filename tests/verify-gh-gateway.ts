@@ -79,6 +79,7 @@ const EXITS = [
   { file: 'src/tracker/rooms/gitlab/client.ts', role: 'not-github', reason: '起的是 glab（另一个后端），不是 GitHub 的出口' },
   { file: 'src/tracker/rooms/gitlab/index.ts', role: 'not-github', reason: '起的是 git（读远端地址），不是 GitHub 出站' },
   { file: 'src/tracker/rooms/gitlab/preflight.ts', role: 'not-github', reason: '起的是 glab（另一个后端的预检），不是 GitHub 的出口' },
+  { file: 'src/tracker/rooms/gitea/client.ts', role: 'not-github', reason: '起的是 tea（Gitea 后端），不是 GitHub 的出口' },
 ]
 
 /**

@@ -3,7 +3,11 @@
 // #296 新增：注册表未命中时「任一通道有效即已安装」——fs 通道合法名片 → 绿；fs 通道被挡（工作区作用域）
 //           但直读通道可读 → 绿（#296 用户环境形态回归）；通道全空才红且附各通道判据。
 import { readFileSync, existsSync } from 'node:fs'
-import { createRequire } from 'node:module'
+import { createSkillProbe } from '../src/host/skillProbe.js'
+import { createRemotePredicates } from '../src/host/remotePredicates.js'
+import { createRegistry } from '../src/tracker/registry/core.js'
+import { createDetectChain } from '../src/refresh/rooms/host/check-chain-evaluation.js'
+import { createChainBackoff } from '../src/refresh/rooms/host/chain-backoff.js'
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -43,19 +47,71 @@ function chainToRow(chainRes) {
 // 宿主不再走 connection.rpc.handle：它经 connection.fetch.register 注册一条精确路由 /api/dsws，
 // 端点名与入参装在请求体里（与 tests/smoke-host-dispatch.test.js 同一条真实路径）。测试照这条真实路径调用，
 // 免得注册方式一换，这里只剩一句「dispatch is not a function」，看不出是路由没注册还是名字改了。
-function connectionStubOf(box) { return { fetch: { register: (r) => { box.route = r; return () => {} } } } }
-async function routeReady(box) {
-  const t0 = Date.now()
-  while (!(box.route && typeof box.route.fetch === 'function') && Date.now() - t0 < 3000) await new Promise(r => setTimeout(r, 20))
-  return box.route
-}
-function dispatcherOf(box) {
-  return async function (endpoint, args) {
-    const route = await routeReady(box)
-    if (!route || typeof route.fetch !== 'function') throw new Error('宿主没有注册 /api/dsws 路由，取不到分发口')
-    const res = await route.fetch({ method: 'POST', url: 'http://127.0.0.1:1/api/dsws', json: async () => ({ type: 'client-request', rpcId: 'd-' + endpoint, method: endpoint, payload: { method: endpoint, payload: args } }) })
-    const env = await res.json()
-    return env && env.result
+// ---- 取去壳宿主链分发口（#596 / 阶段三去 DSH 壳：直连 createDetectChain + createSkillProbe）----
+function createSkillChainDispatch({ skills, fs, platform, timer }: { skills: any; fs: any; platform: any; timer: any }) {
+  const chainByKey = new Map<string, { ts: number; key: string; value: unknown }>()
+  const chainBackoff = createChainBackoff({ logCtx: null })
+  const wsStore = {
+    get: () => null,
+    set: () => {},
+    has: () => false,
+    clear: () => {},
+    invalidate: () => {},
+    invalidateByBackend: () => {},
+    keys: () => [],
+    onRegistryBindStale: () => {},
+  }
+  const skillProbe = createSkillProbe({
+    skills,
+    fs,
+    getPlatform: async () => platform,
+    getWorkspaceStore: async () => wsStore,
+    resetChainCache: () => {
+      chainByKey.clear()
+      chainBackoff.reset?.()
+    },
+    resetChainCacheForKey: (key: unknown) => {
+      const prefix = String(key || '')
+      for (const k of Array.from(chainByKey.keys())) {
+        if (!prefix || k.startsWith(prefix)) chainByKey.delete(k)
+      }
+      chainBackoff.reset?.(key)
+    },
+    logCtx: null,
+  })
+  const trackerRegistry = createRegistry({})
+  const remotePredicates = createRemotePredicates()
+  const detectChain = createDetectChain({
+    gate: null,
+    openSession: async () => ({ ok: false, reason: 'stub' } as any),
+    canonicalKey: async (cwdIn: string) => String(cwdIn || ''),
+    DEFAULT_CWD: '',
+    resetGhCache: () => {},
+    getDetectionService: async () => ({
+      detect: async () => ({ selection: { backendId: 'github', source: 'stub' }, explicit: null }),
+    }),
+    getPlatform: async () => platform,
+    getTrackerRegistry: async () => trackerRegistry as any,
+    getRepoKey: async () => null,
+    timer,
+    probeSkill: skillProbe.probeSkill,
+    mdPredicate: remotePredicates.mdPredicate as any,
+    getChainCache: (key: unknown) => {
+      if (!key) return { ts: 0, key: null, value: null }
+      const k = String(key)
+      return chainByKey.get(k) ?? { ts: 0, key: k, value: null }
+    },
+    setChainCache: (v: any) => {
+      if (!v || !v.key) { chainByKey.clear(); return }
+      chainByKey.set(String(v.key), { ts: v.ts, key: String(v.key), value: v.value })
+    },
+    getChainBackoff: async () => chainBackoff,
+    sandboxPolicyFor: async () => null,
+    logCtx: null,
+  })
+  return async function dispatch(endpoint: string, args: Record<string, unknown>) {
+    if (endpoint === 'chain') return detectChain.handleChain(args as any)
+    return null
   }
 }
 const callChain = async (dispatch, payload) => {
@@ -73,7 +129,7 @@ console.log('== #281 红牌分拣与等待合同门禁（#284 迁移：断言经
 {
   // #284：statusDerive.js 已随九格目录视图退役；拼写防线移到链目录（check-catalog 单一真源）
   // 2026-10-19 第三阶段起共享层产物住仓库根的 .build/shared/（真源在 src/shared/tracker/ 下）。
-  const catSrc = readFileSync('.build/shared/tracker/check-catalog-dirs.js', 'utf8') + readFileSync('.build/shared/tracker/check-catalog-views.js', 'utf8')
+  const catSrc = readFileSync('src/shared/tracker/check-catalog-dirs.ts', 'utf8') + readFileSync('src/shared/tracker/check-catalog-views.ts', 'utf8')
   check(!/setup-mattpocock-skills/.test(catSrc), 'check-catalog 无错拼（setup-matt-pocock-skills）')
   check(/setup-matt-pocock-skills/.test(catSrc), 'check-catalog 含正确拼写')
 }
@@ -93,32 +149,26 @@ console.log('== #281 红牌分拣与等待合同门禁（#284 迁移：断言经
     check(uadr.includes('任一通道') || uadr.includes('union'), '#296 ADR 含「任一通道有效」规则')
     check(uadr.includes('直读'), '#296 ADR 含直读通道边界')
   }
-  // 产物一致性：build 产物与 src 同步（防陈旧产物派发）
+  // 源码装配一致性：Sidecar assembly + 去壳 skillProbe + shared channels（替代已退役 package/lib/index.js）
   {
-    const pkgLog = 'package/lib/index.js'
-    check(existsSync(pkgLog), '构建产物存在：' + pkgLog)
-    if (existsSync(pkgLog)) {
-      const lib = readFileSync(pkgLog, 'utf8')
-      // SKILL_PENDING_MAX 那个封顶常量住在宿主模块 package/lib/skillProbe.js 里，入口 index.ts 只做装配、
-      // 不会把模块内容拼进来（它靠动态 import 加载）。所以这条按模块文件读，才真的在查「产物与 src 同步」。
-      const probeLib = existsSync('package/lib/skillProbe.js') ? readFileSync('package/lib/skillProbe.js', 'utf8') : ''
-      check(probeLib.includes('SKILL_PENDING_MAX'), 'pkg 产物含 SKILL_PENDING_MAX（产物不陈旧）')
-      check(lib.includes('lightProbeReason'), 'pkg 产物含 lightProbeReason')
-      check(lib.includes('probeFsExists'), 'pkg 产物含 probeFsExists（path-shaped 纪律）')
-      check(lib.includes('directSkillCardRead'), 'pkg 产物含 directSkillCardRead（产物不陈旧）')
-      check(!/SKILL_PROBE_DIRS/.test(lib), 'pkg 产物无 SKILL_PROBE_DIRS')
-      check(!lib.includes('.claude'), 'pkg 产物无 .claude（仅标准根）')
-    }
+    const assemblySrc = readFileSync('src/server/assembly.ts', 'utf8')
+    const probeSrc = readFileSync('src/host/skillProbe.ts', 'utf8')
+    const chanSrc = readFileSync('src/shared/skill-probe-channels.ts', 'utf8')
+    const combined = probeSrc + '\n' + chanSrc
+    check(assemblySrc.includes('createSkillProbe'), 'server assembly 装配 createSkillProbe')
+    check(probeSrc.includes('SKILL_PENDING_MAX'), 'skillProbe 含 SKILL_PENDING_MAX')
+    check(combined.includes('lightProbeReason'), 'skillProbe/channels 含 lightProbeReason')
+    check(combined.includes('probeFsExists'), 'skillProbe/channels 含 probeFsExists（path-shaped 纪律）')
+    check(combined.includes('directSkillCardRead'), 'skillProbe/channels 含 directSkillCardRead')
+    check(!/SKILL_PROBE_DIRS/.test(combined), 'skillProbe/channels 无 SKILL_PROBE_DIRS')
+    check(!combined.includes('.claude'), 'skillProbe/channels 无 .claude（仅标准根）')
   }
 }
 
 // ---------- 2. 集成缝：缺失 vs 无效分拣 ----------
 console.log('\n— 验收2：轻探分拣 缺失 vs 名片无效（永不绿） —')
 {
-  // 构造带轻探的 host 实例：skills.get 返回 null，fs 控制文件是否存在与合法性
-  const hostUrl = new URL('../src/host/index.ts', import.meta.url)
-  // 动态构造测试用的 ctx
-  // 使用真实 host 源码的 probeSkill 逻辑：需加载宿主并触发 wf.chain（#284 迁移）
+  // 构造带轻探的去壳链分发口：skills.get 返回 null，fs 控制文件是否存在与合法性
   const tmpHome = mkdtempSync(join(tmpdir(), 'home281-'))
   const platformStub = {
     os: 'linux',
@@ -196,39 +246,12 @@ console.log('\n— 验收2：轻探分拣 缺失 vs 名片无效（永不绿） 
     timeout: (a,b) => (typeof a==='function' ? setTimeout(a,b) : new Promise(r=>setTimeout(r,a))),
     interval: () => () => {},
   }
-  const box = {}
-  const ctx = {
-    get(k) {
-      if (k === 'skills') return skillsMock
-      if (k === 'fs') return fsMock
-      if (k === 'platform') return platformStub
-      if (k === 'subprocess') return subprocess
-      if (k === 'timer') return timer
-      if (k === 'connection') return connectionStubOf(box)
-      if (k === 'sessions') return { get: () => null }
-      return undefined
-    },
-    effect: (fn) => { try { const d = fn(); return typeof d==='function'?d:()=>{} } catch { return ()=>{} } },
-    set: () => {}
-  }
-
-  // 加载 host
-  let hostMod
-  try { hostMod = await import(hostUrl.href) } catch (e) { check(false, '导入 src/host/index.ts 失败', String(e)); hostMod = null }
-  if (hostMod) {
-    const mod = hostMod.default ?? hostMod
-    try { (mod.apply ?? mod).call(null, ctx) } catch (e) { console.log('apply error', e) }
-    // 等待平台初始化
-    await new Promise(r=> setTimeout(r, 50))
+  const dispatch = createSkillChainDispatch({ skills: skillsMock, fs: fsMock, platform: platformStub, timer })
+  {
     // 调用 wf.chain 并检查 wayfinder 步骤的 detail 区分（#284 迁移）
     // 场景 A：目录完全缺失 -> 应为缺失
     files.clear()
-    // 需要触发一次订阅（probe 会尝试订阅）
-    let statusA = null
-    {
-      const dispatch = dispatcherOf(box)
-      statusA = await callChain(dispatch, { cwd: tmpHome, lang: 'zh' })
-    }
+    let statusA = await callChain(dispatch, { cwd: tmpHome, lang: 'zh' })
     if (!statusA || !Array.isArray(statusA.checks)) {
       check(false, 'wf.chain 返回链快照（缺失场景）', JSON.stringify(statusA).slice(0,500))
     } else {
@@ -247,11 +270,7 @@ console.log('\n— 验收2：轻探分拣 缺失 vs 名片无效（永不绿） 
     files.set(badCardPath, '---\nname: wrong-name\n---\n# bad')
     // 也标记目录存在
     files.set(join(tmpHome, '.agents', 'skills', 'wayfinder') + '/.dir', 'dir')
-    let statusB = null
-    {
-      const dispatch = dispatcherOf(box)
-      statusB = await callChain(dispatch, { cwd: tmpHome, lang: 'zh' })
-    }
+    let statusB = await callChain(dispatch, { cwd: tmpHome, lang: 'zh' })
     if (statusB && Array.isArray(statusB.checks)) {
       const rowWayB = statusB.checks.find(c=> c.key==='skill:wayfinder' || String(c.name).includes('wayfinder'))
       check(!!rowWayB, '找到 wayfinder 检查行（坏名片场景）')
@@ -267,11 +286,7 @@ console.log('\n— 验收2：轻探分拣 缺失 vs 名片无效（永不绿） 
     // 清理：移除坏卡，回到缺失，确保可逆
     files.delete(badCardPath)
     files.delete(join(tmpHome, '.agents', 'skills', 'wayfinder') + '/.dir')
-    let statusC = null
-    {
-      const dispatch = dispatcherOf(box)
-      statusC = await callChain(dispatch, { cwd: tmpHome, lang: 'zh' })
-    }
+    let statusC = await callChain(dispatch, { cwd: tmpHome, lang: 'zh' })
     const rowC = statusC && statusC.checks ? statusC.checks.find(c=> c.key==='skill:wayfinder') : null
     if (rowC) check(rowC.detail.includes('缺失') || rowC.detail.includes('未安装'), '移走坏卡后回到缺失', rowC.detail)
 
@@ -279,9 +294,7 @@ console.log('\n— 验收2：轻探分拣 缺失 vs 名片无效（永不绿） 
     {
       const wfDir2 = join(tmpHome, '.agents', 'skills', 'wayfinder')
       files.set(wfDir2 + '/.dir', 'dir')
-      let statusD1 = null
-      const dispatchD1 = dispatcherOf(box)
-      statusD1 = await callChain(dispatchD1, { cwd: tmpHome, lang: 'zh' })
+      const statusD1 = await callChain(dispatch, { cwd: tmpHome, lang: 'zh' })
       const rowD1 = statusD1 && statusD1.checks ? statusD1.checks.find(c=> c.key==='skill:wayfinder') : null
       check(rowD1 && rowD1.level==='bad', '目录在·SKILL.md 缺失 → 红牌（bad）', JSON.stringify(rowD1))
       check(rowD1 && /无效/.test(rowD1.detail), '目录在·SKILL.md 缺失 detail 含“无效”', rowD1 && rowD1.detail)
@@ -294,9 +307,7 @@ console.log('\n— 验收2：轻探分拣 缺失 vs 名片无效（永不绿） 
       const cardP3 = join(wfDir3, 'SKILL.md')
       files.set(cardP3, '---\nname: wayfinder\n---')
       blockedRead.add(cardP3)
-      let statusD2 = null
-      const dispatchD2 = dispatcherOf(box)
-      statusD2 = await callChain(dispatchD2, { cwd: tmpHome, lang: 'zh' })
+      const statusD2 = await callChain(dispatch, { cwd: tmpHome, lang: 'zh' })
       const rowD2 = statusD2 && statusD2.checks ? statusD2.checks.find(c=> c.key==='skill:wayfinder') : null
       check(rowD2 && rowD2.level==='bad', '名片存在但不可读 → 红牌（bad）', JSON.stringify(rowD2))
       check(rowD2 && /无效/.test(rowD2.detail), '名片不可读 detail 含“无效”', rowD2 && rowD2.detail)
@@ -345,31 +356,8 @@ console.log('\n— 验收3：标准根外有效副本 绿+来源行 —')
   }
   const subprocess2 = { async resolveExecutable(){return null}, spawn(){ return { done: Promise.resolve({exitCode:0}), collected:{stdout:{readFrom:()=>({text:''})}, stderr:{readFrom:()=>({text:''})}}, terminate(){} } } }
   const timer2 = { timeout: (a,b)=> (typeof a==='function'? setTimeout(a,b): new Promise(r=>setTimeout(r,a))) }
-  const box2 = {}
-  const ctx2 = {
-    get(k){
-      if(k==='skills') return skillsOffMock
-      if(k==='fs') return fsMock2
-      if(k==='platform') return platformStub2
-      if(k==='subprocess') return subprocess2
-      if(k==='timer') return timer2
-      if(k==='connection') return connectionStubOf(box2)
-      if(k==='sessions') return { get: ()=>null }
-      return undefined
-    },
-    effect: (fn)=>{ try{ const d=fn(); return typeof d==='function'?d:()=>{} } catch{return ()=>{}} },
-    set: ()=>{},
-  }
-  const hostUrl2 = new URL('../src/host/index.ts', import.meta.url)
-  const hostMod2 = await import(hostUrl2.href)
-  const mod2 = hostMod2.default ?? hostMod2
-  try { (mod2.apply ?? mod2).call(null, ctx2) } catch{}
-  await new Promise(r=> setTimeout(r,50))
-  let statusOff = null
-  {
-    const dispatch = dispatcherOf(box2)
-    statusOff = await callChain(dispatch, { cwd: tmpHome2, lang: 'zh' })
-  }
+  const dispatch2 = createSkillChainDispatch({ skills: skillsOffMock, fs: fsMock2, platform: platformStub2, timer: timer2 })
+  const statusOff = await callChain(dispatch2, { cwd: tmpHome2, lang: 'zh' })
   if (statusOff && Array.isArray(statusOff.checks)) {
     const row = statusOff.checks.find(c=> c.key==='skill:wayfinder')
     check(!!row, '找到 wayfinder 绿牌行（异处副本）')
@@ -436,33 +424,10 @@ console.log('\n— 验收3.5：多通道并联 — 注册表未命中时任一�
   }
   const subprocess5 = { async resolveExecutable(){return null}, spawn(){ return { done: Promise.resolve({exitCode:0}), collected:{stdout:{readFrom:()=>({text:''})}, stderr:{readFrom:()=>({text:''})}}, terminate(){} } } }
   const timer5 = { timeout: (a,b)=> (typeof a==='function'? setTimeout(a,b): new Promise(r=>setTimeout(r,a))) }
-  const box5 = {}
-  const ctx5 = {
-    get(k){
-      if(k==='skills') return skillsOffMiss5
-      if(k==='fs') return fsMock5
-      if(k==='platform') return platformStub5
-      if(k==='subprocess') return subprocess5
-      if(k==='timer') return timer5
-      if(k==='connection') return connectionStubOf(box5)
-      if(k==='sessions') return { get: ()=>null }
-      return undefined
-    },
-    effect: (fn)=>{ try{ const d=fn(); return typeof d==='function'?d:()=>{} } catch{return ()=>{}} },
-    set: ()=>{},
-  }
-  const hostUrl5 = new URL('../src/host/index.ts', import.meta.url)
-  const hostMod5 = await import(hostUrl5.href)
-  const mod5 = hostMod5.default ?? hostMod5
-  try{ (mod5.apply ?? mod5).call(null, ctx5) } catch{}
-  await new Promise(r=> setTimeout(r,50))
-  const call5 = async () => {
-    const dispatch = dispatcherOf(box5)
-    return await callChain(dispatch, { cwd: tmpHome5, lang: 'zh' })
-  }
+  const dispatch5 = createSkillChainDispatch({ skills: skillsOffMiss5, fs: fsMock5, platform: platformStub5, timer: timer5 })
+  const call5 = async () => await callChain(dispatch5, { cwd: tmpHome5, lang: 'zh' })
   const call5Plain = async () => {
-    const dispatch = dispatcherOf(box5)
-    const res = await dispatch('chain', { cwd: tmpHome5, lang: 'zh' })
+    const res = await dispatch5('chain', { cwd: tmpHome5, lang: 'zh' })
     return chainToRow(res)
   }
   // 5a：fs 通道可读的合法名片（mock 内存文件；真实盘上此刻已有同路径文件 → 任一命中即可）→ 绿 + 来源
@@ -557,30 +522,8 @@ console.log('\n— 验收3.6：BOM 名片 — Windows 编辑器另存的合法�
   }
   const subprocess6 = { async resolveExecutable(){return null}, spawn(){ return { done: Promise.resolve({exitCode:0}), collected:{stdout:{readFrom:()=>({text:''})}, stderr:{readFrom:()=>({text:''})}}, terminate(){} } } }
   const timer6 = { timeout: (a,b)=> (typeof a==='function'? setTimeout(a,b): new Promise(r=>setTimeout(r,a))) }
-  const box6 = {}
-  const ctx6 = {
-    get(k){
-      if(k==='skills') return skillsMiss6
-      if(k==='fs') return fsMock6
-      if(k==='platform') return platformStub6
-      if(k==='subprocess') return subprocess6
-      if(k==='timer') return timer6
-      if(k==='connection') return connectionStubOf(box6)
-      if(k==='sessions') return { get: ()=>null }
-      return undefined
-    },
-    effect: (fn)=>{ try{ const d=fn(); return typeof d==='function'?d:()=>{} } catch{return ()=>{}} },
-    set: ()=>{},
-  }
-  const hostUrl6 = new URL('../src/host/index.ts', import.meta.url)
-  const hostMod6 = await import(hostUrl6.href)
-  const mod6 = hostMod6.default ?? hostMod6
-  try{ (mod6.apply ?? mod6).call(null, ctx6) } catch{}
-  await new Promise(r=> setTimeout(r,50))
-  const call6 = async () => {
-    const dispatch = dispatcherOf(box6)
-    return await callChain(dispatch, { cwd: tmpHome6, lang: 'zh' })
-  }
+  const dispatch6 = createSkillChainDispatch({ skills: skillsMiss6, fs: fsMock6, platform: platformStub6, timer: timer6 })
+  const call6 = async () => await callChain(dispatch6, { cwd: tmpHome6, lang: 'zh' })
   // 6a：fs 通道读 BOM 名片 → 绿（旧代码此处误判「名片无效 · frontmatter invalid」）
   const cardKey6 = join(tmpHome6, '.agents', 'skills', 'wayfinder', 'SKILL.md')
   files6.set(cardKey6, bomContent)
@@ -638,37 +581,13 @@ console.log('\n— 验收4：等待态 有界推进 + 失效广播 + 封顶失�
     off(event, handler){ if(capturedHandler===handler) capturedHandler=null },
     trigger(){ if(capturedHandler) capturedHandler() }
   }
-  const box3 = {}
-  const ctx3 = {
-    get(k){
-      if(k==='skills') return skillsMock3
-      if(k==='fs') return fsMock3
-      if(k==='platform') return platformStub3
-      if(k==='subprocess') return { async resolveExecutable(){return null}, spawn(){ return { done: Promise.resolve({exitCode:0}), collected:{stdout:{readFrom:()=>({text:''})}, stderr:{readFrom:()=>({text:''})}}, terminate(){} } } }
-      if(k==='timer') return { timeout: (a,b)=> (typeof a==='function'? setTimeout(a,b): new Promise(r=>setTimeout(r,a))) }
-      if(k==='connection') return connectionStubOf(box3)
-      if(k==='sessions') return { get: ()=>null }
-      return undefined
-    },
-    effect: (fn)=>{ try{ const d=fn(); return typeof d==='function'?d:()=>{} } catch{return ()=>{}} },
-    set: ()=>{},
-  }
-  const hostUrl3 = new URL('../src/host/index.ts', import.meta.url)
-  const hostMod3 = await import(hostUrl3.href)
-  const mod3 = hostMod3.default ?? hostMod3
-  try{ (mod3.apply ?? mod3).call(null, ctx3) } catch{}
-  await new Promise(r=> setTimeout(r,50))
+  const timer3 = { timeout: (a,b)=> (typeof a==='function'? setTimeout(a,b): new Promise(r=>setTimeout(r,a))) }
+  const dispatch3 = createSkillChainDispatch({ skills: skillsMock3, fs: fsMock3, platform: platformStub3, timer: timer3 })
   // 连续 force 调用 4 次，验证前 3 pending，第 4 bad 且携带原文
-  const getStatus = async () => {
-    const dispatch = dispatcherOf(box3)
-    if (!dispatch) return null
-    return await callChain(dispatch, { cwd: tmpHome3, lang: 'zh' })
-  }
+  const getStatus = async () => await callChain(dispatch3, { cwd: tmpHome3, lang: 'zh' })
   // #284 断链回归：广播后【无 force】一次 chain 亦须全量重判（callChain 固定 force 仅用于显式刷新路径；此处直接 dispatch）
   const getStatusPlain = async () => {
-    const dispatch = dispatcherOf(box3)
-    if (!dispatch) return null
-    const res = await dispatch('chain', { cwd: tmpHome3, lang: 'zh' })
+    const res = await dispatch3('chain', { cwd: tmpHome3, lang: 'zh' })
     return chainToRow(res)
   }
   let s1 = await getStatus()

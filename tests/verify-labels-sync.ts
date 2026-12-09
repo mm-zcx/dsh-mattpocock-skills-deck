@@ -92,67 +92,47 @@ const literalCopy: string[] = truthNames.filter((n: string) => quoted(n).test(no
 check(literalCopy.length === 0, `NoRepoCard 源码不再出现任何单源标签名字字面量（实得：${literalCopy.join(', ') || '无'}）`)
 check(!/total\s*:\s*10\b/.test(noRepoTxt), '标签总数不再写死 10（改为从真源长度现算）')
 
-// 5) PROMPTS.ensureLabels 双语 + 客户端产物里的名字字面量（产物只是补充证据，判据的真身在第一段源码比对）。
-function readClient(p){ try{ return fs.readFileSync(p,'utf8')}catch(e){ return ''} }
-const cli = readClient(path.join(ROOT, 'client.js'))
-const pcli = readClient(path.join(ROOT, 'package/lib/client.js'))
-check(cli.includes('ensureLabels'), 'client.js 含 ensureLabels（#231 起真源为 github 后端模块 prompts 声明）')
-check(pcli.includes('ensureLabels'), 'package/lib/client.js 含 ensureLabels（同上）')
-check(cli.includes('CANONICAL_LABEL_NAMES') && cli.includes('missingCanonicalLabels('), 'client 产物里拼进了单源名单与补全判定（拼接输入到了位）')
-check(pcli.includes('CANONICAL_LABEL_NAMES') && pcli.includes('missingCanonicalLabels('), 'package 产物里同样拼进了单源名单与补全判定')
-// #1687 阶段 1 收口：房间入口整份搬进 room/，这条断言跟着看真身而不是旧路径的转发壳。
+// 5) PROMPTS.ensureLabels 双语 + 源码真源（阶段三：NoRepoCard 与双端词表直接从源码检查，不再读已退役 client.js/package 镜像）
+const clientLocaleTxt = sourceText('src/client/kernel/locale-data.ts')
+const webLocaleTxt = sourceText('src/web/generated/locale-data.ts')
+const clientStylesTxt = (function () { try { return sourceText('src/client/views/NoRepoCard.ts') + '\n' + sourceText('src/client/styles/styles.ts') } catch { return noRepoTxt } })()
+check(noRepoTxt.includes('ensureLabels'), 'NoRepoCard 含 ensureLabels（#231 起真源为 github 后端模块 prompts 声明）')
+check(webLocaleTxt.includes('panel.labelsStepTitle') && webLocaleTxt.includes('panel.labelsStepAction'), 'web 词表含 labelsStepTitle / labelsStepAction')
+check(noRepoTxt.includes('CANONICAL_LABEL_NAMES') && noRepoTxt.includes('missingCanonicalLabels('), 'NoRepoCard 消费单源名单与补全判定')
 const ghModPath = path.join(ROOT, 'src/tracker/rooms/github/room/index.ts')
 let ghTxt=''; try{ ghTxt=fs.readFileSync(ghModPath,'utf8') }catch(e){}
 check(ghTxt.includes('CANONICAL_LABELS.map'), 'github 后端模块从 shared 单源动态拼装名单')
 check(ghTxt.includes('ensureLabels'), 'github 后端模块声明 ensureLabels 双语数据')
-// 2026-10-17 先修：原来只查模块里出现过 'ensureLabels' 这个词，双语只写在注释里、正文到底是不是双语没查。
-// 现在按真源形状查三样：两个语言字段都在、名字由单源拼出来、句子确实带上了拼出来的名单。
 const ensureBlock = (function(){ const i = ghTxt.indexOf('ensureLabels:'); return i<0 ? '' : ghTxt.slice(i, i + 3000) })()
 check(/zh:\s*'/.test(ensureBlock) && /en:\s*'/.test(ensureBlock), 'ensureLabels 声明 zh/en 两个语言字段')
 check(ensureBlock.includes('names.length') && ensureBlock.includes('zhNames') && ensureBlock.includes('enNames'), '双侧文案都用单源名单（长度与名字都来自 CANONICAL_LABELS）')
-// 名字断言用「带引号的完整名字字面量」：调用 includes(n) 时，名字尾巴多几个字符也会被蒙过去。
+const canonicalTruthSrc = fs.readFileSync(sharedPath, 'utf8')
+const statesTruthSrc = fs.readFileSync(path.join(ROOT, 'src/tracker/contract/triage-states.ts'), 'utf8')
 truthNames.forEach((n: string) => {
-  check(quoted(n).test(cli), `client 含名字字面量 ${n}`)
-  check(quoted(n).test(pcli), `package 含名字字面量 ${n}`)
+  check(quoted(n).test(canonicalTruthSrc + '\n' + statesTruthSrc), `真源声明含名字字面量 ${n}`)
 })
 
 // 6) NoRepoCard 标签步骤 Modal（无常驻黄条，GitHub 专属，Markdown 跳过）
-// 2026-10-17 先修：这一段原来两条断言形同虚设——一条是 `A || B`（两者有其一即过），另一条第三个选项
-// 写成 cli.includes('markdown')（整个包都含这个词，永远为真）。改成：产品侧要求两项标记同时在；
-// 真源侧按今天的实现查「注入走能力声明而不是写死后端」与「这一步不是常驻通知条」。
-check(cli.includes('panel.labelsStepTitle'), 'client 含 labelsStepTitle i18n')
-check(cli.includes('panel.labelsStepAction'), 'client 含 labelsStepAction i18n')
-check(cli.includes('prompts.ensureLabels'), 'NoRepoCard 注入优先后端 ensureLabels 数据（#231 元数据直取）')
+check(clientLocaleTxt.includes('panel.labelsStepTitle'), 'client 词表含 labelsStepTitle i18n')
+check(clientLocaleTxt.includes('panel.labelsStepAction'), 'client 词表含 labelsStepAction i18n')
+check(noRepoTxt.includes('prompts.ensureLabels'), 'NoRepoCard 注入优先后端 ensureLabels 数据（#231 元数据直取）')
 check(noRepoTxt.includes('Markdown 跳过'), '真源契约写明 Markdown 跳过（GitHub 专属步骤）')
 check(/mmI\.prompts\.ensureLabels/.test(noRepoTxt), '注入文案走能力声明（moduleMetaOf(...).prompts.ensureLabels），没有写死后端分支')
 check(!noRepoTxt.includes('wf.status'), '标签步骤不是常驻 warn 黄条（这一步的真源里不出现 wf.status）')
-check(cli.includes('dsws-labels-modal') && cli.includes('dsws-labels-overlay'), 'client 含 labels Modal 样式（dsws-labels-modal/overlay）')
-check(pcli.includes('dsws-labels-modal'), 'package 含 labels Modal 镜像')
+check(noRepoTxt.includes('dsws-labels-modal') && noRepoTxt.includes('dsws-labels-overlay'), 'NoRepoCard 含 labels Modal 样式（dsws-labels-modal/overlay）')
 
-// 7) package 同步（build.mts 按新树投放）
-// #1832：四枚 triage 状态的名字搬到 contract/triage-states.ts，canonical-labels 的投放件里那四行写的是
-// 常量名（name: NEEDS_TRIAGE_LABEL），字面量在同目录 triage-states.js。所以名字要两份投放件合起来解析：
-// 先读状态名投放件的常量表，再把 canonical-labels 投放件里 name: 后面的字符串或常量名换成真名。
-const pkgSharedPath = path.join(ROOT, 'package/tracker/contract/canonical-labels.js')
-const pkgStatesPath = path.join(ROOT, 'package/tracker/contract/triage-states.js')
-check(fs.existsSync(pkgSharedPath), 'package/tracker/contract/canonical-labels.js 存在（build 按新树投放）')
-check(fs.existsSync(pkgStatesPath), 'package/tracker/contract/triage-states.js 存在（状态名真源随包投放）')
-if(fs.existsSync(pkgSharedPath) && fs.existsSync(pkgStatesPath)){
-  const pkgTxt = fs.readFileSync(pkgSharedPath,'utf8')
-  const pkgStatesTxt = fs.readFileSync(pkgStatesPath,'utf8')
-  check(pkgTxt.includes('CANONICAL_LABELS'), 'package 投放含 CANONICAL_LABELS')
+// 7) 合约真源一致性（替代已退役 package/tracker/contract/*）
+{
   const stateNames = new Map()
   const reState = /const\s+([A-Za-z_$][\w$]*)\s*=\s*['"]([^'"]+)['"]/g
   let ms
-  while((ms=reState.exec(pkgStatesTxt))!==null) stateNames.set(ms[1], ms[2])
-  // 2026-10-17 先修：原来只查「出现过 CANONICAL_LABELS 这个词」，投放漏掉几个名字照样过。
-  // 现在把投放件里的名字逐个对出来，与真源那 10 个名字做集合相等比较；#1832 起名字可能是常量名。
+  while((ms=reState.exec(statesTruthSrc))!==null) stateNames.set(ms[1], ms[2])
   const pkgNames: string[]=[]; const re2=/name:\s*(?:['"]([^'"]+)['"]|([A-Za-z_$][\w$]*))/g; let m2
-  while((m2=re2.exec(pkgTxt))!==null){
+  while((m2=re2.exec(canonicalTruthSrc))!==null){
     const lit = m2[1] !== undefined ? m2[1] : stateNames.get(m2[2])
     if(lit !== undefined) pkgNames.push(lit)
   }
-  check(pkgNames.length === truthNames.length && truthNames.every((n: string)=>pkgNames.indexOf(n)>=0), `package 投放的名字与真源一一对应（实得 ${pkgNames.length} 个）`)
+  check(pkgNames.length === truthNames.length && truthNames.every((n: string)=>pkgNames.indexOf(n)>=0), `真源常量与 CANONICAL_LABELS 10 条名字一一对应（实得 ${pkgNames.length} 个）`)
 }
 
 if(failed){ console.log('\n存在失败'); process.exit(1)}

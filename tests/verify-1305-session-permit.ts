@@ -171,8 +171,8 @@ async function main() {
   }
   // I：host.start 启动头带上插件版本号；读不到就不写这一格
   {
-    const rc: any = await imp('src/host/rpcChannel.js')
-    const ver = String(rc.readServingPackageVersion() || '')
+    const envPort: any = await imp('src/server/ports/env-port.ts')
+    const ver = String(envPort.createRuntimeEnv({ pluginRoot: ROOT, dataDir: mkTemp() }).pluginVersion || '')
     const pkgVer = String(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version || '')
     check(ver.length > 0 && ver === pkgVer, 'I 版本号只有一个出口，读到的就是这份插件清单里的版本（' + pkgVer + '）', ver)
     const { createLogFromPackage } = await imp('src/host/logFromPackage.js')

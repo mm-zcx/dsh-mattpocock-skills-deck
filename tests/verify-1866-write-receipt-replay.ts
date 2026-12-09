@@ -328,8 +328,9 @@ async function main(): Promise<void> {
     check(wiring.indexOf('recordWriteReceipt') >= 0, 'F1 补行件的装配处把写回执落库接进去（patch-wiring.ts）')
     const rowPatch = readFileSync(path.join(process.cwd(), 'src', 'refresh', 'rooms', 'host', 'row-patch.ts'), 'utf8')
     check(rowPatch.indexOf('receipt: d.recordWriteReceipt') >= 0, 'F2 写回执那条取数路把落库交下去（row-patch.ts）')
-    const hostIndex = readFileSync(path.join(process.cwd(), 'src', 'host', 'index.ts'), 'utf8')
-    check(hostIndex.indexOf('getSnapshotLibrary') >= 0, 'F3 宿主把快照库门面注入刷新装配（src/host/index.ts）')
+    const assemblySrc = readFileSync(path.join(process.cwd(), 'src', 'server', 'assembly.ts'), 'utf8')
+    check(assemblySrc.indexOf('getSnapshotLibrary') >= 0 && assemblySrc.indexOf('snapshotLibraryFull') >= 0,
+      'F3 Sidecar 装配点把快照库门面注入刷新装配（src/server/assembly.ts）')
 
     printGateResult(GATE, total, failed)
   } finally {

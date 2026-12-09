@@ -366,14 +366,17 @@ const cardIds = (html: string) => (html.match(/id="m2-default-100-(\d+)"/g) || [
     'K5 身份标记排在标题文字前面（同一行在左）', [mapHtml.indexOf('m2v2-id'), mapHtml.indexOf('m2v2-title-txt')])
 }
 
-// ---- G 构建产物：这页与投影函数确实在 package/lib/client.js 里（构建没跟上源码时判红） ----
+// ---- G 源码与原生/过渡产物对齐：地图详情 V2 页、子票投影与档案区样式在真源与当前产物里 ----
 {
-  const bundlePath = path.join(ROOT, 'package', 'lib', 'client.js')
-  const bundle = fs.existsSync(bundlePath) ? fs.readFileSync(bundlePath, 'utf8') : ''
-  check(bundle.length > 0, 'G1 构建产物 package/lib/client.js 在盘上')
-  check(bundle.indexOf('function MapDetailV2Page(') >= 0, 'G2 产物里有地图详情 V2 页')
-  check(bundle.indexOf('function ticketFeedOf(') >= 0 && bundle.indexOf('function mergeTicketRows(') >= 0, 'G3 产物里有子票投影与增量合并')
-  check(bundle.indexOf('m2v2-profile') >= 0, 'G4 产物里有地图档案区样式与结构')
+  const pageSrc = fs.readFileSync(path.join(ROOT, 'src/client/views/mapDetailV2/view/MapDetailV2Page.ts'), 'utf8')
+  const feedWebSrc = fs.readFileSync(path.join(ROOT, 'src/web/features/map-v2/model/ticketFeed.ts'), 'utf8')
+  const styleSrc = fs.readFileSync(path.join(ROOT, 'src/client/views/mapDetailV2/view/skin/MapDetailV2Styles.ts'), 'utf8')
+  const legacyBundlePath = path.join(ROOT, 'sidecars/deck_pane/index.html')
+  const legacyBundle = fs.existsSync(legacyBundlePath) ? fs.readFileSync(legacyBundlePath, 'utf8') : ''
+  check(legacyBundle.length > 0, 'G1 legacy 单页产物 sidecars/deck_pane/index.html 在盘上')
+  check(pageSrc.indexOf('function MapDetailV2Page(') >= 0 && legacyBundle.indexOf('m2v2-feed') >= 0, 'G2 源码含 MapDetailV2Page 且 legacy 产物含地图详情 V2 渲染流（m2v2-feed）')
+  check(feedWebSrc.indexOf('function ticketFeedOf(') >= 0 && feedWebSrc.indexOf('function mergeTicketRows(') >= 0, 'G3 原生前端 src/web/features/map-v2/model/ticketFeed.ts 里有子票投影与增量合并')
+  check(styleSrc.indexOf('m2v2-profile') >= 0 && legacyBundle.indexOf('m2v2-profile') >= 0, 'G4 源码与 legacy 产物里有地图档案区样式与结构')
 }
 
 console.log('')

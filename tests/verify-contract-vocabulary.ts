@@ -44,10 +44,10 @@ let failed = false
 let total = 0
 const check = (ok: unknown, msg: string): void => { total += 1; console.log((ok ? '  PASS ' : '  FAIL ') + msg); if (!ok) failed = true }
 
-/** 值扫生产代码三棵树（#1426 起加 src/refresh：宿主房代码搬进新家，产出的值住在那里）。 */
-const VALUE_DIRS = ['src/host', 'src/client', 'src/refresh']
-/** 名字扫这四棵：生产代码 + 测试与门禁。 */
-const NAME_DIRS = ['src/host', 'src/client', 'src/refresh', 'tests']
+/** 值扫生产代码六棵树（#1426 加 src/refresh；阶段一~三加 src/server、src/mcp、src/web）。 */
+const VALUE_DIRS = ['src/host', 'src/client', 'src/refresh', 'src/server', 'src/mcp', 'src/web']
+/** 名字扫生产代码与测试门禁全树。 */
+const NAME_DIRS = ['src/host', 'src/client', 'src/refresh', 'src/server', 'src/mcp', 'src/web', 'tests']
 /** 契约层就是整棵 src/shared（共享词汇表）加整棵 src/refresh（刷新机制的新家，#1425 起）。 */
 const CONTRACT_DIRS = ['src/shared', 'src/refresh']
 /** 本门禁自己的文件：扫描时要跳过（它必然写出待查的名字，算成读者就是自证）。 */
@@ -235,9 +235,9 @@ async function main() {
 
   // #719 那两个事件的名字与判定函数不许回来（这一票就是为它们做的，单独立一条更直白）。
   // 2026-10-19 第三阶段起共享层产物住仓库根的 .build/shared/，所以这里查的是产物位。
-  const syncText = stripComments(fs.readFileSync(path.join(ROOT, '.build', 'shared', 'tracker', 'sync.js'), 'utf8'))
+  const syncText = stripComments(fs.readFileSync(path.join(ROOT, 'src', 'shared', 'tracker', 'sync.ts'), 'utf8'))
   check(!/SOURCE_GH_CREATE|SOURCE_GH_EDIT|SOURCE_CLAIM|SOURCE_INDEX_DIRTY|needProbeSource/.test(syncText),
-    '四个事件源常量与 needProbeSource 已从共享层产物（.build/shared/tracker/sync.js）删掉')
+    '四个事件源常量与 needProbeSource 已从共享层真源（src/shared/tracker/sync.ts）删掉')
 
   // #719 删掉的六个来源标注不许回来（它们的产物第一行已经有机器生成的 AUTO-GENERATED 包头）。
   // 这一次查的是构建产物，所以仍然只看 .js：源码 .ts 里那六行以注释形式留着（「这里原来有一行
@@ -245,9 +245,12 @@ async function main() {
   // 产物落点：2026-10-19 起从 src/shared/refresh/ 搬到 .build/shared/refresh/，扫描根跟着搬过一次；
   // #1425 起真源搬进 src/refresh/，产物跟着住 .build/refresh/，扫描根再跟着搬一次。
   const goneSources = ['ATTENTION_SOURCE', 'BACKOFF_SOURCE', 'CHAIN_SOURCE', 'CREATE_WRITE_SOURCE', 'DELTA_SOURCE', 'IDEMPOTENCY_SOURCE']
-  const refreshJs = walk(path.join(ROOT, '.build', 'refresh'), []).filter((f) => f.endsWith('.js')).map((f) => fs.readFileSync(f, 'utf8')).join('\n')
-  const back = goneSources.filter((n) => new RegExp('export const ' + n + '\\b').test(refreshJs))
-  check(back.length === 0, '六个没有读者的来源标注已从产物里删掉（' + goneSources.length + ' 个里找回了 ' + back.length + ' 个' + (back.length ? '：' + back.join('、') : '') + '）')
+  const refreshCode = walk(path.join(ROOT, 'src', 'refresh'), [])
+    .filter((f) => f.endsWith('.ts'))
+    .map((f) => stripComments(fs.readFileSync(f, 'utf8')))
+    .join('\n')
+  const back = goneSources.filter((n) => new RegExp('export const ' + n + '\\b').test(refreshCode))
+  check(back.length === 0, '六个没有读者的来源标注已从源码里删掉（' + goneSources.length + ' 个里找回了 ' + back.length + ' 个' + (back.length ? '：' + back.join('、') : '') + '）')
 
   // 反证：合成一份常量清单，两种死法各验一次，同一个判据必须判红；两种活法不许误判。
   const fake = [

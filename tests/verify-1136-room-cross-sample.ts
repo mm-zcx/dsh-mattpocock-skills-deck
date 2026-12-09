@@ -54,7 +54,7 @@ if (preexisting.length) {
     writeFileSync(
       sameAbs,
       '// 临时探针（#1136 负控，跑完即删）：同房间引用，不该被判红\n' +
-        "import { describe } from './repo.js'\n" +
+        "import { describe } from './model/repo.js'\n" +
         'export const zzProbeSame = describe\n',
       'utf8'
     )
@@ -80,7 +80,7 @@ if (preexisting.length) {
     // 负控成立的前提是「同一个目录里的新文件确实进了图」——正控已经证明了这一点（探针被抓到），
     // 所以同房探针没出现在 FAIL 行里，才算真的没被误伤，而不是没被看见。
     const sameFailed = lines.some((l) => l.trim().startsWith('FAIL') && l.includes('zz-1136-probe-same.ts'))
-    check(!sameFailed, '负控：同房间引用（' + SAME_REL + ' 引 ./repo.js）不许被判红')
+    check(!sameFailed, '负控：同房间引用（' + SAME_REL + ' 引 ./model/repo.js）不许被判红')
 
     const greenLine = lines.filter((l) => l.includes('引用方向门禁') || l.includes('新增方向违规'))
     if (run.status !== 0) {

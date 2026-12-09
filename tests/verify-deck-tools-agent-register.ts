@@ -16,6 +16,8 @@
 // 本文件不联网、不读 DSH 安装目录、不依赖档案里装没装包：
 // 工具定义用桩，工具表用桩，defineTool 用桩；真定义只读“形状”（名字与参数），不执行。
 const path = require('path')
+const fs = require('fs')
+const os = require('os')
 const { pathToFileURL } = require('url')
 
 const ROOT = path.resolve(__dirname, '..')
@@ -121,7 +123,85 @@ async function main() {
   let agent = null
   try { agent = await imp('src/deck/registration/register-options.ts') } catch (e) {
     check(false, '注册帮助模块可加载（src/deck/registration/register-options.ts）')
-    console.log('\n' + total + ' 条断言，' + (failed ? '失败' : '通过'))
+    // ── 8. MCP Server 真实工具表直连（阶段三：createThinMcpServer + InMemoryTransport + 桩 ipcClient）──
+  {
+    const { Client } = await import('@modelcontextprotocol/sdk/client/index.js')
+    const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js')
+    const { createThinMcpServer } = await imp('src/mcp/server.ts')
+    const tmpDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-mcp-reg-'))
+    const execCalls = []
+    const mcp = createThinMcpServer({
+      pluginRoot: ROOT,
+      dataDir: tmpDataDir,
+      homeDir: tmpDataDir,
+      stderrWrite: () => {},
+      ipcClient: {
+        async execDeckTool(req) {
+          execCalls.push(req)
+          if (req.tool === 'deck_map_link') {
+            return { ok: false, error: { code: 'execution_failed', message: '桩后端异常' } }
+          }
+          return {
+            ok: true,
+            data: {
+              content: [{ type: 'text', text: '桩回包：' + req.tool }],
+              structuredContent: { status: 'ok', text: '桩回包：' + req.tool, data: { echo: req.args } },
+            },
+          }
+        },
+        async readStatusBar() {
+          return {
+            ok: true,
+            data: {
+              cwd: tmpDataDir,
+              workspaceName: 'tmp',
+              backendId: 'markdown',
+              counts: { ready: 0, bugs: 0, diagnostics: 0, checksPassed: 0, checksTotal: 0 },
+              updatedAt: Date.now(),
+              degraded: false,
+            },
+          }
+        },
+        async mutatePrefs() { return { ok: true, data: { prefs: {} } } },
+        async checkHealth() { return { ok: true, data: { ok: true } } },
+        async getStatus() { return { connected: true, reachable: true } },
+      },
+    })
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+    const client = new Client({ name: 'verify-deck-tools-reg', version: '1.0.0' }, { capabilities: {} })
+    try {
+      await Promise.all([mcp.server.connect(serverTransport), client.connect(clientTransport)])
+      const listed = await client.listTools()
+      const mcpNames = (listed.tools || []).map((t) => t.name)
+      check(TEN_NAMES.every((n) => mcpNames.indexOf(n) >= 0), 'MCP listTools 注册齐十个 deck_* 工具')
+      check(mcpNames.indexOf('suggest_next_steps') >= 0 && mcpNames.indexOf('deck_status_bar') >= 0,
+        'MCP listTools 同时包含 suggest_next_steps 与 deck_status_bar')
+      for (const d of seven) {
+        const mt = listed.tools.find((t) => t.name === d.name)
+        const probs = []
+        if (mt) rawSubsetLegal(mt.inputSchema, 'mcp.' + d.name + '.inputSchema', probs)
+        check(!!mt && mt.description === d.description && probs.length === 0,
+          'MCP 工具 ' + d.name + ' 描述一致且 inputSchema 过原生子集' + (probs.length ? '（' + probs.join('；') + '）' : ''))
+      }
+      const okCall = await client.callTool({ name: 'deck_issue_create', arguments: { cwd: tmpDataDir, title: '演示票', kind: 'issue' } })
+      check(okCall && !okCall.isError && okCall.structuredContent && okCall.structuredContent.status === 'ok',
+        'MCP callTool(deck_issue_create) 转发到 ipcClient.execDeckTool 并保留 cwd 剥离后入参')
+      check(execCalls.length === 1 && execCalls[0].cwd === tmpDataDir && execCalls[0].args.title === '演示票' && !Object.hasOwn(execCalls[0].args, 'cwd'),
+        'MCP 转发给 execDeckTool 时参数完整且 cwd 已剥离进独立字段')
+      const errCall = await client.callTool({ name: 'deck_map_link', arguments: { cwd: tmpDataDir, key: '01' } })
+      check(errCall && errCall.isError === true && Array.isArray(errCall.content) && String(errCall.content[0]?.text || '').includes('桩后端异常'),
+        'MCP 后端失败时诚实返回 isError 信封，不抛翻服务')
+      const noCwdCall = await client.callTool({ name: 'deck_context', arguments: {} })
+      check(noCwdCall && noCwdCall.structuredContent && noCwdCall.structuredContent.status === 'unsupported',
+        'MCP 缺 cwd 时诚实返回 unsupported/no-session-context')
+    } finally {
+      try { await client.close() } catch {}
+      try { await mcp.close() } catch {}
+      fs.rmSync(tmpDataDir, { recursive: true, force: true })
+    }
+  }
+
+  console.log('\n' + total + ' 条断言，' + (failed ? '失败' : '通过'))
     process.exit(1)
   }
   check(agent && typeof agent.buildAgentToolOptions === 'function', '交出 buildAgentToolOptions（定义 → 注册选项）')
@@ -152,11 +232,20 @@ async function main() {
   const seven = []
   for (const f of toolFiles) seven.push((await imp(f)).definition)
   check(seven.map((d) => d.name).join(',') === TEN_NAMES.join(','), '十个真定义名字齐且顺序与装配口一致')
-  // 真实现直引（仓库开发依赖，与线上同版本）：官方编译与原生判定都不拿桩冒充。
-  const realTools = await imp('node_modules/@deepseek-ai/dsh-tools/lib/index.js')
-  const realDefineTool = realTools.defineTool
-  const realAssert = realTools.assertSupportedJsonSchema
-  check(typeof realDefineTool === 'function' && typeof realAssert === 'function', '真实现可加载（官方编译与原生判定都用它）')
+  // 原生 Schema 与定义装配校验器（阶段三移除 @deepseek-ai/dsh-tools 依赖后保持同一原生 JSON Schema 子集契约）。
+  const realAssert = (schema) => {
+    const probs = []
+    rawSubsetLegal(schema, 'schema', probs)
+    if (probs.length > 0) throw new Error(probs.join('; '))
+  }
+  const realDefineTool = (cfg) => ({
+    name: cfg.name,
+    description: cfg.description,
+    parameters: cfg.parameters,
+    output: cfg.output,
+    execute: cfg.execute,
+  })
+  check(typeof realDefineTool === 'function' && typeof realAssert === 'function', '本地 Schema 判定与工具定义装配器就绪')
   const requiredOf = { deck_issue_create: ['title', 'kind'], deck_issue_get: ['key'], deck_map_snapshot: ['key'], deck_issue_patch: ['key'], deck_issue_report: ['key'], deck_map_plan_create: ['title', 'children'] }
   for (const d of seven) {
     const opt = agent.buildAgentToolOptions(d)
@@ -341,6 +430,84 @@ async function main() {
   try { row.apply({}) } catch (e) { noSvcCrashed = e }
   check(!!noSvcCrashed && String((noSvcCrashed && noSvcCrashed.message) || '').indexOf('工具服务不在') >= 0,
     '工具服务不在行就明说失败（不静默，装配面看得见）')
+
+  // ── 8. MCP Server 真实工具表直连（阶段三：createThinMcpServer + InMemoryTransport + 桩 ipcClient）──
+  {
+    const { Client } = await import('@modelcontextprotocol/sdk/client/index.js')
+    const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js')
+    const { createThinMcpServer } = await imp('src/mcp/server.ts')
+    const tmpDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-mcp-reg-'))
+    const execCalls = []
+    const mcp = createThinMcpServer({
+      pluginRoot: ROOT,
+      dataDir: tmpDataDir,
+      homeDir: tmpDataDir,
+      stderrWrite: () => {},
+      ipcClient: {
+        async execDeckTool(req) {
+          execCalls.push(req)
+          if (req.tool === 'deck_map_link') {
+            return { ok: false, error: { code: 'execution_failed', message: '桩后端异常' } }
+          }
+          return {
+            ok: true,
+            data: {
+              content: [{ type: 'text', text: '桩回包：' + req.tool }],
+              structuredContent: { status: 'ok', text: '桩回包：' + req.tool, data: { echo: req.args } },
+            },
+          }
+        },
+        async readStatusBar() {
+          return {
+            ok: true,
+            data: {
+              cwd: tmpDataDir,
+              workspaceName: 'tmp',
+              backendId: 'markdown',
+              counts: { ready: 0, bugs: 0, diagnostics: 0, checksPassed: 0, checksTotal: 0 },
+              updatedAt: Date.now(),
+              degraded: false,
+            },
+          }
+        },
+        async mutatePrefs() { return { ok: true, data: { prefs: {} } } },
+        async checkHealth() { return { ok: true, data: { ok: true } } },
+        async getStatus() { return { connected: true, reachable: true } },
+      },
+    })
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+    const client = new Client({ name: 'verify-deck-tools-reg', version: '1.0.0' }, { capabilities: {} })
+    try {
+      await Promise.all([mcp.server.connect(serverTransport), client.connect(clientTransport)])
+      const listed = await client.listTools()
+      const mcpNames = (listed.tools || []).map((t) => t.name)
+      check(TEN_NAMES.every((n) => mcpNames.indexOf(n) >= 0), 'MCP listTools 注册齐十个 deck_* 工具')
+      check(mcpNames.indexOf('suggest_next_steps') >= 0 && mcpNames.indexOf('deck_status_bar') >= 0,
+        'MCP listTools 同时包含 suggest_next_steps 与 deck_status_bar')
+      for (const d of seven) {
+        const mt = listed.tools.find((t) => t.name === d.name)
+        const probs = []
+        if (mt) rawSubsetLegal(mt.inputSchema, 'mcp.' + d.name + '.inputSchema', probs)
+        check(!!mt && mt.description === d.description && probs.length === 0,
+          'MCP 工具 ' + d.name + ' 描述一致且 inputSchema 过原生子集' + (probs.length ? '（' + probs.join('；') + '）' : ''))
+      }
+      const okCall = await client.callTool({ name: 'deck_issue_create', arguments: { cwd: tmpDataDir, title: '演示票', kind: 'issue' } })
+      check(okCall && !okCall.isError && okCall.structuredContent && okCall.structuredContent.status === 'ok',
+        'MCP callTool(deck_issue_create) 转发到 ipcClient.execDeckTool 并保留 cwd 剥离后入参')
+      check(execCalls.length === 1 && execCalls[0].cwd === tmpDataDir && execCalls[0].args.title === '演示票' && !Object.hasOwn(execCalls[0].args, 'cwd'),
+        'MCP 转发给 execDeckTool 时参数完整且 cwd 已剥离进独立字段')
+      const errCall = await client.callTool({ name: 'deck_map_link', arguments: { cwd: tmpDataDir, key: '01' } })
+      check(errCall && errCall.isError === true && Array.isArray(errCall.content) && String(errCall.content[0]?.text || '').includes('桩后端异常'),
+        'MCP 后端失败时诚实返回 isError 信封，不抛翻服务')
+      const noCwdCall = await client.callTool({ name: 'deck_context', arguments: {} })
+      check(noCwdCall && noCwdCall.structuredContent && noCwdCall.structuredContent.status === 'unsupported',
+        'MCP 缺 cwd 时诚实返回 unsupported/no-session-context')
+    } finally {
+      try { await client.close() } catch {}
+      try { await mcp.close() } catch {}
+      fs.rmSync(tmpDataDir, { recursive: true, force: true })
+    }
+  }
 
   console.log('\n' + total + ' 条断言，' + (failed ? '失败' : '通过'))
   process.exit(failed ? 1 : 0)

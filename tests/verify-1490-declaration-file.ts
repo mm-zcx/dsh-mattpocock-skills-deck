@@ -26,7 +26,7 @@ const { markdownModule } = require('../src/tracker/rooms/markdown/index.ts')
 
 const ROOT: string = path.resolve(__dirname, '..')
 const MANIFEST: string = path.join(ROOT, 'tests/bundled-skills-upstream-hashes.json')
-const BUNDLED: string = path.join(ROOT, 'package/bundled-skills')
+const BUNDLED: string = path.join(ROOT, 'skills')
 const VERSION_FILE: string = path.join(BUNDLED, 'VERSION')
 // 声明里点名的那份本地模板；同时在随包清单里按下述相对路径查哈希。
 const TEMPLATE_REL: string = 'setup-matt-pocock-skills/issue-tracker-local.md'
@@ -124,7 +124,7 @@ function main(): void {
   const expected: string = manifest.files ? manifest.files[TEMPLATE_REL] : ''
   check(typeof expected === 'string' && expected.length === 64,
     '基线里有随包模板 ' + TEMPLATE_REL + ' 的哈希（缺了说明本门禁没有可比对的原文）')
-  check(fs.existsSync(TEMPLATE_ABS), '随包模板文件真实存在：package/bundled-skills/' + TEMPLATE_REL)
+  check(fs.existsSync(TEMPLATE_ABS), '随包模板文件真实存在：skills/' + TEMPLATE_REL)
   if (fs.existsSync(TEMPLATE_ABS) && typeof expected === 'string') {
     const raw: string = fs.readFileSync(TEMPLATE_ABS, 'utf8')
     const actual: string = sha256Text(raw)

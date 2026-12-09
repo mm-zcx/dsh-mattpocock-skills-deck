@@ -179,40 +179,93 @@ function makeSkills() { return { async get() { return undefined }, async list() 
 // 动态 import('./publishFlow.js') 在 new Function 里没有模块基址（Cannot find module ... from [eval]），
 // 所以走标准分发通道。
 async function loadPlugin(services) {
-  const modRaw = await import('../package/lib/index.js')
-  const mod = modRaw.default ?? modRaw
-  let route = null
-  const connection = {
-    fetch: { register: (r) => { if (r && r.path === '/api/dsws') route = r; return () => {} } },
+  const { createPlatformChannel } = await import('../src/host/platformChannel.js')
+  const { createRepoKeys } = await import('../src/refresh/rooms/host/git-execution.js')
+  const { createLedger } = await import('../src/refresh/rooms/host/quota-ledger.js')
+  const { createSessionOpener } = await import('../src/refresh/rooms/host/session-opener.js')
+  const { loadGithubHostExtras } = await import('../src/tracker/registry/builtins.js')
+  const { createPublishFlow } = await import('../src/host/publishFlow.js')
+  const { canonicalWorkspaceKey } = await import('../src/host/workspaceKey.js')
+
+  const DEFAULT_CWD = ''
+  const logCtx = { isEnabled: () => false, fire: () => {} }
+  const parseGithubRepo = (url) => {
+    const s = String(url || '').trim()
+    const m = s.match(/github\.com[\/:]([^\/\s]+)\/([^\/\s]+?)(?:\.git)?\s*$/)
+    return m ? { owner: m[1], name: m[2] } : null
   }
-  // 假注册表：选后端固定为 GitHub（理由见 makeFakeRegistry），房间实现仍用真的那一份。
-  let fakeRegistry = null
-  if (!services.trackerRegistry) {
-    const initMod = await import('../src/tracker/rooms/github/write/init-project.js')
-    fakeRegistry = makeFakeRegistry(initMod.initProject, services.subprocess)
-    services = Object.assign({}, services, { trackerRegistry: fakeRegistry })
-  }
-  const ctx = {
-    get: n => (n === 'connection' ? connection : services[n]),
-    effect: fn => { const d = fn(); return typeof d === 'function' ? d : () => {} },
-  }
-  ;(mod.apply ?? mod.default?.apply)(ctx)
-  // 注册经 ./rpcChannel.js 动态加载完成（宿主禁止静态 import 的既有约定），等它落地。
-  const t0 = Date.now()
-  while (!route && Date.now() - t0 < 3000) await new Promise(function (r) { setTimeout(r, 20) })
-  if (!route || typeof route.fetch !== 'function') throw new Error('host 未注册 /api/dsws 路由（请先运行 node scripts/build.mts）')
-  // 分发回的是 { ok:true, value } 信封：处理器原本的返回值装在 value 里，这里拆开再返回。
+  const initMod = await import('../src/tracker/rooms/github/write/init-project.js')
+  const fakeRegistry = services.trackerRegistry || makeFakeRegistry(initMod.initProject, services.subprocess)
+  const channel = createPlatformChannel({
+    subprocess: services.subprocess,
+    timer: services.timer,
+    fs: services.fs,
+    trackerRegistry: fakeRegistry,
+    DEFAULT_CWD,
+    TIMEOUT_MS: 30000,
+    getMattSkillProbeNames: () => [],
+    probeSkill: async () => ({ level: 'ok' }),
+    logCtx,
+  })
+  const repoKeys = {}
+  const repoRoots = {}
+  let ghPath = null
+  let ghLastError = null
+  const rk = createRepoKeys({
+    subprocess: services.subprocess,
+    timer: services.timer,
+    fs: services.fs,
+    DEFAULT_CWD,
+    TIMEOUT_MS: 30000,
+    repoKeys,
+    repoRoots,
+    getGhPath: () => ghPath,
+    setGhPath: (v) => { ghPath = v },
+    getGhLastError: () => ghLastError,
+    setGhLastError: (v) => { ghLastError = v },
+    getPlatform: channel.getPlatform,
+    getWorkspaceStore: channel.getWorkspaceStore,
+    setCache: () => {},
+    clearWorkspaceStore: channel.clearWorkspaceStore,
+    namingSweepSoon: () => {},
+    parseGithubRepo,
+    logCtx,
+  })
+  const ledger = createLedger({ logCtx })
+  const openSession = createSessionOpener({
+    getTrackerRegistry: channel.getTrackerRegistry,
+    ledger,
+    backendCtx: () => ({
+      platform: { resolveExecutable: services.subprocess.resolveExecutable, fs: services.fs },
+      fs: services.fs,
+      timers: { setTimeout, clearTimeout },
+      exec: channel.detectionExec,
+      logEvent: () => {},
+      isEnabled: () => false,
+      outbound: { acquire: async () => () => {}, isCancelled: () => false, noteWrite: () => {}, reportTransportFailure: () => {}, reportSuccess: () => {} },
+    }),
+    logCtx,
+    getDecisionFn: channel.getDecisionFn,
+    ensureBackend: (id, budget) => { try { ledger.ensureBackend(id, budget) } catch {} },
+  })
+  const ghExtras = await loadGithubHostExtras()
+  const publish = createPublishFlow({
+    DEFAULT_CWD,
+    resolveGit: rk.resolveGit,
+    execProc: rk.execProc,
+    canonicalKey: (raw) => canonicalWorkspaceKey(raw, { getPlatform: channel.getPlatform, getDefaultCwd: () => DEFAULT_CWD }),
+    repoKeys,
+    repoRoots,
+    setCache: () => {},
+    logCtx,
+    openSession,
+    makeCreateErrorClassifier: ghExtras.makeCreateErrorClassifier,
+    KIND_UNKNOWN: ghExtras.KIND_UNKNOWN,
+  })
   return async (endpoint, args) => {
-    const res = await route.fetch({
-      method: 'POST',
-      // 路径是精确路径 /api/dsws，端点名不再挂在 URL 尾巴上（#596）。
-      url: 'http://127.0.0.1:1/api/dsws',
-      // 外层信封与 DSH 自己的 api-gateway 同形（method 是通道名），内层 payload 才装端点名与入参。
-      json: async () => ({ type: 'client-request', rpcId: 't1-' + endpoint, method: 'dsws', payload: { method: endpoint, payload: args } }),
-    })
-    const env = (await res.json()).result
-    if (env && typeof env.value === 'object' && env.value !== null && 'ok' in env.value) return env.value
-    return env
+    if (endpoint === 'initPublish') return publish.handleInitPublish(args)
+    if (endpoint === 'retryPush') return publish.handleRetryPush(args)
+    throw new Error('未知端点: ' + endpoint)
   }
 }
 

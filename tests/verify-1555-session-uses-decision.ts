@@ -313,9 +313,9 @@ async function main() {
     const runtimeSrc = fs.readFileSync(path.join(ROOT, 'src/refresh/rooms/host/refresh-runtime.ts'), 'utf8')
     check(/getDecisionFn:\s*function/.test(runtimeSrc) && runtimeSrc.indexOf('createSessionOpener') >= 0,
       '刷新接线把 getDecisionFn 递给了 createSessionOpener（缺了它，修复会静默退回裸问）')
-    const hostSrc = fs.readFileSync(path.join(ROOT, 'src/host/index.ts'), 'utf8')
-    check(/makeRefreshLoader\(/.test(hostSrc) && /getDecisionFn:\s*function/.test(hostSrc),
-      '宿主入口把 getDecisionFn 交给刷新装配（链路首段）')
+    const assemblySrc = fs.readFileSync(path.join(ROOT, 'src/server/assembly.ts'), 'utf8')
+    check(assemblySrc.indexOf('createSessionOpener(') >= 0 && /getDecisionFn:\s*platformChannel\.getDecisionFn/.test(assemblySrc),
+      'Sidecar assembly 把 platformChannel.getDecisionFn 交给 createSessionOpener（链路首段）')
     const openerSrc = fs.readFileSync(path.join(ROOT, 'src/refresh/rooms/host/session-opener.ts'), 'utf8')
     check(/createSessionDecisionResolver\(\{\s*getDecisionFn: deps\.getDecisionFn/.test(openerSrc),
       'session-opener 用装配方给的判定函数现造 decideSelection（链路末段）')

@@ -113,14 +113,27 @@ check(fenced.outOfScope.length === 1 && fenced.outOfScope[0] === '范围外。',
 // ——— D. 守门（黑盒） ———
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-1184-'))
+const TMP_WS = path.join(TMP, 'ws')
+fs.mkdirSync(path.join(TMP_WS, 'docs', 'agents'), { recursive: true })
+fs.writeFileSync(
+  path.join(TMP_WS, 'docs', 'agents', 'workspace.yaml'),
+  'version: 2\nbackendId: github\npickedAt: 1790000000000\nsource: user\nlayout: single\n',
+  'utf8',
+)
+fs.writeFileSync(
+  path.join(TMP_WS, 'docs', 'agents', 'issue-tracker.md'),
+  '# Issue tracker: GitHub\n',
+  'utf8',
+)
 const gluedFile = path.join(TMP, 'glued.md')
 fs.writeFileSync(gluedFile, GLUED_BODY, 'utf8')
 const cleanBody = GLUED_BODY.replace('逻辑。## Not yet specified', '逻辑。\n\n## Not yet specified')
 const cleanFile = path.join(TMP, 'clean.md')
 fs.writeFileSync(cleanFile, cleanBody, 'utf8')
+const wireScript = path.join(ROOT, 'scripts/wire-subissues.mts')
 function runGuard(bodyFile: string, extra: string[]): { code: number, out: string } {
   try {
-    const out = execFileSync(process.execPath, ['scripts/wire-subissues.mts', '--map', '1056', '--children', '1057', '--body-file', bodyFile].concat(extra), { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+    const out = execFileSync(process.execPath, [wireScript, '--map', '1056', '--children', '1057', '--body-file', bodyFile].concat(extra), { cwd: TMP_WS, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
     return { code: 0, out: String(out) }
   } catch (e: any) {
     const stdout = String((e && e.stdout) || '')
@@ -173,6 +186,7 @@ const guardFirst = /\/\^##\\s\*Destination\\s\*\$\//.test(guardSrc) ? ['Destinat
 const guardAll = Array.from(new Set(guardFirst.concat(guardFour, guardGlued))).sort()
 check(JSON.stringify(leafTitles.slice().sort()) === JSON.stringify(guardAll), '标题表同源：叶子五个名 == 守门（首行 Destination + 四名 + 粘住检查）合集（叶子=' + JSON.stringify(leafTitles) + ' 守门=' + JSON.stringify(guardAll) + '）')
 
+try { fs.rmSync(TMP, { recursive: true, force: true }) } catch {}
 if (failed) {
   console.log('存在失败 — verify-1184-body-parse-gap 未通过')
   process.exitCode = 1

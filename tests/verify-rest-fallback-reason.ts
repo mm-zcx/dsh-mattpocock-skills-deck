@@ -130,14 +130,12 @@ const textsOf = function (k) {
 // 配额句是上一批的既有文案，本票一字不动（只查存在，不查内容）。
 check(textsOf('list.restFallback').length === 2, '配额句 list.restFallback 中英仍在（本票不动它）')
 check(textsOf('list.restFallbackStale').length === 2, '配额句 list.restFallbackStale 中英仍在（本票不动它）')
-;['client.js', 'package/lib/client.js'].forEach(function (rel) {
-  const p = path.join(ROOT, rel)
-  if (!fs.existsSync(p)) { check(false, rel + ' 不存在（先跑 node scripts/build.mts）'); return }
-  const built = fs.readFileSync(p, 'utf8')
-  check(built.indexOf('list.restFallbackNonQuota') >= 0, rel + ' 里带着新鲜中性句（产物按源码重建过才生效）')
-  check(built.indexOf('list.restFallbackStaleNonQuota') >= 0, rel + ' 里带着上次中性句（产物按源码重建过才生效）')
-  check(/fallbackReason/.test(built), rel + ' 里带着降级原因（fallbackReason）')
-})
+// 阶段三去 DSH 产物后，直接检查原生词表（src/web/generated/locale-data.ts）、视图判据真源（truthLines.ts）与宿主透传（snapshotEnvelope.ts / session-snapshot-cache.ts）
+const webLocale = sourceText('src/web/generated/locale-data.ts')
+check(webLocale.indexOf('list.restFallbackNonQuota') >= 0, 'src/web/generated/locale-data.ts 含新鲜中性句（list.restFallbackNonQuota）')
+check(webLocale.indexOf('list.restFallbackStaleNonQuota') >= 0, 'src/web/generated/locale-data.ts 含上次中性句（list.restFallbackStaleNonQuota）')
+check(/fallbackReason/.test(sourceText('src/host/snapshotEnvelope.ts')), 'src/host/snapshotEnvelope.ts 透传降级原因（fallbackReason）')
+check(/fallbackReason/.test(sourceText('src/refresh/rooms/host/session-snapshot-cache.ts')), 'src/refresh/rooms/host/session-snapshot-cache.ts 透传降级原因（fallbackReason）')
 
 console.log(failed ? '\nFAIL — 降级按原因选句门禁未通过' : '\n全部通过 — 只有 quota 才说配额耗尽，非配额 403 不再误报（#734 门禁生效）')
 process.exit(failed ? 1 : 0)

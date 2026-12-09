@@ -87,99 +87,11 @@ async function main() {
   const { isGatePlanned } = require('../scripts/lib/discover-gates.ts')
   check(isGatePlanned(ROOT, 'tests/verify-issue232-sync.ts'), 'verify 链已纳入本门禁（规划函数里有它）')
 
-  // ===================== C · 宿主分发端到端（需先构建）=====================
-  // C 段的跳过闸：宿主里没有 issuePathPoll 分发通道时整段退役（#345 整块移除后即为此情形）。
-  const hostSrc = readSrc('src/host/index.ts').replace(/\r\n/g, '\n')
-  const pollAt = hostSrc.indexOf("harness.handle('wf.issuePathPoll'")
-  const pkgIndex = path.join(ROOT, 'package/lib/index.js')
-  if (pollAt === -1) {
-    console.log('  SKIP  C 段（#345 彻底移除后 issuePathPoll 分发通道不复存在，端到端断言随之退役；变更检测回归 wf.probe 原生 since 语义）')
-  } else if (!fs.existsSync(pkgIndex)) {
-    console.log('  SKIP  C 段（先运行 node scripts/build.mts 生成 package/lib）')
-  } else {
-    const TCWD = 'D:/0fake-ws/sync-demo'
-    let ghApiText = [
-      jline(1, 'open', '2026-08-26T01:00:00Z'),
-      jline(2, 'closed', '2026-08-26T02:00:00Z'),
-      jline(3, 'open', '2026-08-27T09:30:00Z'),
-    ].join('\n')
-    const subprocess = {
-      async resolveExecutable(name) { return name === 'git' ? 'git' : 'gh' },
-      // 宿主真实服务签名：spawn({argv, cwd, stdio, graceMs})
-      spawn(opts) {
-        const a = (opts && Array.isArray(opts.argv) ? opts.argv : []).map(String)
-        const joined = a.join(' ')
-        let text = ''
-        // 分支顺序敏感：remote get-url 也是 git 前缀，必须先于「git 根探测」匹配
-        if (joined.includes('remote get-url origin')) text = 'https://github.com/acme/sync-demo.git'
-        else if (a[0] === 'git') text = 'D:/0fake-ws/sync-demo'
-        else if (joined.includes('repos/acme/sync-demo/issues')) text = ghApiText
-        return {
-          stdout: { on: () => {} }, stderr: { on: () => {} }, on: () => {}, terminate: () => {},
-          done: Promise.resolve({ exitCode: 0 }),
-          collected: { stdout: { readFrom: () => ({ text: text }) }, stderr: { readFrom: () => ({ text: '' }) } },
-        }
-      },
-    }
-    const timerSvc = { timeout: (a2, b2) => (typeof a2 === 'function' ? setTimeout(a2, b2 || 0) : new Promise(function (res) { setTimeout(res, a2) })) }
-    const platformSvc = {
-      getHome: async () => '', path: { join: (...a2) => a2.join('/'), isAbsolute: (x) => /^[A-Za-z]:|\//.test(String(x)), normalize: (x) => x },
-      fs: { mkdir: async () => {}, resolve: async (k) => String(k) },
-      resolveExecutable: async (n) => n,
-      env: { get: () => undefined },
-    }
-    const fsSvc = { readFileSync: () => '', writeFileSync: () => {}, existsSync: () => false, mkdirSync: () => {}, readdirSync: () => [], statSync: () => ({ isDirectory: () => false }), readText: async () => '', writeText: async () => {}, resolve: async (k) => String(k), lstat: async () => null, stat: async () => null, listDir: async () => [] }
-    let registered = null
-    const services = {
-      subprocess, timer: timerSvc, fs: fsSvc, platform: platformSvc,
-      sessions: { get: () => ({ header: {} }) },
-      connection: { rpc: { handle: (p2, fn) => { registered = fn } } },
-    }
-    const ctxObj = { get: (k) => services[k], set: () => {}, effect: (fn) => { const r2 = fn(); return typeof r2 === 'function' ? r2 : () => {} } }
-    const modRaw = await import('../package/lib/index.js')
-    ;(modRaw.default.apply ?? modRaw.apply)(ctxObj)
-
-    const callHandler = async function (endpoint, args) {
-      const env = await registered(endpoint, args)
-      return (env && typeof env.value === 'object' && env.value !== null && ('ok' in env.value)) ? env.value : env
-    }
-    try {
-      const p0 = await callHandler('issuePathPoll', { cwds: [TCWD], visible: true })
-      check(!!p0 && p0.ok === true && Array.isArray(p0.dirtyCwds) && p0.dirtyCwds.length === 0, '首轮：新建档不判脏（存量不当变更），dirtyCwds 空')
-      check(Array.isArray(p0.events) && p0.events.length === 0, '面包屑事件通道不受影响（零污染实证）')
-
-      ghApiText += '\n' + jline(42, 'open', '2026-08-27T12:00:00Z')
-      const p1 = await callHandler('issuePathPoll', { cwds: [TCWD], visible: true })
-      check(!!p1 && p1.ok === true && Array.isArray(p1.dirtyCwds) && p1.dirtyCwds.length === 0, 'gap 闸内第二轮静默（配额账成立）')
-
-      await new Promise(function (res) { setTimeout(res, SYNC.EVAL_GAP_MS + 600) })
-      const p2 = await callHandler('issuePathPoll', { cwds: [TCWD], visible: true })
-      check(!!p2 && p2.ok === true && Array.isArray(p2.dirtyCwds) && p2.dirtyCwds.indexOf(TCWD) >= 0, 'gap 过后：真实索引差值命中 → dirtyCwds 回执本工作区 cwd')
-
-      const p3 = await callHandler('issuePathPoll', { cwds: [], visible: true })
-      check(!!p3 && p3.ok === true && Array.isArray(p3.events), '不带 cwds 的旧客户端形状不变（向后兼容）')
-
-      const p4 = await callHandler('issuePathPoll', { cwds: [TCWD], visible: false })
-      check(!!p4 && p4.ok === true, 'visible=false 仅跳过评估，响应结构完好')
-
-      // #232 · 视线门控下的消费语义与重复发现回归：
-      //   宿主在同一调用内原子完成「求值→标脏→回执→覆盖者消费」；跨轮持久的未取走条目
-      //   只来自竞速超时余波（>3.5s 求值）与多客户端窗口场景，TTL 对这类孤儿自愈。
-      const p7a = await callHandler('issuePathPoll', { cwds: [TCWD], visible: true })
-      check(p7a.ok === true && Array.isArray(p7a.dirtyCwds) && p7a.dirtyCwds.indexOf(TCWD) < 0, '发现轮已同轮送达并摘除（确认式消费：发现即交付，切走前在途结果由客户端 R4 缓存落地兜住）')
-      const p7b = await callHandler('issuePathPoll', { cwds: [TCWD], visible: true })
-      check(Array.isArray(p7b.dirtyCwds) && p7b.dirtyCwds.indexOf(TCWD) < 0, '摘除后不再回执（防重复触发探针风暴）')
-      // 长会话第二次真实变更走同一闭环（多轮修改均可达）
-      ghApiText += '\n' + jline(43, 'open', '2026-08-27T13:00:00Z')
-      const p8 = await callHandler('issuePathPoll', { cwds: [TCWD], visible: true })
-      check(!!p8 && p8.ok === true, '二次变更 gap 内静默复测（配额账持续成立）')
-      await new Promise(function (res) { setTimeout(res, SYNC.EVAL_GAP_MS + 600) })
-      const p9 = await callHandler('issuePathPoll', { cwds: [TCWD], visible: true })
-      check(p9.ok === true && Array.isArray(p9.dirtyCwds) && p9.dirtyCwds.indexOf(TCWD) >= 0, '二次差值命中 → 再次回执（长会话多轮变更链路稳定）')
-    } catch (eRun) {
-      check(false, '分发端到端异常: ' + String((eRun && eRun.message) || eRun))
-    }
-  }
+  // ===================== C · 宿主分发端到端（#345 后 issuePathPoll 已退役）=====================
+  const compatSrc = readSrc('src/server/http/legacy-rpc-compat.ts')
+  const assemblySrc = readSrc('src/server/assembly.ts')
+  check(!compatSrc.includes('issuePathPoll') && !assemblySrc.includes('issuePathPoll'),
+    'C 段退役确认：#345 移除后 issuePathPoll 不在 Sidecar assembly 与兼容桥中，变更检测由 wf.probe 承担')
 
   console.log(failed ? '\n存在失败' : '\n全部通过')
   process.exit(failed ? 1 : 0)

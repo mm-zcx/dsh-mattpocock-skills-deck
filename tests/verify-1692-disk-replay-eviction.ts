@@ -68,7 +68,8 @@ function main(): void {
       'src/refresh/rooms/host/issue-index-scan.ts',
       'src/refresh/rooms/host/comment-thread-fetch.ts',
       'src/refresh/rooms/host/patch-wiring.ts',
-      'src/host/index.ts',
+      'src/server/assembly.ts',
+      'src/server/ports/env-port.ts',
     ]
     const dirty = snapshotHostModules.filter(function (rel) { return /readDiskCache|writeDiskCache|cacheFileName/.test(srcText(rel)) })
     check(dirty.length === 0, 'A3 快照宿主方法与它们的装配处都不再引用旧的磁盘快照口', dirty)

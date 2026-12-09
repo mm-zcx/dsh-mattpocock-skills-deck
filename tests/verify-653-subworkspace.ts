@@ -45,7 +45,7 @@ const wsKeyBlock = noExport(
     keysSrc.indexOf('const shared = makeStore()')
   )
 )
-const keyOfSrc = read('.build/shared/workspaceKey.js')
+const keyOfSrc = spliceableJs('src/shared/workspaceKey.ts')
 // 手法：compileFn——这里只是把真源里切出来的函数文本变成可调用对象，交给 tests/lib/eval-probe.js 统一造，行为与原来一致。
 const keyOfFn = compileFn([], noExport(keyOfSrc) + '\nreturn keyOf')()
 
@@ -220,16 +220,21 @@ else bad('检查链快照没落到同一把键（keySame=' + sameChainKey + ' re
 if (sameProbe) ok('上次探测时间：子目录走针，根会话读得到同一个时间')
 else bad('上次探测时间没落到同一把键：根会话读到 ' + TABLES.getProbeAt(ROOT_DIR))
 
-// ── F. 双产物一致 ────────────────────────────────────────────────────────
-console.log('\nF) 双产物一致')
-for (const f of ['client.js', 'package/lib/client.js']) {
-  const s = read(f)
-  if (s.includes('wsKeyOf') && s.includes('workspaceRootByCwd')) ok(f + ' 含工作区键解析')
-  else bad(f + ' 缺工作区键解析（请先 node scripts/build.mts）')
-  if (s.includes('SubworkspaceMark')) ok(f + ' 含归属标志')
-  else bad(f + ' 缺归属标志')
-  if (s.includes('isPollutedSnapshot')) ok(f + ' 含新的污染判定')
-  else bad(f + ' 缺新的污染判定')
+// ── F. 源码真源与 Sidecar 装配一致（取代已退役的 client.js / package/lib/client.js 产物扫描）──
+console.log('\nF) 源码真源与 Sidecar 装配一致')
+{
+  const storeSrcFull = read('src/refresh/rooms/client/snapshot-cache-store.ts')
+  const markSrcFull = read('src/client/views/SubworkspaceMark.ts')
+  const dockSyncFull = read('src/client/panel/DockSync.ts')
+  const assemblySrc = read('src/server/assembly.ts')
+  if (storeSrcFull.includes('wsKeyOf') && storeSrcFull.includes('workspaceRootByCwd')) ok('snapshot-cache-store.ts 含工作区键解析')
+  else bad('snapshot-cache-store.ts 缺工作区键解析')
+  if (markSrcFull.includes('SubworkspaceMark')) ok('SubworkspaceMark.ts 含归属标志')
+  else bad('SubworkspaceMark.ts 缺归属标志')
+  if (dockSyncFull.includes('isPollutedSnapshot')) ok('DockSync.ts 含污染判定')
+  else bad('DockSync.ts 缺污染判定')
+  if (assemblySrc.includes('canonicalWorkspaceKey')) ok('Sidecar assembly.ts 装配规范工作区键')
+  else bad('Sidecar assembly.ts 缺规范工作区键')
 }
 
 console.log('\n=== 汇总 ===')

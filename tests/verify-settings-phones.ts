@@ -218,51 +218,18 @@ async function main() {
     check(order.length === 4 && order[0].indexOf('enter:') === 0 && order[1].indexOf('leave:') === 0 && order[2].indexOf('enter:') === 0, '两笔写没有同时进文件，一笔落盘之后另一笔才开始。', JSON.stringify(order))
   }
 
-  // —— 第四件事：行数 ——
+  // —— 第四件事：行数与新 Sidecar 装配接线 ——
   console.log('')
-  console.log('== 第四件事：行数（新叶子与宿主入口各自都不超上限） ==')
+  console.log('== 第四件事：行数与新 Sidecar 装配接线（叶子不超上限、唯一装配点接入本机设置服务） ==')
   {
     const nLeaf = countLines('src/host/settingsPhones.ts')
     check(nLeaf <= 350, '新叶子不超过三百五十行，实得 ' + nLeaf + ' 行。')
-    // #1074：入口转成 .ts 后类型标注与中文注释占了约五十行（实得三百五十八行），行数口径改跟真源；
-    // 上限四百是给注释类型留的，不是给逻辑留的——逻辑只许装配，电话条数另断言，添电话两处一起改。
-    const nIndex = countLines('src/host/index.ts')
-    check(nIndex <= 400, '宿主入口不超过四百行，实得 ' + nIndex + ' 行。')
-    const nPhones = (readText('src/host/index.ts').match(/harness\.handle\(/g) || []).length
-    // #1436 加了一条只读电话 wf.workRoute（胶囊首帧读本机 work-path 存档），59 → 60。
-    // #1191 加了一条契约操作电话 wf.contractOp（客户端 contract-op 按当前后端分发），60 → 61。
-    // #1697 加了一条只读电话 wf.notifications（通知中心读宿主事件库历史），61 → 62。
-    // #1740 加了一族长任务电话 wf.gitTaskStart / wf.gitTaskQuery / wf.gitTaskCancel（开始、查询、取消），62 → 65。
-    // #1742 加了改动页两条电话 wf.gitChangesCheck / wf.gitChangesWrite（预检与执行），65 → 67。
-    // #1739 的首屏电话 wf.gitFirstScreen 当年只实现、没在入口注册，#1746 收口时补注册（漏接线的缺陷，同时补了门禁断言），67 → 68。
-    // #1746（T11 返工）加了分支与标签域三条电话 wf.gitBranches / wf.gitBranchCheck / wf.gitBranchWrite（读一次取全、预检签 120 秒票、凭票执行），68 → 71。
-    // #1751 加了贮藏页两条电话 wf.gitStashCheck / wf.gitStash（写动作预检签票与凭票执行），71 → 73。
-    // #1752 加了工作树页两条电话 wf.gitWorktreeCheck / wf.gitWorktreeRun（预检与执行），73 → 75。
-    // #1754 加了远端与同步页六条电话 wf.gitRemoteList / wf.gitRemoteAdd / wf.gitRemoteRename / wf.gitRemoteRemove / wf.gitRemoteSetUrl / wf.gitRemoteOnline（读列表 + 四条写动作 + 显式联网查看），75 → 81。
-    // #1745 加了历史高级查询一条电话 wf.gitHistoryQuery（十条查询共用一个只读电话），81 → 82。
-    // #1743 加了提交页一条只读电话 wf.gitCommitForm（读身份、签名配置、提交说明模板与上一条提交原文），82 → 83。
-    // #1757（T21）加了子模块页四条电话 wf.gitSubmodules / wf.gitSubmoduleCheck / wf.gitSubmoduleWrite / wf.gitSubmoduleTask
-    //   （读数、预检签票、凭票执行五个写动作、把五个长任务动作转交 T05 通道），88 → 92。
-    // #1755 加了同步域两条电话 wf.gitSyncCheck / wf.gitSyncWrite（10 条动作共用的预检签票与凭票执行），83 → 85。
-    // #1747 加了冲突向导三条电话 wf.gitConflicts / wf.gitConflictCheck / wf.gitConflictWrite（只读一取全、预检签票、凭票执行），85 → 88。
-    // #1756 加了克隆向导两条电话 wf.gitCloneCheck / wf.gitCloneWrite（预检签票与凭票执行），88 → 90。
-    // #1748 加了变基待办页两条电话 wf.gitUndoCheck / wf.gitUndoWrite（历史改写五条动作的预检签票与凭票执行），90 → 92。
-    // #1757（T21）加了子模块页四条电话 wf.gitSubmodules / wf.gitSubmoduleCheck / wf.gitSubmoduleWrite / wf.gitSubmoduleTask（读数、预检签票、凭票执行五个写动作、把五个长任务动作转交 T05 通道），92 → 96。
-    // #1749（T14）又加了变基待办页三条电话 wf.gitRebaseRead / wf.gitRebaseCheck / wf.gitRebaseWrite（只读一取全、预检签票、凭票执行），96 → 99。
-    // #1759（T23）又加了迁移与备份域两条电话 wf.gitMigrateCheck / wf.gitMigrateWrite（预检签票与凭票执行），99 → 101。
-    // #1760（T24）加了配置与钩子页三条电话 wf.gitConfigRead / wf.gitConfigCheck / wf.gitConfigWrite（读配置、预检签 120 秒票、凭票执行），101 → 104。
-    // #1761（T25）加了诊断页三条电话 wf.gitDiagnosticsRead / wf.gitDiagnosticsCheck / wf.gitDiagnosticsWrite（只读查询、预检签 120 秒票、凭票执行），104 → 107。
-    // #1750（T15）又加了维护页整仓重写三条电话 wf.gitRewritePreview / wf.gitRewriteCheck / wf.gitRewriteRun（只读预览、预检签票、备份后凭票执行），107 → 110。
-    // #1762 加了平台段五条电话 wf.gitPlatformCheck / wf.gitPlatformRun / wf.gitPlatformRead / wf.gitRequestPull / wf.gitPatchFiles
-    // #1758（T22）又加了维护页三条电话 wf.gitMaintenanceRead / wf.gitMaintenanceCheck / wf.gitMaintenanceWrite（只读一取全、预检签票、凭票执行），115 → 118。
-    // #1776 M4b 加了远端预检电话 wf.gitRemoteCheck（远端四条写动作改成预检签票 → 确认卡 → 凭票执行），118 → 119。
-    // 2026-11-03：工作区身份记录机制撤掉，四条工作区电话（ensureWorkspaceRecord / markWorkspaceRoot /
-    //   workspaceFacts / joinParentWorkspace）一起删除，121 / 123 两笔回退，期望回到 119。
-    // #1903 加了提交备注两条电话 wf.gitNoteCheck / wf.gitNoteWrite（预检签票、凭票执行），119 → 121。
-    // #1890 加了轮询信号与变化集两条电话 wf.snapshotVersion / wf.snapshotChanges（界面按库版本取数），121 → 123。
-    // #1923 加了已关闭容器的容器级投影一条电话 wf.containerProjection，123 → 124。
-    // #1922 加了快照库占用读数一条电话 wf.snapshotStoreStats（只给诊断看），124 → 125。
-    check(nPhones === 125, '宿主电话一百二十五条（添电话先改这个数，见上一条注释），实得 ' + nPhones + ' 条。')
+    const asmSrc = readText('src/server/assembly.ts')
+    const svcSrc = readText('src/server/services/settings-logs-service.ts')
+    check(asmSrc.includes('createSettingsPhones') && asmSrc.includes('settingsBus') && asmSrc.includes('disableGlobalBus: true'),
+      '唯一 Sidecar 装配点（src/server/assembly.ts）已接入 createSettingsPhones 与内存 settingsBus，且禁用全局槽。')
+    check(svcSrc.includes('handleGetSettings') && svcSrc.includes('handleSetSettings'),
+      '应用服务层（src/server/services/settings-logs-service.ts）已暴露本机设置读写入口。')
   }
 
   // —— 第五件事：每条电话真跑一遍并断言真的落了一行对应的日志 ——

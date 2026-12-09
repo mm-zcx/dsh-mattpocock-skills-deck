@@ -16,17 +16,15 @@ const fs = require('fs')
 // 本文件按文本求值统一走共用入口 compileFn：从构建产物里切出谓词与函数体再造成真函数（理由与用法见 tests/lib/eval-probe.js 文件头）。
 const { compileFn } = require('./lib/eval-probe.js')
 // 取源走共用入口（#1207）：身份算法住在真源里，产物里只有它的内联副本。
-const { spliceableJs } = require('./lib/source-text.ts')
+const { sourceText, spliceableJs } = require('./lib/source-text.ts')
 let failed = false
 const check = (ok, msg) => { console.log((ok ? '  PASS ' : '  FAIL ') + msg); if (!ok) failed = true }
 
-const pcli = fs.readFileSync('package/lib/client.js', 'utf8')
+const detailSrc = sourceText('src/client/views/IssueDetail.ts')
 
-// —— 契约缝 A：显隐谓词行为（从构建产物提取真源比较式直接求值，杜绝测试私有副本漂移）
-// 两种写法都认：旧版谓词把整截比较式包在括号里（!!rawComments && (...）），#1519 收成一句
-// Array.isArray(rawComments.nodes) 之后产物里没有那层括号了；锚都留着，改回哪种写法都不会让这条恒假。
-const predM = pcli.match(/canComment = !!rawComments && \(([\s\S]+?)\);?\s*\r?\n/)
-  || pcli.match(/canComment = !!rawComments && (Array\.isArray\(rawComments\.nodes\));?\s*\r?\n/)
+// —— 契约缝 A：显隐谓词行为（从真源提取比较式直接求值，杜绝测试私有副本漂移）
+const predM = detailSrc.match(/canComment\s*=\s*!!rawComments\s*&&\s*\(([\s\S]+?)\);?\s*\r?\n/)
+  || detailSrc.match(/canComment\s*=\s*!!rawComments\s*&&\s*(Array\.isArray\(rawComments\.nodes\));?\s*\r?\n/)
 let predOk = false
 if (predM) {
   try {
@@ -42,46 +40,14 @@ if (predM) {
 }
 check(predOk, '谓词行为：MISSING 隐 / 空连接显 / 有节点显 / 数组回包隐 / nodes 非数组隐')
 
-// ============ 集成差异冒烟：从产物提取 diffSnapshots 真源求值 ============
-// 右界按「花括号配平扫到函数体闭合」算，不再拿后面的注释当尾巴：
-//   旧写法是 pcli.indexOf('// R5', dStart)，靠那段 `// R5：高亮定时清除` 注释紧跟在函数后面。今天
-//   diffSnapshots 的真源搬到了 src/refresh/rooms/client/snapshot-sync-helpers.ts，#1251 之后它经 esbuild
-//   拼进产物，函数前的手写注释被剥掉，而产物里唯一一处 `// R5`（由仍按原文拼接的手写 .js 带来）
-//   落在 130 万字符之外 —— 切出来的是「从函数头到另一个模块中间」的大半份文件，compileFn 求值直接抛
-//   Unexpected end of input，于是四条行为断言全部报红。按花括号配平切，切出来的就是这一个函数；
-//   锚点找不到、或函数体没闭合（fnEnd 返回 -1）时照样判红，没有退化成「随便切一段也算过」。
-function fnEnd(src: string, start: number): number {
-  if (start < 0) return -1
-  let depth = 0
-  let started = false
-  for (let k = start; k < src.length; k++) {
-    const c = src[k]
-    // 行注释、块注释、字符串字面量里出现的花括号不算函数体的层级，先整段跳过。
-    if (c === '/' && src[k + 1] === '/') { const nl = src.indexOf('\n', k); k = nl < 0 ? src.length : nl; continue }
-    if (c === '/' && src[k + 1] === '*') { const close = src.indexOf('*/', k + 2); k = close < 0 ? src.length : close + 1; continue }
-    if (c === '"' || c === "'" || c === '`') {
-      for (k++; k < src.length; k++) {
-        if (src[k] === '\\') { k++; continue }
-        if (src[k] === c) break
-      }
-      continue
-    }
-    if (c === '{') { depth++; started = true }
-    else if (c === '}') { depth--; if (started && depth === 0) return k + 1 }
-  }
-  return -1
-}
-const dStart = pcli.indexOf('const diffSnapshots = function')
-const dEnd = fnEnd(pcli, dStart)
+// ============ 集成差异冒烟：从真源 snapshot-sync-helpers.ts 提取 diffSnapshots 求值 ============
+const syncJs = spliceableJs('src/refresh/rooms/client/snapshot-sync-helpers.ts').replace(/^[ \t]*export[ \t]+/gm, '')
 let diffBehavior = false, orphans = false, ticketUpd = false, shortCircuit = false
-if (dStart > 0 && dEnd > dStart) {
+if (syncJs.indexOf('diffSnapshots') >= 0) {
   try {
-    const fnText = pcli.slice(dStart, dEnd).replace('export ', '').replace('const diffSnapshots', 'diffSnapshots')
-    // 从产物里切出的整段 diffSnapshots 求值：改走共用入口 compileFn。它用 idOf() 算票的身份，所以把真源
-    // 那份身份算法（src/tracker/kernel/identity-keys.ts，无 import、可剥离）一起求值进来，再取出两样东西。
-    const identityJs = spliceableJs('src/tracker/kernel/identity-keys.ts')
-    const sandboxFn = compileFn([], identityJs + '\n' + fnText + '\nreturn { diffSnapshots: diffSnapshots, idOf: idOf };')
-    const sandbox = sandboxFn()
+    const identityJs = spliceableJs('src/tracker/kernel/identity-keys.ts').replace(/^[ \t]*export[ \t]+/gm, '')
+    const sandboxFn = compileFn(['emit', 'timer', 'SNAPSHOT_PROBE_MS'], identityJs + '\n' + syncJs + '\nreturn { diffSnapshots: diffSnapshots, idOf: idOf };')
+    const sandbox = sandboxFn(() => {}, { timeout: () => {}, clearTimeout: () => {} }, 1200)
     const diffSnapshots = sandbox.diffSnapshots
     const idOf = sandbox.idOf
     // 身份键由真算法现算（fixtures 的 key 就是它的输入）：断言里不再写裸编号。

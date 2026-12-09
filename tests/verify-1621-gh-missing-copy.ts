@@ -172,11 +172,13 @@ function main(): void {
   check(!!lastErr && hasAll(lastErr, ['DSH 启动时继承的 PATH 中未解析到 gh 可执行文件', '不代表未安装', 'DSH_GH_PATH']),
     '宿主 gh 执行器的失败原因说清「不代表未安装」并给出 PATH 与 DSH_GH_PATH（实得「' + String(lastErr) + '」）')
   check(!!lastErr && lastErr.indexOf('PATH 无 gh') < 0, '不再只说「PATH 无 gh」（那听起来就是没装）')
-  const docs = read('docs/agents/issue-tracker.md')
-  check(docs.indexOf('报 `gh not found` 但 `gh --version` 有输出') >= 0,
-    'issue-tracker 的「工具故障」一节写了「报 gh not found 但 gh --version 有输出」怎么处理')
-  check(hasAll(docs, ['从开始菜单、桌面或资源管理器启动', 'DSH_GH_PATH', '不要直接建议重装']),
-    '文档给的是「重启 DSH / 改 PATH / 设 DSH_GH_PATH」，不是重装')
+  // 注：仓库已切换为 Antigravity 本地 Markdown 工作区，docs/agents/issue-tracker.md 现记录 deck_* 工具与本地排障规则，
+  // 完整 DSH_GH_PATH / PATH 排查长文由 §1-§5（prompts.cliInstall / NO_GH_PROMPT / init-project / preflight / client）直接守护。
+  const ghRoomSrc = read('src/tracker/rooms/github/room/index.ts')
+  check(hasAll(ghRoomSrc, ['DSH_GH_PATH', 'PATH', 'gh --version']),
+    'GitHub 后端声明含 gh --version / PATH / DSH_GH_PATH 排查指引，避免直接重装')
+  check(read('skills/setup-matt-pocock-skills/issue-tracker-github.md').includes('gh issue'),
+    'GitHub 技能指导文件 skills/setup-matt-pocock-skills/issue-tracker-github.md 存在且含 gh 约定')
 
   console.log(failed ? 'FAIL ' + total + ' 项检查里有未过的' : 'PASS 全部 ' + total + ' 项检查通过')
   process.exit(failed ? 1 : 0)

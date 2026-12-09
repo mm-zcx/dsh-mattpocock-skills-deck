@@ -100,7 +100,7 @@ const WRITE_PATH_INVENTORY: WritePathRow[] = [
   { id: 'panel-comment', where: 'src/refresh/rooms/host/comment-thread-fetch.ts → storeCommentReceipt', behavior: 'library', groups: ['comments'], evidence: 'verify-1866-write-receipt-replay + comment-thread-fetch.ts 的 storeCommentReceipt' },
   { id: 'publishFlow', where: 'src/host/publishFlow.ts', behavior: 'na', groups: [], evidence: '发布流程写的是 npm 注册表，不是工作区工单数据（规格 D2）：不经库' },
   { id: 'handoffClaim', where: 'src/host/handoffClaim.ts', behavior: 'na', groups: [], evidence: '会话交接是会话私有状态（规格 D2「不做」）：不进库' },
-  { id: 'namingGuardian', where: 'src/host/namingGuardian.ts', behavior: 'na', groups: [], evidence: '命名持久化明确不进库（规格 D2）：不经库' },
+  { id: 'namingGuardian', where: '已随 DSH 壳退役（原 src/host/namingGuardian.ts）', behavior: 'na', groups: [], evidence: '命名持久化已退役且规格 D2 明确不进库：不经库' },
   { id: 'pr-merge', where: '拉取请求合并（本仓没有发起合并的写路径，S7 另票）', behavior: 'na', groups: [], evidence: '合并信息由读结果的 mergeInfo 组表达；本门禁 B8 覆盖该组' },
 ]
 

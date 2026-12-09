@@ -113,11 +113,11 @@ check(stC.detailSeenAt && stC.detailSeenAt['\u0000' + 7] > 0, 'D4 成功取回�
 check(snapReloads === 1, 'D5 成功后触发一次静默快照刷新（宿主合并结果回到投影）', snapReloads)
 
 // ---------------------------------------------------------------------------
-// E 单一真源：产物里只有一份投影实现（详情合并已随 #1870 退役，不再验它）
+// E 单一真源：源码中 detailViewFor 只有一份定义（取代已退役的 package/lib/client.js 产物扫描）
 // ---------------------------------------------------------------------------
-const bundle = readFileSync(path.join(ROOT, 'package/lib/client.js'), 'utf8')
-const viewDefs = (bundle.match(/function detailViewFor\(/g) || []).length
-check(viewDefs === 1, 'E1 构建产物里 detailViewFor 只有一份（界面读的是同一份投影）', viewDefs)
+const projSrc = readFileSync(path.join(ROOT, 'src/client/views/shared/detailProjection.ts'), 'utf8')
+const viewDefs = (projSrc.match(/export function detailViewFor\(/g) || []).length
+check(viewDefs === 1, 'E1 真源 detailProjection.ts 里 detailViewFor 有且只有一份定义', viewDefs)
 // #1870：宿主那份详情合并（detail-snapshot-merge）已退役——详情只写本地快照库，不再并进内存工作副本；
 // 这一条只留「界面读的是同一份投影」那半段。
 

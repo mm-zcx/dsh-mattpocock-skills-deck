@@ -111,30 +111,184 @@ function makeSkills() { return { async get() { return undefined }, async list() 
 //   注意端点名的写法：注册时 `wf.snapshot` 会去掉 `wf.` 前缀存成 `snapshot`（见 src/host/index.js 的 harness shim），
 //   所以下面调的是 `snapshot`，不是 `wf.snapshot`。
 async function loadPlugin(services) {
-  const modRaw = await import('../package/lib/index.js')
-  const mod = modRaw.default ?? modRaw
-  let route = null
-  const connection = {
-    fetch: { register: (r) => { if (r && r.path === '/api/dsws') route = r; return () => {} } },
+  const { createPlatformChannel } = await import('../src/host/platformChannel.js')
+  const { createRepoKeys } = await import('../src/refresh/rooms/host/git-execution.js')
+  const { createLedger } = await import('../src/refresh/rooms/host/quota-ledger.js')
+  const { createGate } = await import('../src/refresh/rooms/host/refresh-gate.js')
+  const { createBudgetModel } = await import('../src/refresh/rooms/host/budget-model.js')
+  const { createBudgetState } = await import('../src/refresh/rooms/host/budget-state.js')
+  const { createSessionOpener } = await import('../src/refresh/rooms/host/session-opener.js')
+  const { createSessionLifecycle } = await import('../src/host/sessionLifecycle.js')
+  const { createTicketGrouping } = await import('../src/host/ticketGrouping.js')
+  const { createSnapshotEnvelope } = await import('../src/host/snapshotEnvelope.js')
+  const { createIssueList } = await import('../src/refresh/rooms/host/issue-list-fetch.js')
+  const { createSessionSnapshot } = await import('../src/refresh/rooms/host/session-snapshot-cache.js')
+  const { createDetectChain } = await import('../src/refresh/rooms/host/check-chain-evaluation.js')
+  const { createChainBackoff } = await import('../src/refresh/rooms/host/chain-backoff.js')
+  const { createRemotePredicates } = await import('../src/host/remotePredicates.js')
+  const { createOutboundControl } = await import('../src/refresh/rooms/host/outbound-control.js')
+  const { canonicalWorkspaceKey } = await import('../src/host/workspaceKey.js')
+  const { hostTimers } = await import('../src/refresh/contract/host-timer-ports.js')
+  const hostBudget = await import('../src/refresh/kernel/host-budget.js')
+
+  const DEFAULT_CWD = ''
+  const logCtx = { isEnabled: () => false, fire: () => {} }
+  const parseGithubRepo = (url) => {
+    const s = String(url || '').trim()
+    const m = s.match(/github\.com[\/:]([^\/\s]+)\/([^\/\s]+?)(?:\.git)?\s*$/)
+    return m ? { owner: m[1], name: m[2] } : null
   }
-  const ctx = {
-    get: n => (n === 'connection' ? connection : services[n]),
-    effect: fn => { const d = fn(); return typeof d === 'function' ? d : () => { } },
+  const ledger = createLedger({ logCtx })
+  let gateRef = null
+  const channel = createPlatformChannel({
+    subprocess: services.subprocess,
+    timer: services.timer,
+    fs: services.fs,
+    DEFAULT_CWD,
+    TIMEOUT_MS: 30000,
+    getMattSkillProbeNames: () => [],
+    probeSkill: async () => ({ level: 'ok' }),
+    logCtx,
+    getGate: () => gateRef,
+  })
+  const registry = await channel.getTrackerRegistry()
+  const budgetModel = createBudgetModel({ getTrackerRegistry: () => registry })
+  await budgetModel.ensure()
+  gateRef = createGate({
+    ledger: {
+      view: (b, k) => ({ bucket: k, ...ledger.view(b, k) }),
+      noteRateLimited: (b, k, s, at) => ledger.noteRateLimited(b, k, s, at),
+      hourOf: (a, b) => ledger.hourOf(a, b),
+      syncDue: (b, at) => ledger.syncDue(b, at),
+    },
+    logCtx,
+    budget: hostBudget,
+    budgetModelOf: (b) => {
+      const m = budgetModel.budgetModelOf(b)
+      return m && m.kind ? { kind: m.kind } : { kind: 'unknown' }
+    },
+  })
+  const platform = await channel.getPlatform()
+  const canonicalKey = (raw) => canonicalWorkspaceKey(raw, { getPlatform: () => Promise.resolve(platform), getFs: () => services.fs, getDefaultCwd: () => DEFAULT_CWD })
+  const repoKeys = {}
+  const repoRoots = {}
+  let ghPath = null
+  let ghLastError = null
+  const rk = createRepoKeys({
+    subprocess: services.subprocess,
+    timer: services.timer,
+    fs: services.fs,
+    DEFAULT_CWD,
+    TIMEOUT_MS: 30000,
+    repoKeys,
+    repoRoots,
+    getGhPath: () => ghPath,
+    setGhPath: (v) => { ghPath = v },
+    getGhLastError: () => ghLastError,
+    setGhLastError: (v) => { ghLastError = v },
+    getPlatform: channel.getPlatform,
+    getWorkspaceStore: channel.getWorkspaceStore,
+    setCache: () => {},
+    clearWorkspaceStore: channel.clearWorkspaceStore,
+    namingSweepSoon: () => {},
+    parseGithubRepo,
+    logCtx,
+    gate: gateRef,
+    resolveCacheDir: () => process.cwd(),
+  })
+  const backendObj = {
+    platform,
+    fs: services.fs,
+    timers: hostTimers(services.timer),
+    exec: channel.detectionExec,
+    logEvent: () => {},
+    isEnabled: () => false,
+    outbound: createOutboundControl(logCtx),
   }
-  ;(mod.apply ?? mod.default?.apply)(ctx)
-  const t0 = Date.now()
-  while (!route && Date.now() - t0 < 3000) await new Promise(function (r) { setTimeout(r, 20) })
-  if (!route || typeof route.fetch !== 'function') throw new Error('宿主未注册 /api/dsws 路由（请先运行 node scripts/build.mts）')
-  // 分发回的是 { ok:true, value } 信封：处理器原本的返回值装在 value 里，这里拆开再返回。
+  const openSession = createSessionOpener({
+    getTrackerRegistry: async () => registry,
+    ledger,
+    backendCtx: () => backendObj,
+    logCtx,
+    getDecisionFn: channel.getDecisionFn,
+    ensureBackend: (id, budget) => { try { ledger.ensureBackend(id, budget) } catch {} },
+  })
+  const life = createSessionLifecycle({
+    fs: services.fs,
+    DEFAULT_CWD,
+    errText: (e) => String((e && e.message) || e),
+    getDetectionService: channel.getDetectionService,
+    getTrackerRegistry: channel.getTrackerRegistry,
+    getPlatform: channel.getPlatform,
+    canonicalKey,
+    logCtx,
+  })
+  const grouping = createTicketGrouping()
+  const issueList = createIssueList({
+    getRepoKey: rk.getRepoKey,
+    issueIndexFromSnapshot: () => ({}),
+    issueIndexChanged: () => false,
+    rememberIssueIndex: () => {},
+    openSession,
+    logCtx,
+  })
+  const env = createSnapshotEnvelope({
+    getGhPath: () => ghPath,
+    getGhLastError: () => ghLastError,
+    adoptSnapshot: (s, cwd) => issueList.adoptSnapshot(s, cwd),
+    logCtx,
+  })
+  const snap = createSessionSnapshot({
+    envelope: env,
+    canonicalKey,
+    selectEarly: life.selectEarly,
+    isComposerSelection: life.isComposerSelection,
+    getTrackerRegistry: async () => registry,
+    getPlatform: async () => platform,
+    ctx: { get: (n) => (n === 'fs' ? services.fs : n === 'timer' ? services.timer : undefined) },
+    send: (scope, run) => Promise.resolve(gateRef.send(scope, run)),
+    budgetReadout: createBudgetState({ getTrackerRegistry: async () => registry, ledger }),
+    openSession,
+    upcaseSnapStates: (x) => x,
+    computeLevels: grouping.computeLevels,
+    groupTickets: grouping.groupTickets,
+    getRepoRoot: async (cwd) => (await rk.getRepoRoot(cwd)) || '',
+    getRepoKey: rk.getRepoKey,
+    adoptSnapshot: (s, cwd) => issueList.adoptSnapshot(s, cwd),
+    detectionExec: channel.detectionExec,
+    getGhPath: () => ghPath,
+    getGhLastError: () => ghLastError,
+    errText: (e) => String((e && e.message) || e),
+    DEFAULT_CWD,
+    logCtx,
+  })
+  const remotePredicates = createRemotePredicates()
+  const backoff = createChainBackoff({ logCtx })
+  let chainCache = { ts: 0, key: null, value: null }
+  const chainEval = createDetectChain({
+    gate: gateRef,
+    openSession,
+    canonicalKey,
+    DEFAULT_CWD,
+    resetGhCache: rk.resetGhCache,
+    getDetectionService: channel.getDetectionService,
+    getPlatform: async () => platform,
+    getTrackerRegistry: async () => registry,
+    getRepoKey: rk.getRepoKey,
+    getRepoIdentity: (cwd) => rk.getRepoIdentity(cwd),
+    timer: services.timer,
+    probeSkill: async () => ({ level: 'ok' }),
+    mdPredicate: remotePredicates.mdPredicate,
+    getChainCache: () => chainCache,
+    setChainCache: (v) => { chainCache = v },
+    getChainBackoff: async () => backoff,
+    logCtx,
+  })
   return async (endpoint, args) => {
-    const res = await route.fetch({
-      method: 'POST',
-      url: 'http://127.0.0.1:1/api/dsws',
-      json: async () => ({ type: 'client-request', rpcId: 't1-' + endpoint, method: 'dsws', payload: { method: endpoint, payload: args } }),
-    })
-    const env = (await res.json()).result
-    if (env && typeof env.value === 'object' && env.value !== null && 'ok' in env.value) return env.value
-    return env
+    if (endpoint === 'snapshot') return snap.handleSnapshot(args)
+    if (endpoint === 'detect') return chainEval.handleDetect(args)
+    if (endpoint === 'chain') return chainEval.handleChain(args)
+    throw new Error('未知端点: ' + endpoint)
   }
 }
 

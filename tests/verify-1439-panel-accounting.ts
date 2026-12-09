@@ -59,9 +59,13 @@ console.log('面板取数与记账接线（#1439 A2 / #1454：面板经会话取
   check(schedule.indexOf('const tracker = reg.get(') < 0 && schedule.indexOf('const tracker2 = reg2.get(') < 0,
     '强制刷新不再向注册表取实例（后端不认识时由编排器的会话门面报不可达）')
 
-  const host = srcOf('src/host/index.ts')
-  check(countOf(host, 'openSession: function (cwd') === 2,
-    '宿主把 refresh wiring 的会话口分别交给 wf.snapshot 与 wf.refresh 两处电话（实得 ' + countOf(host, 'openSession: function (cwd') + ' 处）')
+  const assembly = srcOf('src/server/assembly.ts')
+  check(
+    assembly.indexOf('const sessionSnapshot = createSessionSnapshot(') >= 0 &&
+      assembly.indexOf('const sessionRefresh = createSessionRefresh(') >= 0 &&
+      assembly.indexOf('openSession,') >= 0,
+    '宿主装配把 openSession 分别交给 sessionSnapshot（wf.snapshot）与 sessionRefresh（wf.refresh）两处编排',
+  )
 
   const snap = srcOf('src/host/tracker/snapshot.ts')
   check(snap.indexOf('const trackerFor') >= 0 && snap.indexOf('opened.call(') >= 0, '编排器有取数门面 trackerFor，并经 opened.call 调会话操作')

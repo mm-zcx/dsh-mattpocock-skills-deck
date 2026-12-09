@@ -78,14 +78,14 @@ check(storeSrc.includes('NOTIFICATION_EVENT_RETENTION_MS'), '保留期引用中�
 check(srcText('config/intervals.yaml').includes('notificationEventDedupeMs:'), '去重窗住 config/intervals.yaml')
 check(srcText('config/ttl.yaml').includes('notificationEventRetentionMs:'), '保留期住 config/ttl.yaml')
 check(srcText('scripts/generate-time-config.mts').includes("'NOTIFICATION_EVENT_DEDUPE_MS'") && srcText('scripts/generate-time-config.mts').includes("'NOTIFICATION_EVENT_RETENTION_MS'"), '两个键都登记进时间配置生成器的 KEYS 表')
-const indexSrc = srcText('src/host/index.ts')
+const assemblySrc = srcText('src/server/assembly.ts')
 const hostNotifSrc = srcText('src/host/notifications.ts')
-const notifStoreLoader = "import('../refresh/rooms/host/notification-store.js')"
-check(indexSrc.includes("import('./notifications.js')") && indexSrc.includes(notifStoreLoader), '#1681：宿主入口是唯一装配点：懒加载接线叶子，也把事件库的加载钩子交给它（refresh-outside-only-contract 只许入口深引刷新房）')
-check(hostNotifSrc.includes('loadStore') && hostNotifSrc.includes('createNotificationStore') && !/import\s*\([^)]*refresh\/rooms/.test(hostNotifSrc) && !/from\s+['"][^'"]*refresh\/rooms/.test(hostNotifSrc), '#1681：事件库加载落在 src/host/notifications.ts，且叶子自己不深引刷新房（加载钩子由入口注入；只查 import 形式，注释里可以解释这条规则）')
-check(indexSrc.includes('noteSnapshot'), '宿主入口把降级开始/恢复的记事件口注入列表取数')
-check(indexSrc.includes('noteRefreshFailure'), '宿主入口把刷新失败记事件口注入刷新路')
-check(indexSrc.includes('noteWriteFailure'), '宿主入口把写失败记事件口注入代执行')
+const notifStoreLoader = "../refresh/rooms/host/notification-store.js"
+check(assemblySrc.includes("notifications.js") && assemblySrc.includes(notifStoreLoader), '#1681：Sidecar assembly 是唯一装配点：静态装配接线叶子，也把事件库的加载钩子交给它')
+check(hostNotifSrc.includes('loadStore') && hostNotifSrc.includes('createNotificationStore') && !/import\s*\([^)]*refresh\/rooms/.test(hostNotifSrc) && !/from\s+['"][^'"]*refresh\/rooms/.test(hostNotifSrc), '#1681：事件库加载落在 src/host/notifications.ts，且叶子自己不深引刷新房')
+check(assemblySrc.includes('noteSnapshot'), 'Sidecar assembly 把降级开始/恢复的记事件口注入列表取数')
+check(assemblySrc.includes('noteRefreshFailure'), 'Sidecar assembly 把刷新失败记事件口注入刷新路')
+check(assemblySrc.includes('noteWriteFailure'), 'Sidecar assembly 把写失败记事件口注入代执行')
 check(srcText('src/refresh/rooms/host/issue-list-fetch.ts').includes('noteSnapshot'), '列表取数的 adoptSnapshot 漏斗会记降级开始/恢复')
 check(srcText('src/refresh/kernel/write-event-detection.ts').includes('isDeckWriteTool'), '写工具表对外可判定（isDeckWriteTool）')
 // #1835：两类以前没有历史的失败（探测失败、快照取数失败）由宿主两个失败出口补记；这里先静态确认出口真的接了记事件口，

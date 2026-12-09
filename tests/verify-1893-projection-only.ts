@@ -208,11 +208,11 @@ async function main(): Promise<void> {
   // A 静态判据：那条存快照的路径不再存在
   // ==========================================================================
   {
-    const hostIndex = sourceOf('src/host/index.ts')
-    check(!/snapshotByRoot/.test(codeOnly(hostIndex)), 'A1 宿主入口里没有按工作区存快照的表（snapshotByRoot 已删）')
-    check(!/touchSnapshotLRU/.test(hostIndex), 'A2 宿主入口里没有快照 LRU 的触摸函数')
-    const setCacheDef = hostIndex.match(/function\s+setCache\s*\([^)]*\)[^{]*\{\s*\}/)
-    check(!!setCacheDef, 'A3 宿主入口的 setCache 是明确的空操作（不接受、不保存任何快照）', setCacheDef && setCacheDef[0])
+    const assemblySrc = sourceOf('src/server/assembly.ts')
+    check(!/snapshotByRoot/.test(codeOnly(assemblySrc)), 'A1 Sidecar assembly 里没有按工作区存快照的表（snapshotByRoot 已删）')
+    check(!/touchSnapshotLRU/.test(assemblySrc), 'A2 Sidecar assembly 里没有快照 LRU 的触摸函数')
+    const setCacheNoop = /setCache:\s*\(\)\s*=>\s*\{\s*\}/.test(assemblySrc)
+    check(setCacheNoop, 'A3 Sidecar assembly 的 setCache 是明确的空操作（不接受、不保存任何快照）')
 
     const files: string[] = []
     sourceFiles(path.join(ROOT, 'src'), files)

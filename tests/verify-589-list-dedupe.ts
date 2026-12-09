@@ -8,16 +8,8 @@ const fs = require('fs')
 const path = require('path')
 
 async function loadDedupe(): Promise<unknown> {
-  // 2026-10-19 第三阶段：共享层产物搬出源码树，这里按 .js 路径直读转译产物（写完当临时 .mjs 再 import），
-  // 落点改到 .build/shared/；真源是 src/shared/tracker/list-dedupe.ts。
-  const src: string = fs.readFileSync(path.join(__dirname, '..', '.build', 'shared', 'tracker', 'list-dedupe.js'), 'utf8')
-  const tmp = path.join(__dirname, 'tmp-589-verify-dedupe.mjs')
-  fs.writeFileSync(tmp, src, 'utf8')
-  try {
-    return await import('file:///' + tmp.replace(/\\/g, '/'))
-  } finally {
-    try { fs.unlinkSync(tmp) } catch {}
-  }
+  // 阶段三去壳后直接经 ts-hook 加载源码真源 src/shared/tracker/list-dedupe.ts（不再依赖已退役的 .build/ 产物）。
+  return import('../src/shared/tracker/list-dedupe.js')
 }
 
 async function main() {

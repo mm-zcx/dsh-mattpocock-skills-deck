@@ -312,9 +312,10 @@ async function run(): Promise<void> {
     const countOf = (needle: string): number => panelCopy.split(needle).length - 1
     check(countOf('env.diagLibraryBytes') === 2 && countOf('env.diagLibraryRows') === 2,
       'D17 两个文案键在中英词表里各有且只有一份')
-    const hostSrc = srcText('src/host/index.ts')
-    check(hostSrc.indexOf("'wf.snapshotStoreStats'") >= 0 && hostSrc.indexOf('snapshot-read-channels.js') >= 0,
-      'D18 宿主入口注册了这条诊断电话，并接进同一个读口模块')
+    const compatSrc = srcText('src/server/http/legacy-rpc-compat.ts')
+    const assemblySrc = srcText('src/server/assembly.ts')
+    check(compatSrc.indexOf("'wf.snapshotStoreStats'") >= 0 && assemblySrc.indexOf('snapshot-read-channels.js') >= 0,
+      'D18 兼容桥注册了这条诊断电话，并由 Sidecar assembly 接进同一个读口模块')
 
     // ── E 文档：写下 2026-11-05 的决定 ──────────────────────────────────────────
     const adr = srcText('docs/adr/20261030-panel-snapshot-single-source.md')

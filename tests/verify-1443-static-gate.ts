@@ -116,7 +116,7 @@ async function main() {
   // 判据自证：例外表今天是空的，上面那条循环一次都不会进，所以同一份判据要拿假条目演一遍——
   // 缺文件/理由不到一句/缺出处必须判红，三项齐全必须判绿。判据将来被改坏时，这条会先红。
   const badException = exceptionShapeProblem({ file: 'src/does-not-exist.ts', reason: '短', doc: 'docs/does-not-exist.md' })
-  const goodException = exceptionShapeProblem({ file: 'src/host/index.ts', reason: '这是一条给以后的人看的理由样例，长度必须超过十个字', doc: 'docs/agents/verification.md' })
+  const goodException = exceptionShapeProblem({ file: 'src/server/assembly.ts', reason: '这是一条给以后的人看的理由样例，长度必须超过十个字', doc: 'docs/agents/verification.md' })
   check(badException !== null && goodException === null, '例外表判据自证：缺项的假条目判红、三项齐全的样例判绿')
   check(A2_UNMIGRATED.length === 0, 'A2 未迁路径清单已清零（归位之后不该再有名字）')
 
@@ -203,9 +203,13 @@ async function main() {
     'wf.refresh（强制刷新）的主路径与回退路径也把会话口交给编排器')
   check(refreshSchedule.indexOf('const tracker = reg.get(') < 0 && refreshSchedule.indexOf('const tracker2 = reg2.get(') < 0,
     'wf.refresh 不再向注册表取实例（后端不认识时由编排器的会话门面报不可达）')
-  const hostIndex = stripComments(fs.readFileSync(path.join(ROOT, 'src/host/index.ts'), 'utf8'))
-  check(countOf(hostIndex, 'openSession: function (cwd') === 2,
-    '宿主把 refresh wiring 的会话口分别交给 wf.snapshot 与 wf.refresh 两处电话（实得 ' + countOf(hostIndex, 'openSession: function (cwd') + ' 处）')
+  const assembly = stripComments(fs.readFileSync(path.join(ROOT, 'src/server/assembly.ts'), 'utf8'))
+  check(
+    assembly.indexOf('const sessionSnapshot = createSessionSnapshot(') >= 0 &&
+      assembly.indexOf('const sessionRefresh = createSessionRefresh(') >= 0 &&
+      assembly.indexOf('openSession,') >= 0,
+    '宿主装配把 openSession 分别交给 sessionSnapshot（wf.snapshot）与 sessionRefresh（wf.refresh）两处编排',
+  )
   const snapComposer = stripComments(fs.readFileSync(path.join(ROOT, 'src/host/tracker/snapshot.ts'), 'utf8'))
   check(snapComposer.indexOf('const trackerFor') >= 0 && snapComposer.indexOf('opened.call(') >= 0 && countOf(snapComposer, 'registry.get(') === 1,
     '编排器接了会话口就经 opened.call 调会话操作，会话这层用不上时回落注册表取实例（全文件 registry.get 恰好一处，实得 ' + countOf(snapComposer, 'registry.get(') + ' 处）')

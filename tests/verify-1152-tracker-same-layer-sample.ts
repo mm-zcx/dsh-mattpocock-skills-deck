@@ -60,7 +60,7 @@ const PROBES: Array<{ rel: string, body: string }> = [
     rel: ROOM_REL,
     body:
       '// 临时探针（#1152 负控二，跑完即删）：房间文件引同房间模块，同房间引用本来就允许\n' +
-      "import { ghPreflight } from './preflight.js'\n" +
+      "import { ghPreflight } from './read/preflight.js'\n" +
       'export const zzProbeRoom = ghPreflight\n',
   },
   {

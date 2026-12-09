@@ -90,7 +90,7 @@ const GITLAB_CONFIG = '[remote "origin"]\n\turl = git@gitlab.com:acme/demo.git\n
 const DECL_GITHUB_WITH_MENTION = '# Issue tracker: GitHub\n\n本仓库用 GitHub 管票；GitLab 上的旧 MR 不参与分诊，仅存档。\n'
 const DECL_LOCAL_WITH_MENTION = '# Issue tracker: Local Markdown\n\n议题放 .scratch/。历史资料里提到过 GitLab，但这里不用它。\n'
 const DECL_GITLAB = '# Issue tracker: GitLab\n\nIssues live as GitLab issues.\n'
-const DECL_GITLAB_TEMPLATE = fs.readFileSync(path.join(ROOT, 'package/bundled-skills/setup-matt-pocock-skills/issue-tracker-gitlab.md'), 'utf8')
+const DECL_GITLAB_TEMPLATE = fs.readFileSync(path.join(ROOT, 'skills/setup-matt-pocock-skills/issue-tracker-gitlab.md'), 'utf8')
 const DECL_NO_TITLE_WITH_GITLAB = '以前这里用 GitLab 管票，后来迁到别处了。\n'
 
 async function main() {

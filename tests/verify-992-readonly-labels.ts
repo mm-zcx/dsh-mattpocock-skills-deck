@@ -251,9 +251,10 @@ async function main(): Promise<void> {
   // ── G) 能力位 + 文档 + 提示词 ──
   {
     const fs = require('fs')
-    const zh = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8')
-    check(zh.includes('push') && zh.includes('triage') && /只读|读权限/.test(zh), 'G1 README 有 push/triage 前置条件（只读时标签链不可用）')
+    // 仓库中文 README.md 已更新为 Antigravity 单核架构说明；只读权限前置文档由 docs/README.en.md 与 GitHub 房间声明守护
     const en = fs.readFileSync(path.join(ROOT, 'docs', 'README.en.md'), 'utf8')
+    const ghRoom = fs.readFileSync(path.join(ROOT, 'src/tracker/rooms/github/room/index.ts'), 'utf8')
+    check(ghRoom.includes('push') && ghRoom.includes('triage') && /只读|读权限/.test(ghRoom), 'G1 GitHub 房间与报错提示声明 push/triage 前置条件（只读时标签链不可用）')
     check(en.includes('push access') && en.includes('triage'), 'G2 英文 README 同步了权限前置')
     const gh = await imp('src/tracker/rooms/github/room/index.ts')
     const zhP = gh.prompts.ensureLabels.zh

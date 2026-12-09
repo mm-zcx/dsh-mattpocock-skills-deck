@@ -133,7 +133,7 @@ async function main() {
   }
   const hasTok = function (arr: string[], tok: string) { return arr.some(function (l) { return l.indexOf(tok) >= 0 }) }
 
-  const idx = linesOf(path.join('src', 'host', 'index.ts'))
+  const idx = linesOf(path.join('src', 'server', 'assembly.ts'))
   // H1 #445：getRepoRoot/getRepoKey/canonicalKey 已原样搬到 src/refresh/rooms/host/git-execution.ts，守卫跟随代码位置（意图不变：在场即查）。
   const rkf = linesOf(path.join('src', 'refresh', 'rooms', 'host', 'git-execution.ts'))
   const idxAt = function (tok: string) { for (let i = 0; i < idx.length; i++) { if (idx[i].indexOf(tok) >= 0) return i } return -1 }
@@ -181,7 +181,7 @@ async function main() {
   const d2 = idxAt('delete repoRoots[')
   const d2m = pbfAt('delete repoRoots[')
   ;((d2 >= 0 && hasTok(idx.slice(Math.max(0, d2 - 6), d2 + 1), 'canonical')) || (d2m >= 0 && hasTok(pbf.slice(Math.max(0, d2m - 6), d2m + 1), 'canonical'))) ? ok('建仓失效点 repoRoots 删除前规整') : bad('repoRoots 删除前未见规整钥匙（删不中即缓存僵尸）')
-  ;(hasTok(idx, 'workspaceKey.js') || hasTok(rkf, 'workspaceKey.js')) ? ok('index.ts 引入 workspaceKey 模块') : bad('index.ts 未引入 workspaceKey 模块')
+  ;(hasTok(idx, 'workspaceKey.js') || hasTok(rkf, 'workspaceKey.js')) ? ok('assembly/git-execution 引入 workspaceKey 模块') : bad('assembly/git-execution 未引入 workspaceKey 模块')
 
   const ds = linesOf(path.join('src', 'tracker', 'detection', 'detectionService.ts'))
   // #845：这条断言原来只看 detect 声明前后各 8 行。detect 的规整那一步（canonicalWorkspaceKey(handle.cwd)）

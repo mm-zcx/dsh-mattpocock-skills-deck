@@ -353,10 +353,11 @@ async function main(): Promise<void> {
     check(checksSrc.indexOf('snapshotVersionReadoutOf') >= 0, 'G7 诊断读数用的是同一个读数函数（不在页面里另算一套）')
     const copySrc = sourceOf('config/copy/panel.yaml')
     check(copySrc.indexOf('env.diagLibraryVersion') >= 0, 'G8 文案键在中英词表里都有（panel.yaml）')
-    const hostSrc = sourceOf('src/host/index.ts')
-    check(hostSrc.indexOf("'wf.snapshotVersion'") >= 0 && hostSrc.indexOf("'wf.snapshotChanges'") >= 0
-      && hostSrc.indexOf('snapshot-read-channels.js') >= 0,
-      'G9 宿主入口注册了这两条电话，并把它们接进同一个读口模块')
+    const compatSrc = sourceOf('src/server/http/legacy-rpc-compat.ts')
+    const assemblySrc = sourceOf('src/server/assembly.ts')
+    check(compatSrc.indexOf("'wf.snapshotVersion'") >= 0 && compatSrc.indexOf("'wf.snapshotChanges'") >= 0
+      && assemblySrc.indexOf('snapshot-read-channels.js') >= 0,
+      'G9 兼容桥注册了这两条电话，并由 Sidecar assembly 接进同一个读口模块')
   } finally {
     closeSnapshotLibraries()
     rmSync(tempRoot, { recursive: true, force: true })

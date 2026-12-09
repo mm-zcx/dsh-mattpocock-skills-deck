@@ -130,16 +130,13 @@ function makeChannelDeps(cwd: string, fsSvc: ReturnType<typeof makeFs>, timerSvc
 async function main() {
   console.log('#1115 宿主计时器句柄的撤销：真形状是可调用函数，六处调用点收成共享层一份')
 
-  // ── 产地在盘上（真实调用点那两段读的是构建后的模块；缺了就先构建一次）──
-  // #1425 起这份真源搬进 src/refresh/，产物由构建的 refresh-ts 段写进仓库根的 .build/refresh/
-  // （真源仍是 src/refresh/contract/host-timer-ports.ts）；这里守的是「构建真能把这份产物写出来」。
-  const PRODUCT = path.join(ROOT, '.build/refresh/contract/host-timer-ports.js')
-  if (!fs.existsSync(PRODUCT)) {
-    console.log('  共享层产物不在盘上，先跑一次 node scripts/build.mts ……')
-    const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'build.mts')], { cwd: ROOT, stdio: 'inherit' })
-    check(r.status === 0, '共享层产物缺失时能靠 node scripts/build.mts 补上（退出码 ' + String(r.status) + '）')
-  }
-  check(fs.existsSync(PRODUCT), '新家产物 .build/refresh/contract/host-timer-ports.js 在盘上（构建 refresh-ts 段写）')
+  // ── 产地在盘上（阶段三去壳后直接加载 src/refresh/contract/host-timer-ports.ts 真源，不再依赖 .build/refresh/ 产物）──
+  const SRC_TIMERS = path.join(ROOT, 'src/refresh/contract/host-timer-ports.ts')
+  check(fs.existsSync(SRC_TIMERS), '计时器端口真源 src/refresh/contract/host-timer-ports.ts 在盘上')
+  check(
+    fs.readFileSync(path.join(ROOT, 'src/server/assembly.ts'), 'utf8').includes('ports.timer'),
+    'Sidecar assembly 使用 ports.timer 装配宿主计时器',
+  )
 
   const { hostTimers } = await imp('src/refresh/contract/host-timer-ports.ts')
 

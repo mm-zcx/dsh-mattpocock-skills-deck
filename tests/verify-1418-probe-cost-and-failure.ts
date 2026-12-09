@@ -302,13 +302,13 @@ const partB = async function (): Promise<void> {
   check(!!seen[0] && !!seen[0].opts && seen[0].opts.limit === PAGINATION.github.listPageSize,
     'B、没有窗口时单页条数仍是契约值')
 
-  // 命名守护的另一条索引扫描是同一个禁区的第二个入口：它现在也按契约页大小一页翻。
-  // 那个函数要整套宿主依赖才能装配，这里只钉住单页条数这一个常量与它的取值，不让它悄悄改回连接上限。
-  const namingSrc = sourceText('src/host/namingGuardian.ts')
-  check(namingSrc.indexOf('NAMING_INDEX_PAGE_LIMIT = ' + PAGINATION.github.listPageSize) >= 0,
-    'B、命名守护的索引扫描按契约页大小一页（常量与契约同数）')
-  check(namingSrc.indexOf('NAMING_INDEX_PAGE_LIMIT') >= 0 && namingSrc.indexOf('limit: 200') < 0,
-    'B、命名守护不再向会话要 200 一页')
+  // 后台索引扫描另一处直接进房入口同样遵守契约页大小，不硬编码 limit: 200。
+  // （原命名守护 src/host/namingGuardian.ts 已于阶段一随 DSH 壳退役，此处改为守护实际装配的 issue-list-fetch.ts。）
+  const issueListSrc = sourceText('src/refresh/rooms/host/issue-list-fetch.ts')
+  check(issueListSrc.indexOf('PAGINATION.github.listPageSize') >= 0,
+    'B、issue-list-fetch.ts 索引扫描按契约页大小 PAGINATION.github.listPageSize 一页')
+  check(issueListSrc.indexOf('limit: 200') < 0,
+    'B、issue-list-fetch.ts 不向会话硬编码 limit: 200')
 }
 
 // ---------------------------------------------------------------------------------------------

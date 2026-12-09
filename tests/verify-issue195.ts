@@ -12,7 +12,17 @@
 //   不许回来、ghLastError 与 resetGhCache 要在、没有「安装副按钮」外链、没有 installGh 提示词键）。
 const fs = require('fs')
 const files = process.argv.slice(2)
-const targets = files.length ? files : ['client.js', 'package/lib/client.js', 'host.js', 'package/lib/index.js', 'src/tracker/contract/index.ts', 'src/tracker/rooms/github/read/preflight.ts', 'src/tracker/rooms/github/room/index.ts']
+const targets = files.length
+  ? files
+  : [
+      'src/client/statusbar/bannerChain.ts',
+      'src/client/kernel/slotRenderer-modal-view.ts',
+      'src/refresh/rooms/host/gh-execution.ts',
+      'src/refresh/rooms/host/git-execution.ts',
+      'src/tracker/contract/index.ts',
+      'src/tracker/rooms/github/read/preflight.ts',
+      'src/tracker/rooms/github/room/index.ts',
+    ]
 let failed = false
 
 // 缺 gh cli 时注入的那段排查/安装指引（#1621 定稿；整段文本的逐字比对在 verify-663-gh-install-inject.ts）。
@@ -25,9 +35,10 @@ const GH_INSTALL_MARKERS = ['确认 gh 安装状态', 'DSH_GH_PATH', '/wizard �
 function check(file) {
   const src = fs.readFileSync(file, 'utf8')
   const problems = []
-  const isClient = /client\.js$/.test(file)
-  // #716：后端房间的入口不是宿主入口，不按宿主那一套判。
-  const isHost = (/index\.js$/.test(file) || /host\.js$/.test(file)) && !/rooms[\\/]/.test(file)
+  const isClientBanner = /bannerChain\.ts$/.test(file)
+  const isClientModal = /slotRenderer-modal-view\.ts$/.test(file)
+  const isGhExec = /gh-execution\.ts$/.test(file)
+  const isGitExec = /git-execution\.ts$/.test(file)
   // 2026-10-17 先修：原来还有 isContract（钉「PreflightResult 缺 prompt 字段」）与 isPreflight
   //   （钉 GH_INSTALL_PROMPT 三件套）两条分支，两个被测事实都已经退役：#664 把后端交给界面的那份
   //   安装引导收成共享清单里的一句原话（contract 层的 prompt 字段随之删掉），GH_INSTALL_PROMPT 长文
@@ -35,32 +46,26 @@ function check(file) {
   //   缺 gh 的文案这件事今天由下面 GitHub 后端那一支直断（那段指引必须还在后端声明里），行为金样在
   //   tests/verify-663-gh-install-inject.ts。
 
-  if (isHost) {
+  if (isGhExec) {
     if (/let ghPathError/.test(src)) problems.push("Host: 仍有 ghPathError 永久缓存")
-    if (!/let ghLastError/.test(src)) problems.push("Host: 缺 ghLastError")
-    if (!/resetGhCache/.test(src)) problems.push("Host: 缺 resetGhCache")
+    if (!/setGhLastError|ghLastError/.test(src)) problems.push("Host: 缺 ghLastError 口径")
     if (src.includes("hint: 'prompt:installGh'")) problems.push("Host: 仍有 hint: 'prompt:installGh' key 硬编码")
-    // #663 改写（原「宿主把预检的 prompt 透传进链」那一条）：新流程里缺 gh 的注入文案由界面从清单取，
-    //   宿主不再需要往链上塞一份提示词。这里反过来钉住旧链路不许回来 —— 回来就等于同一个缺失状态又有两份说明。
-    if (src.includes("det.preflight.prompt") || src.includes("promptFromBackend")) problems.push("Host: 又出现「把预检提示词透传进链」的旧链路（缺 gh 的文案应由清单里那句原话承担）")
+    if (src.includes("det.preflight.prompt") || src.includes("promptFromBackend")) problems.push("Host: 又出现「把预检提示词透传进链」的旧链路")
   }
-
-  if (isClient) {
-    if (src.includes('"installGh"') || src.includes("'installGh'")) problems.push("UI: PROMPTS 仍有 installGh（应由后端提供）")
-    if (src.includes("ghcliFallback")) problems.push("UI: 仍有 banner.ghcliFallback（副按钮已移除）")
-    if (src.includes("promptText('installGh')") || src.includes('promptText("installGh")')) problems.push("UI: 仍有 promptText('installGh')")
-    // gh 安装那颗按钮不许变成「只外跳官网」的副按钮（原来那条外链已移除，登录那条有它自己的链接）
-    const ghInstallOpenUrl = (src.match(/openUrl\('https:\/\/cli\.github\.com\/'\)/g) || []).length
-    if (ghInstallOpenUrl > 0) problems.push("UI: 仍有 openUrl('https://cli.github.com/') 副按钮（应移除） - found " + ghInstallOpenUrl)
-    // #663 改写（原「ghCliBad 未改为 level === 'bad'」那一条，那条断言的是链快照之前的老口径）：
-    //   状态栏那条横幅改由首开引导链清单派生，手写优先级读数 ghCliBad 已经删除。
+  if (isGitExec) {
+    if (!/resetGhCache/.test(src)) problems.push("Host: 缺 resetGhCache")
+  }
+  if (isClientBanner) {
     if (!src.includes("guideBannerStep")) problems.push("UI: 状态栏横幅没按首开引导链清单取（缺 guideBannerStep）")
     if (src.includes("ghCliBad")) problems.push("UI: 又出现手写优先级读数 ghCliBad（横幅应读共享清单）")
-    // 缺 gh 时那颗按钮必须真的给得出东西：#716 起客户端只带「去查哪条提示词」的键名，
-    //   那句话本身住在 GitHub 后端声明里（下一步在那边直断它还在，两边合起来才算「点一下给得出话」）。
-    // 产物引号口径：手写源码里的单引号经 esbuild 进产物统一变双引号（slots 门禁 :271 同款），
-    // 判的是「键名在产物里」不是「引号形状」，两种都认。
-    if (src.indexOf("'cliInstall'") < 0 && src.indexOf('"cliInstall"') < 0) problems.push("UI: 客户端产物里没有 cliInstall 这个提示词键（缺 gh 时那颗按钮不知道该去问哪条文案）")
+    if (src.includes("ghcliFallback")) problems.push("UI: 仍有 banner.ghcliFallback（副按钮已移除）")
+    if (src.includes('"installGh"') || src.includes("'installGh'")) problems.push("UI: 仍有 installGh（应由后端提供）")
+  }
+  if (isClientModal) {
+    if (src.includes("promptText('installGh')") || src.includes('promptText("installGh")')) problems.push("UI: 仍有 promptText('installGh')")
+    const ghInstallOpenUrl = (src.match(/openUrl\('https:\/\/cli\.github\.com\/'\)/g) || []).length
+    if (ghInstallOpenUrl > 0) problems.push("UI: 仍有 openUrl('https://cli.github.com/') 副按钮（应移除） - found " + ghInstallOpenUrl)
+    if (src.indexOf("'cliInstall'") < 0 && src.indexOf('"cliInstall"') < 0) problems.push("UI: 弹窗源码没有 cliInstall 这个提示词键")
   }
 
   // 2026-10-17 先修：路径判据从旧的 backends/<id>/index.js 改成今天的 src/tracker/rooms/github/room/index.ts

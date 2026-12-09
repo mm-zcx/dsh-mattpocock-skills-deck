@@ -177,9 +177,9 @@ async function main(): Promise<void> {
       check(src.includes('resolveRepoRefForCwd(') && src.includes('!repoRef') && /\.refId/.test(src),
         site + ' 在空 refId 时调共享入口（不再把空壳当身份）')
     }
-    const hostIndex = read('src/host/index.ts')
-    const wiring = hostIndex.match(/openSession: openSessionFor/g) || []
-    check(wiring.length >= 5, 'src/host/index.ts 至少五个装配点传了 openSession（实得 ' + wiring.length + ' 处）')
+    const assemblySrc = read('src/server/assembly.ts')
+    const wiring = assemblySrc.match(/\bopenSession\b\s*[,:]/g) || []
+    check(wiring.length >= 5, 'src/server/assembly.ts 至少五个装配点传了 openSession（实得 ' + wiring.length + ' 处）')
   }
 
   if (failed) {

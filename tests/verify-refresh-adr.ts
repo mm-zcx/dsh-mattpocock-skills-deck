@@ -174,9 +174,12 @@ async function main() {
   // ⑥ 最坏用量按页数上界算这条也在，并指到上界常量与那个算式。
   check(text.indexOf('MAX_PAGES') >= 0 && text.indexOf('worstCaseRebuildCost') >= 0 && text.indexOf('page-budget.ts') >= 0,
     'ADR 写明最坏用量按页数上界算，并指到 MAX_PAGES 与 page-budget.ts 的算式')
-  // 2026-10-19 第三阶段起共享层产物住仓库根的 .build/shared/（真源 src/refresh/kernel/page-allowance.ts）。
-  const pageBudgetPath = path.join(ROOT, '.build', 'refresh', 'kernel', 'page-allowance.js')
-  check(fs.existsSync(pageBudgetPath), 'ADR 说的那个算式产物真的在：.build/refresh/kernel/page-allowance.js')
+  // 阶段三去壳后直接检查真源 src/refresh/kernel/page-allowance.ts 与 host-budget.ts（不再依赖已退役的 .build/ 产物）。
+  const pageBudgetPath = path.join(ROOT, 'src', 'refresh', 'kernel', 'page-allowance.ts')
+  const pageBudgetMod = fs.existsSync(pageBudgetPath) ? require('../src/refresh/kernel/page-allowance.js') : null
+  const hostBudgetMod = require('../src/refresh/kernel/host-budget.js')
+  check(fs.existsSync(pageBudgetPath) && typeof hostBudgetMod?.MAX_PAGES === 'number' && typeof pageBudgetMod?.worstCaseRebuildCost === 'function',
+    'ADR 说的那个算式真源在并导出 worstCaseRebuildCost（及 host-budget.ts 的 MAX_PAGES）：src/refresh/kernel/page-allowance.ts')
 
   // ⑦ ADR 必须如实记下今天的缺口（I3 只落地了一半），不许把没做的写成做完。
   check(text.indexOf('现在的缺口') >= 0 && text.indexOf('没有落地') >= 0,
