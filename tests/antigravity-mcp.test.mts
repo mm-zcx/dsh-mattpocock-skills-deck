@@ -1,0 +1,241 @@
+/**
+ * tests/antigravity-mcp.test.mts —— Antigravity MCP Server 与双后端端到端集成测试
+ *
+ * 通过真实 Stdio MCP 客户端连接 dist/mcp-server.mjs，验证：
+ *   1. MCP 握手、全部 10 个 deck_* 工具、suggest_next_steps、open_matt_skills_deck 与 app-only 工具元数据
+ *   2. 双 UI 资源（ui://matt-skills-deck/app.html 与 suggest.html）MIME 类型、体积与 CSP 合法性
+ *   3. 双语技能文档读取（英文原版 + 中文译文同时返回）
+ *   4. 偏好存储持久化与工作区切换
+ *   5. 本地 Markdown 后端全生命周期（绑定后端 → 建票 → 列表查询 → 快照与环境检查链）
+ *   6. 当前 Git/GitHub 仓库的上下文、环境检查与 Git 状态查询
+ *   7. suggest_next_steps 排序、校验与 structuredContent 输出
+ */
+
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import * as fsp from 'node:fs/promises'
+import * as os from 'node:os'
+import * as path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const SERVER_ENTRY = path.join(ROOT, 'dist', 'mcp-server.mjs')
+
+const EXPECTED_DECK_TOOLS = [
+  'deck_context',
+  'deck_issue_get',
+  'deck_map_snapshot',
+  'deck_issue_list',
+  'deck_issue_create',
+  'deck_map_plan_create',
+  'deck_map_link',
+  'deck_issue_patch',
+  'deck_issue_report',
+  'deck_work_route',
+]
+
+test('Antigravity MCP Server 端到端全流程验证', async (t) => {
+  const tempRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'matt-deck-ag-test-'))
+  const dataDir = path.join(tempRoot, 'plugin-data')
+  const mdWorkspace = path.join(tempRoot, 'md-workspace')
+  await fsp.mkdir(mdWorkspace, { recursive: true })
+  await fsp.mkdir(path.join(mdWorkspace, 'docs', 'agents'), { recursive: true })
+  await fsp.writeFile(
+    path.join(mdWorkspace, 'docs', 'agents', 'workspace.yaml'),
+    `version: 2\nbackendId: markdown\npickedAt: ${Date.now()}\nsource: user\n`,
+    'utf8',
+  )
+  await fsp.writeFile(
+    path.join(mdWorkspace, 'docs', 'agents', 'issue-tracker.md'),
+    '# Issue Tracker\n\nBackend: local-markdown\n',
+    'utf8',
+  )
+
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [SERVER_ENTRY, `--plugin-root=${ROOT}`, `--data-dir=${dataDir}`],
+    cwd: ROOT,
+    env: Object.fromEntries(
+      Object.entries(process.env).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
+    ),
+  })
+
+  const client = new Client(
+    { name: 'antigravity-test-client', version: '1.0.0' },
+    { capabilities: {} },
+  )
+
+  await client.connect(transport)
+
+  t.after(async () => {
+    try { await client.close() } catch {}
+    try { await fsp.rm(tempRoot, { recursive: true, force: true }) } catch {}
+  })
+
+  await t.test('1. 工具清单与 Antigravity UI 元数据完整合规', async () => {
+    const listed = await client.listTools()
+    const byName = new Map(listed.tools.map((tool) => [tool.name, tool]))
+
+    for (const name of EXPECTED_DECK_TOOLS) {
+      assert.ok(byName.has(name), `缺少 deck 工具：${name}`)
+    }
+
+    const openTool = byName.get('open_matt_skills_deck') as any
+    assert.ok(openTool, '缺少 open_matt_skills_deck')
+    assert.equal(openTool._meta?.ui?.resourceUri, 'ui://matt-skills-deck/app.html')
+    const entrypoints = openTool._meta?.['com.google.antigravity/ui']?.entrypoints || []
+    assert.ok(entrypoints.some((e: any) => e.type === 'aux_pane'), '缺少 aux_pane 入口')
+    assert.ok(entrypoints.some((e: any) => e.type === 'global'), '缺少 global 入口')
+
+    const suggestTool = byName.get('suggest_next_steps') as any
+    assert.ok(suggestTool, '缺少 suggest_next_steps')
+    assert.equal(suggestTool._meta?.ui?.resourceUri, 'ui://matt-skills-deck/suggest.html')
+
+    for (const appTool of ['deck_ui_rpc', 'deck_ui_storage', 'deck_ui_workspaces']) {
+      const def = byName.get(appTool) as any
+      assert.ok(def, `缺少 app-only 工具：${appTool}`)
+      assert.deepEqual(def._meta?.ui?.visibility, ['app'], `${appTool} 必须标记为仅界面可见`)
+    }
+  })
+
+  await t.test('2. 双 MCP App UI 资源 MIME 与内联 CSP 校验', async () => {
+    const resList = await client.listResources()
+    const uris = resList.resources.map((r) => r.uri)
+    assert.ok(uris.includes('ui://matt-skills-deck/app.html'))
+    assert.ok(uris.includes('ui://matt-skills-deck/suggest.html'))
+
+    for (const uri of ['ui://matt-skills-deck/app.html', 'ui://matt-skills-deck/suggest.html']) {
+      const read = await client.readResource({ uri })
+      assert.equal(read.contents.length, 1)
+      const item = read.contents[0] as any
+      assert.equal(item.mimeType, 'text/html;profile=mcp-app')
+      assert.ok(typeof item.text === 'string' && item.text.length > 5000, `${uri} 内容过短`)
+      assert.ok(item.text.includes('<!doctype html>'))
+      assert.ok(!/<script[^>]+src=["']https?:/i.test(item.text), `${uri} 不得引用外部脚本`)
+      assert.ok(Buffer.byteLength(item.text, 'utf8') < 10 * 1024 * 1024, `${uri} 超过 10 MiB 限制`)
+    }
+  })
+
+  await t.test('3. open_matt_skills_deck 空参数启动与偏好持久化', async () => {
+    const opened = (await client.callTool({ name: 'open_matt_skills_deck', arguments: {} })) as any
+    assert.ok(!opened.isError)
+    assert.ok(opened.structuredContent?.version)
+
+    await client.callTool({ name: 'deck_ui_storage', arguments: { op: 'set', key: 'test.pref', value: 'hello-ag' } })
+    const loaded = (await client.callTool({ name: 'deck_ui_storage', arguments: { op: 'load' } })) as any
+    assert.equal(loaded.structuredContent?.entries?.['test.pref'], 'hello-ag')
+    await client.callTool({ name: 'deck_ui_storage', arguments: { op: 'remove', key: 'test.pref' } })
+  })
+
+  await t.test('4. skill.readDoc 返回英文原版 + 中文译文双语内容', async () => {
+    const res = (await client.callTool({
+      name: 'deck_ui_rpc',
+      arguments: { method: 'skill.readDoc', args: { name: 'wayfinder' } },
+    })) as any
+    assert.ok(!res.isError)
+    const doc = res.structuredContent?.value
+    assert.equal(doc?.ok, true, `skill.readDoc 返回失败：${JSON.stringify(doc)}`)
+    assert.ok(typeof doc.md === 'string' && doc.md.includes('Wayfinder'), '缺少英文原版内容')
+    assert.ok(typeof doc.mdZh === 'string' && doc.mdZh.includes('寻路'), '缺少中文译文内容')
+  })
+
+  await t.test('5. 本地 Markdown 后端全链路（上下文 → 建票 → 列表 → 快照 → 检查链）', async () => {
+    const ctxRes = (await client.callTool({
+      name: 'deck_context',
+      arguments: { cwd: mdWorkspace },
+    })) as any
+    assert.ok(!ctxRes.isError)
+    assert.equal(ctxRes.structuredContent?.status, 'ok', `deck_context 失败：${JSON.stringify(ctxRes.structuredContent)}`)
+
+    const createRes = (await client.callTool({
+      name: 'deck_issue_create',
+      arguments: {
+        cwd: mdWorkspace,
+        kind: 'issue',
+        title: '验证 Antigravity 本地 Markdown 工单创建',
+        body: '这是一张自动化测试工单，验证建票、列表与快照全链路。',
+        effort: 'ag-verify',
+      },
+    })) as any
+    assert.ok(!createRes.isError)
+    assert.equal(
+      createRes.structuredContent?.status,
+      'ok',
+      `deck_issue_create 失败：${JSON.stringify(createRes.structuredContent)}`,
+    )
+
+    const listRes = (await client.callTool({
+      name: 'deck_issue_list',
+      arguments: { cwd: mdWorkspace, state: 'open' },
+    })) as any
+    assert.ok(!listRes.isError)
+    const listText = listRes.content?.[0]?.text || ''
+    assert.ok(listText.includes('验证 Antigravity 本地 Markdown 工单创建'), `列表中未看到新建工单：${listText}`)
+
+    const snapRes = (await client.callTool({
+      name: 'deck_ui_rpc',
+      arguments: { method: 'wf.snapshot', args: { cwd: mdWorkspace, force: true } },
+    })) as any
+    assert.ok(!snapRes.isError)
+    const snap = snapRes.structuredContent?.value
+    assert.equal(snap?.ok, true, `wf.snapshot 失败：${JSON.stringify(snap)}`)
+
+    const chainRes = (await client.callTool({
+      name: 'deck_ui_rpc',
+      arguments: { method: 'wf.chain', args: { cwd: mdWorkspace, force: true } },
+    })) as any
+    assert.ok(!chainRes.isError)
+    const chain = chainRes.structuredContent?.value
+    assert.equal(chain?.ok, true, `wf.chain 失败：${JSON.stringify(chain)}`)
+  })
+
+  await t.test('6. 当前 Git/GitHub 仓库的 Git 状态与上下文查询', async () => {
+    const gitRes = (await client.callTool({
+      name: 'deck_ui_rpc',
+      arguments: { method: 'wf.gitStatus', args: { cwd: ROOT } },
+    })) as any
+    assert.ok(!gitRes.isError)
+    const gitVal = gitRes.structuredContent?.value
+    assert.equal(gitVal?.ok, true, `wf.gitStatus 失败：${JSON.stringify(gitVal)}`)
+
+    const ctxRes = (await client.callTool({
+      name: 'deck_context',
+      arguments: { cwd: ROOT },
+    })) as any
+    assert.ok(!ctxRes.isError)
+    assert.ok(typeof ctxRes.content?.[0]?.text === 'string' && ctxRes.content[0].text.length > 0)
+  })
+
+  await t.test('7. suggest_next_steps 校验与按推荐分排序', async () => {
+    const res = (await client.callTool({
+      name: 'suggest_next_steps',
+      arguments: {
+        items: [
+          {
+            intro: '查看本地任务板',
+            prompt: '打开 MattSkillsDeck 任务面板',
+            reason: '插件已完成构建并就绪',
+            gain: '直观浏览探索地图和工单进度',
+            cost: '打开一个侧栏面板',
+            priority: 7,
+          },
+          {
+            intro: '发起新探索地图',
+            prompt: '/wayfinder 规划 Gitea 与云效后端接入方案',
+            reason: '后续需要扩展两个新后端',
+            gain: '提前拆清接口边界避免返工',
+            cost: '需要一轮需求问答',
+            priority: 9.5,
+          },
+        ],
+      },
+    })) as any
+    assert.ok(!res.isError)
+    assert.equal(res.structuredContent?.ok, true)
+    const items = res.structuredContent?.items || []
+    assert.equal(items.length, 2)
+    assert.equal(items[0].intro, '发起新探索地图')
+  })
+})

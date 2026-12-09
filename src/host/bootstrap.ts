@@ -54,30 +54,25 @@ export function createBootstrap(deps: BootstrapDeps): BootstrapPhones {
             // @ts-expect-error —— 见上，node:os 同理。
             const osMod: any = await import('node:os')
             const candidates: string[] = []
+            try {
+              const envRoot = (typeof process !== 'undefined' && (process as any)?.env?.MATT_DECK_PLUGIN_ROOT) ? String((process as any).env.MATT_DECK_PLUGIN_ROOT).trim() : ''
+              if (envRoot) candidates.push(pathMod.resolve(envRoot, 'skills'))
+            } catch {}
             const cwd: string = (typeof process !== 'undefined' && typeof process.cwd === 'function') ? String(process.cwd() || '') : ''
             if (cwd) {
-              candidates.push(pathMod.resolve(cwd, 'package/bundled-skills'))
-              candidates.push(pathMod.resolve(cwd, '../package/bundled-skills'))
-              candidates.push(pathMod.resolve(cwd, '../../package/bundled-skills'))
-              candidates.push(pathMod.resolve(cwd, 'bundled-skills'))
+              candidates.push(pathMod.resolve(cwd, 'skills'))
+              candidates.push(pathMod.resolve(cwd, '../skills'))
+              candidates.push(pathMod.resolve(cwd, '../../skills'))
               let cur: string = cwd
               for (let i: number = 0; i < 4; i++) {
-                candidates.push(pathMod.join(cur, 'package/bundled-skills'))
-                candidates.push(pathMod.join(cur, 'node_modules/dsh-mattpocock-skills-deck/bundled-skills'))
+                candidates.push(pathMod.join(cur, 'skills'))
                 cur = pathMod.dirname(cur)
               }
             }
             try {
               const home: string = osMod.homedir()
               if (home) {
-                candidates.push(pathMod.join(home, '.dsh/profiles/web/node_modules/dsh-mattpocock-skills-deck/bundled-skills'))
-                candidates.push(pathMod.join(home, '.dsh/profiles/desktop/node_modules/dsh-mattpocock-skills-deck/bundled-skills'))
-                try {
-                  const profilesDir: string = pathMod.join(home, '.dsh/profiles')
-                  // @ts-expect-error —— 见上，node:fs/promises 同理。
-                  const entries: any = await (await import('node:fs/promises')).readdir(profilesDir, { withFileTypes: true }).catch(() => [])
-                  for (const e of (entries as any[])) if (e.isDirectory()) candidates.push(pathMod.join(profilesDir, e.name, 'node_modules/dsh-mattpocock-skills-deck/bundled-skills'))
-                } catch {}
+                candidates.push(pathMod.join(home, '.gemini/config/plugins/mattpocock-skills-deck/skills'))
               }
             } catch {}
             const seen: Set<string> = new Set()
