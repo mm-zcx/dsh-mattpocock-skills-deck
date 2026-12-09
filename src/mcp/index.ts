@@ -40,3 +40,23 @@ export {
   type ThinMcpIpcClientOptions,
   type ThinMcpResult,
 } from './ipc-client.js'
+
+export {
+  createThinWorkspaceResolver,
+  fileUriToLocalPath,
+  type ThinWorkspaceResolver,
+  type ThinWorkspaceResolverOptions,
+} from './workspace-resolver.js'
+
+export {
+  createThinMcpServer,
+  MCP_APP_MIME,
+  parseThinMcpCliArgs,
+  redirectConsoleToStderr,
+  runThinMcpCli,
+  STATUS_APP_URI,
+  SUGGEST_APP_URI,
+  type ThinMcpCliConfig,
+  type ThinMcpServer,
+  type ThinMcpServerOptions,
+} from './server.js'

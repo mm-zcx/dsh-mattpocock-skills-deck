@@ -30,6 +30,8 @@ interface StatusBarPayload {
   envTotal?: number
   updatedAt?: string
   note?: string
+  prefs?: Record<string, string>
+  reason?: string
 }
 
 const SEND_MODE_STORAGE_KEY = 'matt-deck:antigravity-send-mode'
@@ -297,6 +299,52 @@ function StatusBarView({ app }: { app: App }) {
     window.setTimeout(() => setFeedback((cur) => (cur === msg ? '' : cur)), 2600)
   }, [])
 
+  const applyPrefsEntries = React.useCallback((entries: Record<string, unknown> | undefined) => {
+    if (!entries || typeof entries !== 'object') return
+    if (entries[SEND_MODE_STORAGE_KEY] === 'send' || entries[SEND_MODE_STORAGE_KEY] === 'context') {
+      setSendMode(entries[SEND_MODE_STORAGE_KEY] as SendMode)
+    }
+    if (entries[AUTO_INLINE_BAR_KEY] === 'off') {
+      setAutoInlineBar(false)
+    } else if (entries[AUTO_INLINE_BAR_KEY] === 'on') {
+      setAutoInlineBar(true)
+    }
+  }, [])
+
+  const callPrefsNarrow = React.useCallback(
+    async (action: 'get' | 'set' | 'remove', key?: string, value?: string): Promise<Record<string, unknown> | null> => {
+      try {
+        const res = await app.callServerTool({
+          name: 'deck_status_prefs',
+          arguments: action === 'get' ? { action: 'get' } : { action, key, value },
+        })
+        if (!res?.isError) {
+          const sc = res?.structuredContent as { prefs?: Record<string, unknown>; entries?: Record<string, unknown> } | undefined
+          return sc?.prefs || sc?.entries || {}
+        }
+        // 若 Sidecar 本身不可达，不回退旧入口，直接结束
+        const errSc = res?.structuredContent as { reason?: string } | undefined
+        if (errSc?.reason === 'sidecar-unreachable') {
+          return null
+        }
+      } catch {
+        // 过渡期旧版 mcp-server 尚未下线 deck_ui_storage 时自动兼容兜底
+      }
+      try {
+        const legacyOp = action === 'get' ? 'load' : action
+        const legacy = await app.callServerTool({
+          name: 'deck_ui_storage',
+          arguments: legacyOp === 'load' ? { op: 'load' } : { op: legacyOp, key, value },
+        })
+        const sc = legacy?.structuredContent as { entries?: Record<string, unknown>; prefs?: Record<string, unknown> } | undefined
+        return sc?.entries || sc?.prefs || {}
+      } catch {
+        return null
+      }
+    },
+    [app],
+  )
+
   React.useEffect(() => {
     const syncHost = (ctx: any) => {
       if (ctx?.theme) {
@@ -312,6 +360,9 @@ function StatusBarView({ app }: { app: App }) {
       const sc = res?.structuredContent as StatusBarPayload | undefined
       if (sc && typeof sc === 'object') {
         setData(sc)
+        if (sc.prefs && typeof sc.prefs === 'object') {
+          applyPrefsEntries(sc.prefs)
+        }
       }
     }
 
@@ -320,22 +371,11 @@ function StatusBarView({ app }: { app: App }) {
     app.connect()
       .then(async () => {
         syncHost(app.getHostContext())
-        try {
-          const loaded = await app.callServerTool({
-            name: 'deck_ui_storage',
-            arguments: { op: 'load' },
-          })
-          const entries = (loaded?.structuredContent as any)?.entries || {}
-          if (entries[SEND_MODE_STORAGE_KEY] === 'send' || entries[SEND_MODE_STORAGE_KEY] === 'context') {
-            setSendMode(entries[SEND_MODE_STORAGE_KEY])
-          }
-          if (entries[AUTO_INLINE_BAR_KEY] === 'off') {
-            setAutoInlineBar(false)
-          }
-        } catch {}
+        const entries = await callPrefsNarrow('get')
+        if (entries) applyPrefsEntries(entries)
       })
       .catch(() => {})
-  }, [app])
+  }, [app, applyPrefsEntries, callPrefsNarrow])
 
   const caps = (app.getHostCapabilities?.() || {}) as Record<string, unknown>
   const canMessage = Boolean(caps.message)
@@ -345,24 +385,14 @@ function StatusBarView({ app }: { app: App }) {
     const next: SendMode = sendMode === 'send' ? 'context' : 'send'
     setSendMode(next)
     flash(next === 'send' ? '按钮动作：直接发送到对话' : '按钮动作：附为下条消息上下文')
-    try {
-      await app.callServerTool({
-        name: 'deck_ui_storage',
-        arguments: { op: 'set', key: SEND_MODE_STORAGE_KEY, value: next },
-      })
-    } catch {}
+    await callPrefsNarrow('set', SEND_MODE_STORAGE_KEY, next)
   }
 
   const toggleAutoInline = async () => {
     const next = !autoInlineBar
     setAutoInlineBar(next)
     flash(next ? '已开启：每轮回复末尾自动在中间展示状态条' : '已关闭：不再自动附带中间状态条（仍可随时说 /deck-bar 唤出）')
-    try {
-      await app.callServerTool({
-        name: 'deck_ui_storage',
-        arguments: { op: 'set', key: AUTO_INLINE_BAR_KEY, value: next ? 'on' : 'off' },
-      })
-    } catch {}
+    await callPrefsNarrow('set', AUTO_INLINE_BAR_KEY, next ? 'on' : 'off')
   }
 
   const deliverPrompt = async (prompt: string, label: string, opts?: { newSession?: boolean }) => {
@@ -421,14 +451,41 @@ function StatusBarView({ app }: { app: App }) {
     if (refreshing) return
     setRefreshing(true)
     try {
-      const res = await app.callServerTool({
-        name: 'deck_status_bar',
-        arguments: { cwd: data.cwd || undefined, force: true },
-      })
+      let res: any = null
+      let shouldFallbackLegacy = false
+      try {
+        res = await app.callServerTool({
+          name: 'deck_status_refresh',
+          arguments: { cwd: data.cwd || undefined, force: true },
+        })
+        const scErr = res?.structuredContent as StatusBarPayload | undefined
+        if (res?.isError && scErr?.reason === 'sidecar-unreachable') {
+          flash('Sidecar 未运行，请检查右侧面板状态')
+          return
+        }
+        if (res?.isError) {
+          shouldFallbackLegacy = true
+        }
+      } catch {
+        shouldFallbackLegacy = true
+      }
+
+      if (shouldFallbackLegacy) {
+        res = await app.callServerTool({
+          name: 'deck_status_bar',
+          arguments: { cwd: data.cwd || undefined, force: true },
+        })
+      }
+
       const sc = res?.structuredContent as StatusBarPayload | undefined
-      if (sc && typeof sc === 'object') {
+      if (sc && typeof sc === 'object' && !res?.isError) {
         setData(sc)
+        if (sc.prefs && typeof sc.prefs === 'object') {
+          applyPrefsEntries(sc.prefs)
+        }
         flash('已刷新项目实时状态')
+      } else {
+        flash('刷新失败，请稍后重试')
       }
     } catch {
       flash('刷新失败，请稍后重试')
