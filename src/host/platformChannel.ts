@@ -38,11 +38,7 @@ interface OutboundGate {
   noteOutboundCorrection?(fields: { requests: number; points: number }): void
 }
 /** 子进程句柄（宿主 subprocess.spawn 的产出）：本文件用到终止、完成承诺与两段收集缓冲。 */
-interface SpawnHandle {
-  terminate(): void
-  done: Promise<ExecOutcome>
-  collected?: { stdout?: ByteSink; stderr?: ByteSink }
-}
+interface SpawnHandle { terminate(): void; done: Promise<ExecOutcome>; collected?: { stdout?: ByteSink; stderr?: ByteSink } }
 /** 子进程收集缓冲：按起始下标读出到此刻为止的文本。 */
 interface ByteSink { readFrom(from: number): { text: string } }
 /** 一次外部命令的收尾结果（正常退出、超时、取消三条路都会给出它）。 */
@@ -339,11 +335,12 @@ export function createPlatformChannel(deps: Deps) {
       const c = (opts && opts.cwd) || ''
       // 起始时刻只在开关打开时才取：关着时这一行读一个布尔就结束，连时钟都不读，后面那行自然也不落。
       const execT0 = (logCtx && logCtx.isEnabled('debug')) ? Date.now() : 0
-      // #963 出站同一口径：gh / glab 是真实出站（git 是本地命令，不进准入）。gh 按读写探活分档，glab 沿用旧默认。
+      // #963 出站同一口径：gh / glab / tea 是真实出站（git 是本地命令，不进准入）。gh 按读写探活分档，glab / tea 沿用旧默认。
       const cmdBase = String(cmd || '').split(/[\\/]/).pop() || ''
       const deIsGh = /^gh(\.exe)?$/i.test(cmdBase)
       const deIsGlab = /^glab(\.exe)?$/i.test(cmdBase)
-      const deIsOutbound = deIsGh || deIsGlab
+      const deIsTea = /^tea(\.exe)?$/i.test(cmdBase)
+      const deIsOutbound = deIsGh || deIsGlab || deIsTea
       const deBucket = (deIsGh && isWriteGhArgs(args)) ? 'write' : 'read'
       // #1007：失败回话与日志要说得出是哪条命令，所有上报共用一个短标签（只记枚举式短标签，不记命令原文）。
       const deCmd = ghCommandLabel(args)
@@ -351,11 +348,11 @@ export function createPlatformChannel(deps: Deps) {
       // 报闸与补差的口径住在 tracker/kernel/outbound-tiers.ts，这个文件只留「拿到闸、调用两次」。
       let deGate: OutboundGate | null = null
       let deRelease: (() => void) | null = null
-      // #969/#1570：同一个本档值既当排队预算又当执行超时；glab 沿用旧默认、不设排队上限。
+      // #969/#1570：同一个本档值既当排队预算又当执行超时；glab / tea 沿用旧默认、不设排队上限。
       const timeoutMs = (opts && opts.timeout != null) ? opts.timeout : (deIsGh ? timeoutForGhArgs(args) : TIMEOUT_MS)
       if (deIsOutbound) {
         // #1570：排队最多等多久由闸管 —— 预算取 min(本档超时, 中央排队上限)，到点闸抛「排队超时」。
-        try { deRelease = await getGhLane(backendLogCtx).acquire({ bucket: deBucket, signal: (opts && opts.signal) || undefined, cmd: deIsGh ? deCmd : undefined, service: deIsGh ? 'github' : 'gitlab', waitMs: deIsGh ? queueTimeoutForTier(timeoutMs) : undefined }) }
+        try { deRelease = await getGhLane(backendLogCtx).acquire({ bucket: deBucket, signal: (opts && opts.signal) || undefined, cmd: deIsGh ? deCmd : undefined, service: deIsGh ? 'github' : (deIsGlab ? 'gitlab' : 'gitea'), waitMs: deIsGh ? queueTimeoutForTier(timeoutMs) : undefined }) }
         catch (eDeQ) {
           // #1570：到点时这一笔还没拿到名额（一次都没起进程），按可重试网络失败如实回，不混成「取消排队」。
           const deQueueText = ghQueueTimeoutReply(eDeQ, cmdBase || 'gh')

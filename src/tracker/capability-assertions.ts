@@ -35,6 +35,7 @@ import type { OPERATIONS, LOCATORS } from './contract/operations-catalog.js'
 // （规则 rooms-imported-only-by-assembly；装配点是全仓唯一允许引房间的地方）。
 import type { GithubBackendMembers, createGithubBackend } from './registry/builtins.js'
 import type { GitlabBackendMembers, createGitlabBackend } from './registry/builtins.js'
+import type { GiteaBackendMembers, createGiteaBackend } from './registry/builtins.js'
 import type { MarkdownBackendMembers, createMarkdownBackend } from './registry/builtins.js'
 
 /** 名录两段合起来的全部名字（27 个，规格 1602 起含地图薄行）。 */
@@ -62,6 +63,8 @@ type _GithubComplete<T extends Record<GithubBackendMembers, unknown>> = T
 type _GithubIsComplete = _GithubComplete<ReturnType<typeof createGithubBackend>>
 type _GitlabComplete<T extends Record<GitlabBackendMembers, unknown>> = T
 type _GitlabIsComplete = _GitlabComplete<ReturnType<typeof createGitlabBackend>>
+type _GiteaComplete<T extends Record<GiteaBackendMembers, unknown>> = T
+type _GiteaIsComplete = _GiteaComplete<ReturnType<typeof createGiteaBackend>>
 type _MarkdownComplete<T extends Record<MarkdownBackendMembers, unknown>> = T
 type _MarkdownIsComplete = _MarkdownComplete<ReturnType<typeof createMarkdownBackend>>
 
@@ -73,4 +76,5 @@ type _MarkdownIsComplete = _MarkdownComplete<ReturnType<typeof createMarkdownBac
 type _NoExcessMembers<T extends Record<Exclude<keyof T, keyof RoomOperations>, never>> = T
 type _GithubNoExcess = _NoExcessMembers<ReturnType<typeof createGithubBackend>>
 type _GitlabNoExcess = _NoExcessMembers<ReturnType<typeof createGitlabBackend>>
+type _GiteaNoExcess = _NoExcessMembers<ReturnType<typeof createGiteaBackend>>
 type _MarkdownNoExcess = _NoExcessMembers<ReturnType<typeof createMarkdownBackend>>

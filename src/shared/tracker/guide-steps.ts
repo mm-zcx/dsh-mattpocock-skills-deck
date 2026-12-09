@@ -82,7 +82,7 @@ export const GUIDE_STEPS: ReadonlyArray<GuideStep> = Object.freeze([
     // 「尚未初始化／技能缺失」黄条再跳回蓝条，所以这一步读本地门控状态，不读链快照。
     id: 'selection:backendSelected',
     checks: ['selection:backendSelected'],
-    backends: ['github', 'markdown', 'gitlab'],
+    backends: ['github', 'markdown', 'gitlab', 'gitea'],
     ready: STEP_READY.GATE,
     banner: BANNER.gate,
     missing: MISSING.pickBackend,
@@ -153,12 +153,43 @@ export const GUIDE_STEPS: ReadonlyArray<GuideStep> = Object.freeze([
     blocksSetup: true,
   },
   {
+    // 装 tea（只管 Gitea 这条链）。横幅复用同一条通用文案（banner.ghcli）。
+    id: 'tea:installed',
+    checks: ['tea:installed'],
+    backends: ['gitea'],
+    ready: STEP_READY.CHAIN,
+    banner: BANNER.ghCli,
+    missing: MISSING.installCli,
+    blocksSetup: false,
+  },
+  {
+    // 登录 Gitea。missing 与 GitHub / GitLab 登录步同为通用键 cliLogin，文本按当前后端解析。
+    id: 'tea:authed',
+    checks: ['tea:authed'],
+    backends: ['gitea'],
+    ready: STEP_READY.CHAIN,
+    banner: BANNER.ghAuth,
+    missing: MISSING.cliLogin,
+    blocksSetup: false,
+  },
+  {
+    // Gitea 远端仓库已关联（复用检查页的 tea:repoAccess）。与 GitHub / GitLab 同形：
+    // 用后端为这一项声明的第一个修复动作，清单不抄弹窗载荷。
+    id: 'tea:repoAccess',
+    checks: ['tea:repoAccess'],
+    backends: ['gitea'],
+    ready: STEP_READY.CHAIN,
+    banner: BANNER.repo,
+    missing: MISSING.repoRemoteFix,
+    blocksSetup: true,
+  },
+  {
     // 第 7 步：工作区已初始化。2026-11-03 起判据回到初始化产物 docs/agents/issue-tracker.md
     //   （#1806 加的身份记录 workspace-root.yaml 已按维护者定版删除；工作区根只认
     //   docs/agents/workspace.yaml，往上找，见 docs/adr/20261103-workspace-root-upward-search.md）。
     id: 'tracker:initialized',
     checks: ['tracker:initialized'],
-    backends: ['github', 'markdown', 'gitlab'],
+    backends: ['github', 'markdown', 'gitlab', 'gitea'],
     ready: STEP_READY.CHAIN,
     banner: BANNER.setup,
     missing: MISSING.setupRun,
@@ -168,7 +199,7 @@ export const GUIDE_STEPS: ReadonlyArray<GuideStep> = Object.freeze([
     // 第 9 步：技能套件的三个技能，一条横幅管三项（取三项里最差的那一项，与今天渲染一致）。
     id: 'skill:wayfinder',
     checks: ['skill:wayfinder', 'skill:setup-matt-pocock-skills', 'skill:ask-matt'],
-    backends: ['github', 'markdown', 'gitlab'],
+    backends: ['github', 'markdown', 'gitlab', 'gitea'],
     ready: STEP_READY.CHAIN,
     banner: BANNER.skills,
     missing: MISSING.installSkills,
@@ -179,7 +210,7 @@ export const GUIDE_STEPS: ReadonlyArray<GuideStep> = Object.freeze([
 /**
  * 按后端过滤出适用的步骤，顺序不变。
  * 后端还没选定（空串或未知 id）时返回空数组而不是抛错：调用处在这种时候仍会照常渲染，只是没有适用步骤。
- * @param {string|null} backendId 'github' | 'markdown' | 'gitlab'（为空或未知则返回空数组）
+ * @param {string|null} backendId 'github' | 'markdown' | 'gitlab' | 'gitea'（为空或未知则返回空数组）
  * @returns {ReadonlyArray<Object>}
  */
 export function guideStepsFor(backendId: string | null | undefined): GuideStep[] {

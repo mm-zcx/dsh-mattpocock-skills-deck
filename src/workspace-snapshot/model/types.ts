@@ -6,8 +6,8 @@
 //
 // 这里不 import 任何运行时模块：model 是所有其他层的地基，反向依赖会让合并规则被 SQLite 绑住。
 
-/** 后端身份。GitHub/GitLab 的一批票 effort_id 写空串；本地 Markdown 用工作单元目录名。 */
-export type SnapshotBackend = 'github' | 'gitlab' | 'markdown'
+/** 后端身份。GitHub/GitLab/Gitea 的一批票 effort_id 写空串；本地 Markdown 用工作单元目录名。 */
+export type SnapshotBackend = 'github' | 'gitlab' | 'gitea' | 'markdown'
 
 /** 一组字段的知识状态。没有 issue_group 行才是「从没取过」，用 null 表示。 */
 export type GroupCompleteness = 'complete' | 'truncated' | 'unknown'
@@ -407,7 +407,7 @@ export interface IssueDetail {
   referenceSkeleton: boolean
 }
 
-/** 详情查询参数。effortId 缺省空串（GitHub/GitLab）；本地 Markdown 必须给工作单元目录名。 */
+/** 详情查询参数。effortId 缺省空串（GitHub/GitLab/Gitea）；本地 Markdown 必须给工作单元目录名。 */
 export interface IssueDetailQuery {
   key: string
   effortId?: string

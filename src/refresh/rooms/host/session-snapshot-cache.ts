@@ -192,14 +192,14 @@ export function createSessionSnapshot(deps: SnapshotDeps) {
             const identified = await resolveRepoRefForCwd({ cwd, backendId, describe: reg.describe, openSession })
             if (identified) repoRef = identified
           }
-          // #1867/#1868：GitLab 与本地 Markdown 也走同一套库——先读库铺首屏，库里没数据才去后端取，
+          // #1867/#1868：GitLab、Gitea 与本地 Markdown 也走同一套库——先读库铺首屏，库里没数据才去后端取，
           // 取回来的行按批写库。开库要求「真的答出了仓库身份」：describe 或会话给的都算，下面那句拿
-          // cwd 拼的兜底不算。两家的身份长什么样不同，所以判法不同：GitLab 的 refId 是 owner/project，
+          // cwd 拼的兜底不算。各家的身份长什么样不同，所以判法不同：GitLab / Gitea 的 refId 是 owner/project，
           // 与工作目录不同；本地 Markdown 的身份就是工作区目录本身，refId 等于 cwd 正是它的正确身份。
           // 拿 cwd 冒充身份开库才会出事——那样开出来的键不对，下一次真正身份到达时会因身份不符整库重建。
-          const identityResolved = !!(repoRef && repoRef.refId && (backendId !== 'gitlab' || String(repoRef.refId) !== String(cwd)))
+          const identityResolved = !!(repoRef && repoRef.refId && ((backendId !== 'gitlab' && backendId !== 'gitea') || String(repoRef.refId) !== String(cwd)))
           if (!repoRef) repoRef = { backend: backendId, refId: cwd, name: String(cwd).split(/[\\/]/).pop() || backendId, url: '' }
-          const libraryBackend = backendId === 'gitlab' || backendId === 'markdown'
+          const libraryBackend = backendId === 'gitlab' || backendId === 'gitea' || backendId === 'markdown'
           // #1893：即使 force 也读一次回放——它不是用来交付的，而是给编排层的 previousSnapshot
           // （来源不完整时补回上次已知的容器与子票）。交付要不要用回放，下面单独判 isForce。
           const first = (libraryBackend && identityResolved) ? await firstScreenFromLibrary({ getSnapshotLibrary: getSnapshotLibrary, workspaceRoot: cwd, backend: backendId, repoIdentity: String((repoRef && repoRef.refId) || ''), repo: repoRef, force: false }) : null

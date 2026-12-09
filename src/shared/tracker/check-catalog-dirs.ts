@@ -11,7 +11,7 @@ type CatalogCheck = {
 }
 /** 检测原语枚举（通用目录可用；后端目录可用 backend/preflight 种类）。 */
 const PRIMITIVE_KIND = Object.freeze({
-  COMMAND_EXISTS: 'commandExists', // 例：{command:'gh'} / {command:'glab'}
+  COMMAND_EXISTS: 'commandExists', // 例：{command:'gh'} / {command:'glab'} / {command:'tea'}
   FILE_EXISTS: 'fileExists',       // 例：{path:'.git/config'} / {path:'docs/agents/issue-tracker.md'}
   ENV: 'env',                      // 例：{key:'HOME'}
   SKILL_PROBE: 'skillProbe',       // 例：{skill:'wayfinder'}
@@ -45,7 +45,7 @@ const PRIMITIVE_KIND = Object.freeze({
  * @property {string} id チェック唯一 id（与 chain CheckItem.id 对齐）
  * @property {string} label 人读标签
  * @property {'generic'|'backend'} scope 通用或后端
- * @property {string[]} backends 适用后端（generic 为 ['github','markdown','gitlab']，backend 为子集）
+ * @property {string[]} backends 适用后端（generic 为 ['github','markdown','gitlab','gitea']，backend 为子集）
  * @property {CatalogCheck} check 谓词描述（primitive/backend/preflight）
  * @property {string} origin 盘点来源（文件:行号或 inventory 类别）
  * @property {boolean} [sessionScoped] 结果是否取决于当前会话的沙箱许可（例：md:scratchWritable 的写探测）；#1483
@@ -192,6 +192,34 @@ export const GITLAB_CATALOG: readonly CatalogItem[] = Object.freeze([
   },
 ])
 
+/** Gitea 后端检查目录（仅 gitea 适用）。 */
+export const GITEA_CATALOG: readonly CatalogItem[] = Object.freeze([
+  {
+    id: 'tea:installed',
+    label: 'Gitea CLI (tea) 已安装',
+    scope: 'backend',
+    backends: ['gitea'],
+    check: { kind: 'primitive', primitive: PRIMITIVE_KIND.COMMAND_EXISTS, command: 'tea' },
+    origin: 'backends/gitea/preflight.ts:1 (inventory 类别 8 推导)',
+  },
+  {
+    id: 'tea:authed',
+    label: 'tea 已登录',
+    scope: 'backend',
+    backends: ['gitea'],
+    check: { kind: 'preflight', id: 'teaAuth' },
+    origin: 'backends/gitea/preflight.ts:2',
+  },
+  {
+    id: 'tea:repoAccess',
+    label: 'Gitea 仓库可达',
+    scope: 'backend',
+    backends: ['gitea'],
+    check: { kind: 'backend', id: 'repoAccess', backendId: 'gitea' },
+    origin: 'backends/gitea/preflight.ts:3',
+  },
+])
+
 /** Markdown 后端检查目录（仅 markdown 适用）。
  *
  * #1513 起固定三项、顺序固定（workspace → scratchWritable → containersReadable）：
@@ -236,7 +264,7 @@ export const MARKDOWN_CATALOG: readonly CatalogItem[] = Object.freeze([
 
 // 冻结目录项本身（不只是数组）：GitHub 房的模块检查表现在直接引用这些对象、不再各持一份副本；
 // 元素如果可变，谁都能通过模块表改掉目录里的字，唯一真源就被绕过了。
-for (const list of [GENERIC_CATALOG, GITHUB_CATALOG, GITLAB_CATALOG, MARKDOWN_CATALOG]) {
+for (const list of [GENERIC_CATALOG, GITHUB_CATALOG, GITLAB_CATALOG, GITEA_CATALOG, MARKDOWN_CATALOG]) {
   for (const item of list) Object.freeze(item)
 }
 
@@ -245,20 +273,21 @@ export const ALL_CATALOGS = Object.freeze({
   generic: GENERIC_CATALOG,
   github: GITHUB_CATALOG,
   gitlab: GITLAB_CATALOG,
+  gitea: GITEA_CATALOG,
   markdown: MARKDOWN_CATALOG,
 })
 
 /**
  * 判定某检查项是否通用（形式化判据）。
  *
- * 约定：只认本文件四个目录里的 id，目录里没有的一律返回 null 而不是猜一个归属；反例是把未知 id 默认当通用，拼错 id 的检查会在所有后端下静默通过。
+ * 约定：只认本文件五个目录里的 id，目录里没有的一律返回 null 而不是猜一个归属；反例是把未知 id 默认当通用，拼错 id 的检查会在所有后端下静默通过。
  *
  * @param {string} checkId
  * @returns {'generic'|'backend'|null}
  */
 export function scopeOf(checkId: string): 'generic' | 'backend' | null {
   if (GENERIC_CATALOG.some(c => c.id === checkId)) return 'generic'
-  if (GITHUB_CATALOG.some(c => c.id === checkId) || GITLAB_CATALOG.some(c => c.id === checkId) || MARKDOWN_CATALOG.some(c => c.id === checkId)) return 'backend'
+  if (GITHUB_CATALOG.some(c => c.id === checkId) || GITLAB_CATALOG.some(c => c.id === checkId) || GITEA_CATALOG.some(c => c.id === checkId) || MARKDOWN_CATALOG.some(c => c.id === checkId)) return 'backend'
   return null
 }
 
@@ -267,13 +296,14 @@ export function scopeOf(checkId: string): 'generic' | 'backend' | null {
  *
  * 约定：未知后端只给通用目录，不抛错也不补后端目录；反例是抛错，后端尚未选定时调用方会直接中断整条链。
  *
- * @param {'github'|'markdown'|'gitlab'|null} backendId
+ * @param {'github'|'markdown'|'gitlab'|'gitea'|null} backendId
  * @returns {CatalogItem[]}
  */
-export function catalogFor(backendId: 'github' | 'markdown' | 'gitlab' | null | undefined): CatalogItem[] {
+export function catalogFor(backendId: 'github' | 'markdown' | 'gitlab' | 'gitea' | null | undefined): CatalogItem[] {
   const base = [...GENERIC_CATALOG]
   if (backendId === 'github') base.push(...GITHUB_CATALOG)
   else if (backendId === 'gitlab') base.push(...GITLAB_CATALOG)
+  else if (backendId === 'gitea') base.push(...GITEA_CATALOG)
   else if (backendId === 'markdown') base.push(...MARKDOWN_CATALOG)
   return base
 }
@@ -284,10 +314,10 @@ export function catalogFor(backendId: 'github' | 'markdown' | 'gitlab' | null | 
  * 约定：先按 catalogFor 取「通用 + 该后端」，再只留 scope==='backend'；未知后端得到空数组，不抛错。
  * 反例是各调用方各写一遍 `scope === 'backend'` 过滤——今天写法一样，明天就可能有一处漏改。
  *
- * @param {'github'|'markdown'|'gitlab'|null|undefined} backendId
+ * @param {'github'|'markdown'|'gitlab'|'gitea'|null|undefined} backendId
  * @returns {CatalogItem[]}
  */
-export function backendItemsOf(backendId: 'github' | 'markdown' | 'gitlab' | null | undefined): CatalogItem[] {
+export function backendItemsOf(backendId: 'github' | 'markdown' | 'gitlab' | 'gitea' | null | undefined): CatalogItem[] {
   return catalogFor(backendId).filter((item) => item.scope === 'backend')
 }
 
@@ -306,6 +336,9 @@ export const MIGRATION_MAP = Object.freeze({
   'glab:installed': 'GITLAB_CATALOG[0]',
   'glab:authed': 'GITLAB_CATALOG[1]',
   'glab:repoAccess': 'GITLAB_CATALOG[2]',
+  'tea:installed': 'GITEA_CATALOG[0]',
+  'tea:authed': 'GITEA_CATALOG[1]',
+  'tea:repoAccess': 'GITEA_CATALOG[2]',
   'md:workspace': 'MARKDOWN_CATALOG[0]',
   'md:scratchWritable': 'MARKDOWN_CATALOG[1]',
   'md:containersReadable': 'MARKDOWN_CATALOG[2]',

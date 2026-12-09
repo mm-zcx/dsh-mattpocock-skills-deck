@@ -105,6 +105,13 @@ zh:
 
     本次已选后端：GitLab — 请按 GitLab 模板生成 docs/agents/issue-tracker.md
   setup.gitlab.labelReqs: ，并确保仓库中技能所需标签齐全（triage 五角色 + wayfinder 标签 wayfinder:map / research / prototype / grilling / task），不要只建少数几个
+  setup.gitea.trackerLine: 本仓库为 Gitea → 提议 Gitea Issues（经 tea CLI）
+  setup.gitea.trackerChoice: Gitea Issues
+  setup.gitea.backendNote: |-
+    
+
+    本次已选后端：Gitea — 请按 Gitea 模板（issue-tracker-gitea.md）生成 docs/agents/issue-tracker.md，使用 tea CLI 进行后续操作
+  setup.gitea.labelReqs: ，并确保仓库中技能所需标签齐全（triage 五角色 + wayfinder 标签 wayfinder:map / research / prototype / grilling / task），不要只建少数几个
   setup.default.trackerLine: 本仓库为 GitHub → 提议 GitHub Issues
   setup.default.trackerChoice: GitHub Issues
   setup.default.backendNote: |-
@@ -486,6 +493,13 @@ en:
 
     Selected backend: GitLab — please generate docs/agents/issue-tracker.md from the GitLab template.
   setup.gitlab.labelReqs: ", and ensure the repo has the complete label set the skills need (the five triage-role labels + the wayfinder labels wayfinder:map / research / prototype / grilling / task) — not just a few"
+  setup.gitea.trackerLine: this repo is on Gitea → propose Gitea Issues (via tea CLI)
+  setup.gitea.trackerChoice: Gitea Issues
+  setup.gitea.backendNote: |-
+    
+
+    Selected backend: Gitea — please generate docs/agents/issue-tracker.md from the Gitea template (issue-tracker-gitea.md), using the tea CLI for subsequent operations
+  setup.gitea.labelReqs: ", and ensure the repo has the complete label set the skills need (the five triage-role labels + the wayfinder labels wayfinder:map / research / prototype / grilling / task) — not just a few"
   setup.default.trackerLine: this repo is on GitHub → propose GitHub Issues
   setup.default.trackerChoice: GitHub Issues
   setup.default.backendNote: |-

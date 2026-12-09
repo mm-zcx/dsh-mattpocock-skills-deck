@@ -5,7 +5,7 @@ import { refreshSourceOf } from '../../contract/trigger-classification.js'
 import { workspaceKeyOf } from '../../contract/workspace-keys.js'   // #724：链记账给闸的钥匙，与活跃集合同一把（从前传 cwd 原文 → 同一个工作区在闸里有两格）
 import { getChainRide } from './chain-coalescing.js'   // #964 小账本住共享层；#966 用进程单例，出站写路能记写
 import { PREDICATE_TIMEOUT_MS, GH_LOGIN_PREFETCH_MS, PREDICATE_LOG_SAMPLE_MS } from '../../../shared/time-config/src/values.js'   // #1215 时间参数住中央 YAML（predicateTimeoutMs / ghLoginPrefetchMs / predicateLogSampleMs），本文件只读不写
-import { createRepoIdentityEvidence, ghAuthVerdict, glabAuthVerdict, glabRepoAccessVerdict, probeChainEnv, repoAccessVerdict } from './chain-env-map.js'
+import { createRepoIdentityEvidence, ghAuthVerdict, glabAuthVerdict, glabRepoAccessVerdict, probeChainEnv, repoAccessVerdict, teaAuthVerdict, teaRepoAccessVerdict } from './chain-env-map.js'
 import type { OpenSessionReply, RepoIdentityEvidence } from './chain-env-map.js'
 // #1483：「判定 → 步骤行 / 快照」三件套搬到 chain-step-rows.ts，正常求值与缓存命中重算共用同一套口径；行为逐字保留。
 // 九个形状（判定表、步骤行、单段与拼接快照）也从那里取：两处各写一份时，形状一改就会漂移（审阅指出过）。
@@ -419,15 +419,6 @@ export function createDetectChain(deps: DetectChainDeps) {
             return repoAccessVerdict(await envProbe.preflightOnce(), zh)
           } catch (e) { return { status: 'pending', detail: String((e && (e as CaughtError).message) || e) } }
         }) } catch (e) {}
-        try { registry.register('preflight:ghAuth', async function (check, pctx: PredicateCtx) {
-          try {
-            // 2026-08-29（审查 S1）：detail 双语——fail 说清「登录失效」，pending 如实区分网络与未知
-            const zh = (pctx && pctx.lang) !== 'en'
-            // #1444：登录态问会话 preflight 的前两关；房间只回一个错误档位，所以按 CHAIN_ENV_STAGE_OF 反推停在哪。
-            // #1444：档位分派与话术在 chain-env-map.ts 的 ghAuthVerdict 里。
-            return ghAuthVerdict(await envProbe.preflightOnce(), zh)
-          } catch (e) { return { status: 'pending', detail: String((e && (e as CaughtError).message) || e) } }
-        }) } catch (e) {}
         // #1513：本地 Markdown 从「一项地图可读」拆成三项固定判据（工作区 / 本地数据目录可写 / 容器可读）。
         //   三项共用房间那一份实现，这里只按检查项 id 分派；写探测要当前会话的沙箱写许可，所以把
         //   pctx.sandboxPolicy（没有就退回本次链求值的 chainPolicy）一路传下去。
@@ -445,26 +436,19 @@ export function createDetectChain(deps: DetectChainDeps) {
           registry.register('backend:markdown:scratchWritable', mdPred)
           registry.register('backend:markdown:containersReadable', mdPred)
         } catch (e) {}
-        // #1187：GitLab 后端的两行。目录项要的键是 glab:authed → preflight:glabAuth、glab:repoAccess →
-        //   backend:gitlab:repoAccess；从前全仓一条都没注册，注册表便把这两行如实回成
-        //   「predicate not registered: …」的 pending —— 界面看到的是一句英文内部串，永远查不出结论。
-        // 判定与话术在 chain-env-map.ts 的 glabAuthVerdict / glabRepoAccessVerdict（#1793：房间预检已按
-        //   原文把「真没登录」与「问不出去（网络 / 环境）」分开，那边只按档位分派，不再看原文猜第二遍）。
-        try { registry.register('preflight:glabAuth', async function (check, pctx: PredicateCtx) {
-          try {
-            const zh = (pctx && pctx.lang) !== 'en'
-            // 前两关：glab 找没找到、登录态是什么；一次 preflight 的结果两个谓词共用。
-            return glabAuthVerdict(await envProbe.preflightOnce(), zh)
-          } catch (e) { return { status: 'pending', detail: String((e && (e as CaughtError).message) || e) } }
-        }) } catch (e) {}
-        try { registry.register('backend:gitlab:repoAccess', async function (check, pctx: PredicateCtx) {
-          try {
-            const zh = (pctx && pctx.lang) !== 'en'
-            // 第三关：拿会话认出来的仓库地址去问 GitLab 接口；没认出地址时房间会跳过这一关回成功，
-            //   谓词按 pending 说明「暂时确认不了」，不冒充可达。
-            return glabRepoAccessVerdict(await envProbe.preflightOnce(), zh)
-          } catch (e) { return { status: 'pending', detail: String((e && (e as CaughtError).message) || e) } }
-        }) } catch (e) {}
+        // #1187 / #1444：GitHub、GitLab 与 Gitea 的登录态和仓库可达谓词共用同一份预检探针，
+        // 判定与双语话术住在 chain-env-map.ts（各后端只换后端名、CLI 命令与话术）。
+        // 保持字面量 `registry.register('...')` 形状，供静态覆盖门禁（tests/verify-1187-gitlab-chain-predicates.ts）直接扫描。
+        const envPred = (verdictFn: (pr: Awaited<ReturnType<typeof envProbe.preflightOnce>>, zh: boolean) => PredicateResultView) =>
+          async function (_check: Check, pctx: PredicateCtx): Promise<PredicateResultView> {
+            try { return verdictFn(await envProbe.preflightOnce(), (pctx && pctx.lang) !== 'en') }
+            catch (e) { return { status: 'pending', detail: String((e && (e as CaughtError).message) || e) } }
+          }
+        try { registry.register('preflight:ghAuth', envPred(ghAuthVerdict)) } catch {}
+        try { registry.register('preflight:glabAuth', envPred(glabAuthVerdict)) } catch {}
+        try { registry.register('backend:gitlab:repoAccess', envPred(glabRepoAccessVerdict)) } catch {}
+        try { registry.register('preflight:teaAuth', envPred(teaAuthVerdict)) } catch {}
+        try { registry.register('backend:gitea:repoAccess', envPred(teaRepoAccessVerdict)) } catch {}
         const kind = (args && args.kind) || 'all'
         const chainAndSnap = await genMod.resolveGenericChain(registry, ctx, kind)
         // #284 修订（对抗式审查 2026-08-28）：链上检查项【逐项独立求值】——
@@ -484,7 +468,7 @@ export function createDetectChain(deps: DetectChainDeps) {
             // 格子逐字对齐，直接递进去，不转类型也不改值（运行期原样递进去）。
             // 目录只认这三个后端的表（check-catalog-dirs.ts 的 JSDoc 就是这么写的），别的 id 在表里没有格子；
             // 这里只是把「已经认出来是某个后端」收成表认的那几个，转的是类型、值原样递进去。
-            let items = (catDirs.catalogFor ? catDirs.catalogFor(backendId as 'github' | 'markdown' | 'gitlab') : []).filter(function(c){ return c.scope==='backend' }).map(function(ci){ return catViews.catalogItemToCheckItem ? catViews.catalogItemToCheckItem(ci) : null }).filter(Boolean) as CheckItem[]
+            let items = (catDirs.catalogFor ? catDirs.catalogFor(backendId as 'github' | 'markdown' | 'gitlab' | 'gitea') : []).filter(function(c){ return c.scope==='backend' }).map(function(ci){ return catViews.catalogItemToCheckItem ? catViews.catalogItemToCheckItem(ci) : null }).filter(Boolean) as CheckItem[]
             // 修复契约（2026-08-28）：后端声明 fixes（hint + 修复动作）→ 按语言解析附到检查项 onFail——
             //   检查失败即有修复入口（注入指引/重查），UI 零派生只渲染分发；后端未声明 fixes 则保持默认（重查）。
             if (items.length) {

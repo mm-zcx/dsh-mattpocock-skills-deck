@@ -258,6 +258,47 @@ export function glabAuthVerdict(pr: ChainEnvProbeReply, zh: boolean): ChainPredi
   return { status: 'pending', detail: zh ? '读会话还没接上，暂时无法确认登录状态' : 'read session not available; login state unknown' }
 }
 
+// ── Gitea 的两行：与 GitLab 同构，只换后端名、CLI 命令名（tea）与话术 ─────────────────────
+/**
+ * 「Gitea 仓库可达」这一项的判定（第三关）。
+ *
+ * 与 GitHub / GitLab 同一套口径：只有「确定仓库不存在或无权限」（kind=not-found）才判 fail；
+ * 未登录、网络异常、以及读会话没接上，一律 pending（诚实未知）。
+ * 本地认不出仓库地址时房间会跳过第三关直接回成功（没有 refId 可核对），此时按 pending 说明原因。
+ */
+export function teaRepoAccessVerdict(pr: ChainEnvProbeReply, zh: boolean): ChainPredicateVerdict {
+  if (pr.stage === 'pass') {
+    if (pr.refId) return { status: 'pass', detail: zh ? 'Gitea 接口访问正常' : 'Gitea API 200' }
+    return { status: 'pending', detail: zh ? '暂时无法确认仓库可访问（本地认不出 Gitea 仓库地址）' : 'repo ref unknown locally; Gitea repo reachability unknown' }
+  }
+  if (pr.stage === 'gh') return { status: 'pending', detail: envPendingDetail(pr, zh, 'tea', 'repo') }
+  if (pr.stage === 'repo') {
+    if (pr.kind === 'not-found') return { status: 'fail', detail: zh ? 'Gitea 上访问不到该仓库（可能还没创建，或你没有权限）' : 'API 404: repo not found (may not exist or no access)' }
+    return { status: 'pending', detail: zh ? '暂时无法确认仓库可访问（网络或登录态未知）' : 'Gitea repo reachability unknown (network or auth unknown)' }
+  }
+  if (pr.stage === 'auth') return { status: 'pending', detail: zh ? '暂时无法确认仓库可访问（网络或登录态未知）' : 'Gitea repo reachability unknown (network or auth unknown)' }
+  return { status: 'pending', detail: zh ? '读会话还没接上，暂时无法确认仓库可访问' : 'read session not available; repo reachability unknown' }
+}
+
+/**
+ * 「tea 已登录」这一项的判定（前两关）。
+ *
+ * 与 GitHub / GitLab 同一套口径：只有明确「未登录」（kind=auth）才判 fail 并展示登录指引，
+ * 网络抖动归 pending（诚实未知）。
+ */
+export function teaAuthVerdict(pr: ChainEnvProbeReply, zh: boolean): ChainPredicateVerdict {
+  if (pr.stage === 'pass') return { status: 'pass', detail: zh ? '已登录' : 'Logged in' }
+  if (pr.stage === 'gh') return { status: 'pending', detail: envPendingDetail(pr, zh, 'tea', 'login') }
+  if (pr.stage === 'repo') return { status: 'pass', detail: zh ? '已登录（仓库可达性由下一项判断）' : 'logged in (repo reachability is checked by the next item)' }
+  if (pr.stage === 'auth') {
+    const kind = pr.kind || 'exit'
+    if (kind === 'network') return { status: 'pending', detail: zh ? '网络异常，暂时无法确认 tea 登录状态' : 'tea login probe transport failure; login state unknown' }
+    if (kind === 'auth') return { status: 'fail', detail: zh ? 'tea 登录状态已失效（重新执行 tea login add）' : 'tea credential invalid or not logged in: re-authenticate (tea login add)' }
+    return { status: 'pending', detail: zh ? '暂时无法确认登录状态（' + kind + '）' : 'tea login probe failed (' + kind + '); login state unknown' }
+  }
+  return { status: 'pending', detail: zh ? '读会话还没接上，暂时无法确认登录状态' : 'read session not available; login state unknown' }
+}
+
 // ── 一次求值只问一次环境的那只探针（#1444）────────────────────────────────────────
 /** 探针可选设置：这次求值问哪个后端的环境（缺省 github，老调用方的行为不变）。 */
 type ChainEnvProbeOptions = { backendId?: string }

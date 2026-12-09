@@ -58,11 +58,11 @@ function unknownGroup<T>(reason: string | null | undefined, source = SOURCE_LIST
 }
 
 /**
- * 后端能力差异：这两个后端原生都没有「评审」与「合并信息」，GitLab 另外还没有「子票计数」。
+ * 后端能力差异：这几个后端原生都没有「评审」与「合并信息」，GitLab 与 Gitea 另外还没有「子票计数」。
  *
  * 为什么必须在库里写成 unknown + not-applicable，而不是不写或写空值：
  *  - 不写 = 从没取过，界面只能说「不知道」；
- *  - 写 complete + 空值 = 「确认没有」，那是谎话（GitLab 不是「确认没有评审」，而是根本没有评审这回事）；
+ *  - 写 complete + 空值 = 「确认没有」，那是谎话（GitLab / Gitea 不是「确认没有评审」，而是根本没有评审这回事）；
  *  - unknown + not-applicable 才是准确的说法：这一组对这个后端不适用。
  *
  * 本地 Markdown 的子票计数不在这段里写死「不适用」：它**有**子票（#1826 落了真实现），只是现在的读
@@ -71,8 +71,8 @@ function unknownGroup<T>(reason: string | null | undefined, source = SOURCE_LIST
  * 只补还没有表达过的组：将来真给出了合并时间或评审明细，真实的组会先生成，这里一个字节都不动。
  */
 function applyBackendCapabilityGaps(groups: IssueGroupsWrite, backend: string, source: string, operation: string, withReview: boolean): void {
-  if (backend !== 'gitlab' && backend !== 'markdown') return
-  if (backend === 'gitlab' && groups.subIssues === undefined) groups.subIssues = unknownGroup('not-applicable', source, operation)
+  if (backend !== 'gitlab' && backend !== 'gitea' && backend !== 'markdown') return
+  if ((backend === 'gitlab' || backend === 'gitea') && groups.subIssues === undefined) groups.subIssues = unknownGroup('not-applicable', source, operation)
   if (groups.mergeInfo === undefined) groups.mergeInfo = unknownGroup('not-applicable', source, operation)
   if (withReview && groups.review === undefined) groups.review = unknownGroup('not-applicable', source, operation) as IssueGroupsWrite['review']
 }
@@ -216,7 +216,7 @@ export function issueWriteOf(issue: Issue, backend = ''): IssueWrite {
  * 正文按组写：complete + 空串 = 确认没有正文，完整取到的正文整组换掉。
  * 详情是完整行来源，所以行组、标签、指派都按 complete 写（缺的字段就是确认没有）。
  *
- * `backend` 只用于标记后端能力差异（今天只有 GitLab 的三组）；不给时行为与接线前一致。
+ * `backend` 只用于标记后端能力差异（GitLab / Gitea 的三组与 Markdown 的两组）；不给时行为与接线前一致。
  */
 export function detailIssueWriteOf(issue: Issue, backend = ''): IssueWrite {
   const write = issueWriteOf(issue)
@@ -347,7 +347,7 @@ function reviewsGroupOf(
  * 另外把 PR 排除在外：远端索引的来源只翻 repository.issues，PR 不在其中，混进去会把每一轮探测
  * 都判成「有票被删掉」。
  *
- * `backend` 用来告诉换算层这个后端的原生能力边界（今天只有 GitLab 的三组「不适用」）。
+ * `backend` 用来告诉换算层这个后端的原生能力边界（GitLab / Gitea 的三组与 Markdown 的两组「不适用」）。
  */
 export function issueWritesOf(rows: Issue[], backend = ''): IssueWrite[] {
   return (Array.isArray(rows) ? rows : [])

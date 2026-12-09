@@ -12,9 +12,9 @@
 //  - 契约 §2 capability-by-fill：解析只产「有/无」二分，不产能力表。
 //
 // 修复 #277（标题优先 + markdown 仅看标题行）：
-//  - 标题三者先互斥按 gitlab > markdown > github 收敛并以 high 返回，彻底阻断正文 markdown/.scratch 抢先
+//  - 标题按 gitlab > gitea > markdown > github 收敛并以 high 返回，彻底阻断正文 markdown/.scratch 抢先
 //  - 正文关键词仅 low 兜底，且 markdown 正文不参与判定（正文含 markdown/.scratch 不再误切 markdown）
-//  - 旧文档无标题时仍可由 gitlab/github 正文兜底；markdown 无标题旧文档由 matches 阶段经 .scratch 目录探测（非 explicit）
+//  - 旧文档无标题时仍可由 gitlab/gitea/github 正文兜底；markdown 无标题旧文档由 matches 阶段经 .scratch 目录探测（非 explicit）
 //
 // #1555 补一条给调用方的约定（不改本文件的解析结果）：matches 这类「身份认领」只认 high（标准标题行），
 // 不拿 low 的正文兜底去参与多命中；low 兜底留给判定层用 —— 判定层本来就排在自动识别之前，
@@ -41,11 +41,15 @@ export function parseIssueTracker(raw: unknown): ParsedIssueTracker {
   // 显式标题形态 `# Issue tracker: GitHub` 为 high 置信 — 仅标题行参与 high 判定
   const titleGithub = /^#\s*issue\s*tracker\s*:\s*github/im.test(text)
   const titleGitlab = /^#\s*issue\s*tracker\s*:\s*gitlab/im.test(text)
+  const titleGitea = /^#\s*issue\s*tracker\s*:\s*gitea/im.test(text)
   const titleMarkdown = /^#\s*issue\s*tracker\s*:\s*(markdown|local)/im.test(text)
 
-  // ── 第一阶段：标题优先（高置信），优先级 gitlab > markdown > github ──
+  // ── 第一阶段：标题优先（高置信），优先级 gitlab > gitea > markdown > github ──
   if (titleGitlab) {
     return { explicitBackendId: 'gitlab', rawHint: 'gitlab', confidence: 'high', reason: 'title-gitlab' }
+  }
+  if (titleGitea) {
+    return { explicitBackendId: 'gitea', rawHint: 'gitea', confidence: 'high', reason: 'title-gitea' }
   }
   if (titleMarkdown) {
     return { explicitBackendId: 'markdown', rawHint: 'markdown', confidence: 'high', reason: 'title-markdown' }
@@ -61,6 +65,10 @@ export function parseIssueTracker(raw: unknown): ParsedIssueTracker {
   const hasGitlab = /gitlab/i.test(text)
   if (hasGitlab) {
     return { explicitBackendId: 'gitlab', rawHint: 'gitlab', confidence: 'low', reason: 'keyword-gitlab' }
+  }
+  const hasGitea = /gitea/i.test(text)
+  if (hasGitea) {
+    return { explicitBackendId: 'gitea', rawHint: 'gitea', confidence: 'low', reason: 'keyword-gitea' }
   }
   const hasGithub = /github/i.test(text)
   if (hasGithub) {

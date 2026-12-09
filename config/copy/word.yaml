@@ -155,6 +155,12 @@ zh:
   check.glab:authed.fail: glab 已登录
   check.glab:repoAccess.pass: GitLab 仓库可达
   check.glab:repoAccess.fail: GitLab 仓库可达
+  check.tea:installed.pass: Gitea CLI (tea) 已安装
+  check.tea:installed.fail: Gitea CLI (tea) 已安装
+  check.tea:authed.pass: tea 已登录
+  check.tea:authed.fail: tea 已登录
+  check.tea:repoAccess.pass: Gitea 仓库可达
+  check.tea:repoAccess.fail: Gitea 仓库可达
   check.md:workspace.pass: 本地工作区可读取
   check.md:workspace.fail: 本地工作区可读取
   check.md:scratchWritable.pass: 本地数据目录可读写
@@ -356,6 +362,12 @@ en:
   check.glab:authed.fail: Signed in to glab
   check.glab:repoAccess.pass: GitLab repo is reachable
   check.glab:repoAccess.fail: GitLab repo is reachable
+  check.tea:installed.pass: Gitea CLI (tea) is installed
+  check.tea:installed.fail: Gitea CLI (tea) is installed
+  check.tea:authed.pass: Signed in to tea
+  check.tea:authed.fail: Signed in to tea
+  check.tea:repoAccess.pass: Gitea repo is reachable
+  check.tea:repoAccess.fail: Gitea repo is reachable
   check.md:workspace.pass: Local workspace is readable
   check.md:workspace.fail: Local workspace is readable
   check.md:scratchWritable.pass: Local data dir is writable
