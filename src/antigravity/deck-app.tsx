@@ -30,6 +30,42 @@ export type MountDeckClientFn = (deps: {
 const SHELL_CSS = `
 :root {
   color-scheme: light dark;
+  --dsw-font-family: var(--font-sans, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+  --dsw-alias-bg-base: var(--color-background-primary, #ffffff);
+  --dsw-alias-bg-layer-1: var(--color-background-primary, #ffffff);
+  --dsw-alias-bg-layer-2: var(--color-background-secondary, #f6f8fa);
+  --dsw-alias-bg-layer-3: var(--color-background-tertiary, #eef1f5);
+  --dsw-alias-border-l1: var(--color-border-primary, #e2e6ec);
+  --dsw-alias-border-l2: var(--color-border-secondary, #cfd6e0);
+  --dsw-alias-label-primary: var(--color-text-primary, #1f2328);
+  --dsw-alias-label-secondary: var(--color-text-secondary, #59636e);
+  --dsw-alias-label-caption: var(--color-text-tertiary, #768390);
+  --dsw-alias-interactive-bg-hover: var(--color-background-tertiary, rgba(15, 23, 42, 0.05));
+  --dsw-alias-interactive-bg-active: var(--color-background-tertiary, rgba(15, 23, 42, 0.09));
+  --dsw-alias-interactive-bg-primary: var(--color-background-info, #2563eb);
+  --dsw-alias-state-business-primary: var(--color-text-info, #2563eb);
+  --dsw-alias-state-success-primary: var(--color-text-success, #16a34a);
+  --dsw-alias-state-warning-primary: var(--color-text-warning, #d97706);
+  --dsw-focus-ring-color: var(--color-ring-primary, #4f46e5);
+}
+:root[data-theme="dark"],
+body[data-ds-dark-theme] {
+  --dsw-alias-bg-base: var(--color-background-primary, #151517);
+  --dsw-alias-bg-layer-1: var(--color-background-primary, #181a20);
+  --dsw-alias-bg-layer-2: var(--color-background-secondary, #1e2028);
+  --dsw-alias-bg-layer-3: var(--color-background-tertiary, #12141a);
+  --dsw-alias-border-l1: var(--color-border-primary, #2a2d35);
+  --dsw-alias-border-l2: var(--color-border-secondary, #3a3f4a);
+  --dsw-alias-label-primary: var(--color-text-primary, #e6edf3);
+  --dsw-alias-label-secondary: var(--color-text-secondary, #a1a1aa);
+  --dsw-alias-label-caption: var(--color-text-tertiary, #8b8b95);
+  --dsw-alias-interactive-bg-hover: var(--color-background-tertiary, rgba(255, 255, 255, 0.06));
+  --dsw-alias-interactive-bg-active: var(--color-background-tertiary, rgba(255, 255, 255, 0.14));
+  --dsw-alias-interactive-bg-primary: var(--color-background-info, #3b82f6);
+  --dsw-alias-state-business-primary: var(--color-text-info, #58a6ff);
+  --dsw-alias-state-success-primary: var(--color-text-success, #4ade80);
+  --dsw-alias-state-warning-primary: var(--color-text-warning, #f59e0b);
+  --dsw-focus-ring-color: var(--color-ring-primary, #6366f1);
 }
 html, body, #root {
   margin: 0;
@@ -37,15 +73,10 @@ html, body, #root {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: var(--color-background-primary, #0f1117);
-  color: var(--color-text-primary, #e6edf3);
-  font-family: var(--font-sans, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+  font-family: var(--dsw-font-family);
   font-size: 13px;
-}
-[data-theme="light"] body,
-[data-theme="light"] #root {
-  background: var(--color-background-primary, #ffffff);
-  color: var(--color-text-primary, #1f2328);
 }
 .ag-deck-root {
   display: flex;
@@ -53,14 +84,16 @@ html, body, #root {
   width: 100%;
   height: 100%;
   overflow: hidden;
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
 }
 .ag-deck-topbar {
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 6px 8px;
-  border-bottom: 1px solid var(--color-border-primary, rgba(128, 128, 128, 0.22));
-  background: var(--color-background-secondary, rgba(128, 128, 128, 0.06));
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-bg-layer-2);
   flex-shrink: 0;
   flex-wrap: wrap;
 }
@@ -71,38 +104,40 @@ html, body, #root {
   height: 26px;
   padding: 0 8px;
   border-radius: 6px;
-  border: 1px solid var(--color-border-primary, rgba(128, 128, 128, 0.28));
-  background: var(--color-background-primary, transparent);
-  color: inherit;
+  border: 1px solid var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
   font-size: 12px;
 }
 .ag-deck-btn {
   height: 26px;
   padding: 0 8px;
   border-radius: 6px;
-  border: 1px solid var(--color-border-primary, rgba(128, 128, 128, 0.28));
-  background: var(--color-background-primary, transparent);
-  color: inherit;
+  border: 1px solid var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
   font-size: 12px;
   cursor: pointer;
   white-space: nowrap;
 }
 .ag-deck-btn:hover {
-  background: var(--color-background-tertiary, rgba(128, 128, 128, 0.14));
+  background: var(--dsw-alias-interactive-bg-hover);
 }
 .ag-deck-btn.active {
-  border-color: var(--color-ring-primary, #6366f1);
-  color: var(--color-text-info, #818cf8);
+  border-color: var(--dsw-focus-ring-color);
+  color: var(--dsw-alias-state-business-primary);
 }
 .ag-deck-main {
   flex: 1 1 auto;
   min-height: 0;
-  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   position: relative;
 }
 .ag-deck-footer {
-  border-top: 1px solid var(--color-border-primary, rgba(128, 128, 128, 0.22));
-  background: var(--color-background-secondary, rgba(128, 128, 128, 0.05));
+  border-top: 1px solid var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-bg-layer-2);
   padding: 4px 8px;
   flex-shrink: 0;
 }

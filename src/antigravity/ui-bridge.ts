@@ -156,6 +156,10 @@ export async function createAntigravityUiBridge(
       document.documentElement.dataset.theme = hostCtx.theme
       document.documentElement.classList.toggle('dark', hostCtx.theme === 'dark')
       document.documentElement.classList.toggle('light', hostCtx.theme === 'light')
+      if (document.body) {
+        if (hostCtx.theme === 'dark') document.body.setAttribute('data-ds-dark-theme', '')
+        else document.body.removeAttribute('data-ds-dark-theme')
+      }
     }
     if (hostCtx.styles?.variables) {
       try { applyHostStyleVariables(hostCtx.styles.variables) } catch {}
