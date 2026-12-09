@@ -1,0 +1,78 @@
+/**
+ * src/web/styles/pixel-cards.css —— 像素卡片与语义徽章样式（遵循三层令牌，零全局强制覆盖）
+ */
+
+.ms-pixel-card {
+  border: 2px solid var(--ms-card-border);
+  border-radius: 8px;
+  background: var(--ms-card);
+  color: var(--ms-card-fg);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-shadow: 3px 3px 0 var(--ms-border);
+}
+
+.ms-pixel-card-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ms-pixel-card-title {
+  margin: 2px 0;
+  font-size: 13px;
+  font-weight: 600;
+  word-break: break-word;
+}
+
+.ms-pixel-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid var(--ms-card-border);
+  background: var(--ms-muted);
+  color: var(--ms-fg);
+}
+
+.ms-pixel-badge.is-map {
+  border-color: var(--ms-map-purple);
+  color: var(--ms-map-purple);
+}
+
+.ms-pixel-badge.is-spec {
+  border-color: var(--ms-spec-blue);
+  color: var(--ms-primary);
+}
+
+.ms-pixel-badge.is-ready {
+  border-color: var(--ms-success);
+  color: var(--ms-success);
+}
+
+.ms-pixel-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  border: 1px solid var(--ms-card-border);
+  background: var(--ms-bg);
+  font-size: 11px;
+  font-family: var(--ms-font-mono);
+}
+
+.ms-pixel-chip.is-ready { color: var(--ms-success); }
+.ms-pixel-chip.is-bug { color: var(--ms-danger); }
+.ms-pixel-chip.is-triage { color: var(--ms-warning); }
+
+.ms-pixel-num {
+  font-size: 11px;
+  color: var(--ms-muted-fg);
+}

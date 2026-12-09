@@ -1,0 +1,329 @@
+/**
+ * src/web/shell/AppShell.tsx —— 原生模块化 Sidecar 前端应用壳层
+ *
+ * 严禁在此文件直接 import *.css（样式统一由 src/web/main.tsx 引入），保障 Node 24 测试直载零阻力。
+ */
+
+import * as React from 'react'
+
+import type { WebApiClient } from '../api/client.js'
+import {
+  PREF_KEY_AUTO_INLINE_BAR,
+  PREF_KEY_LOCALE,
+  PREF_KEY_PANE_BAR_POS,
+  PREF_KEY_SEND_MODE,
+  serializeAutoInlineBar,
+  type LocaleCode,
+  type PaneBarPos,
+  type SendMode,
+} from '../inline/shared-prefs.js'
+import {
+  canonicalizeWorkspaceCwd,
+  summarizeWorkspaceCounts,
+  useClientStore,
+  type AppTabId,
+  type WebClientStore,
+} from '../state/store.js'
+import type { SyncController } from '../state/sync-controller.js'
+import type { DeliverPromptOptions, FeatureTabProps } from './feature-props.js'
+import { renderPrompt, tr } from './i18n.js'
+import {
+  StatusCapsule,
+  TabErrorBoundary,
+  TransitionPanel,
+  defaultOpenLegacy,
+  isEditableElement,
+} from './shell-parts.js'
+import type { PromptDeliveryOutcome, SidecarHostBridge } from './sidecar-host.js'
+
+const LazyBoardFeature = React.lazy(() => import('../features/board/index.js'))
+const LazyChecksFeature = React.lazy(() => import('../features/checks/index.js'))
+const LazySettingsFeature = React.lazy(() => import('../features/settings/index.js'))
+
+export interface AppShellFeatureOverrides {
+  readonly board?: React.ComponentType<FeatureTabProps>
+  readonly checks?: React.ComponentType<FeatureTabProps>
+  readonly settings?: React.ComponentType<FeatureTabProps>
+}
+
+export interface AppShellProps {
+  readonly store: WebClientStore
+  readonly api: WebApiClient
+  readonly host: SidecarHostBridge
+  readonly sync: SyncController
+  readonly legacyPath?: string
+  readonly featureOverrides?: AppShellFeatureOverrides
+  readonly onOpenLegacy?: (url: string, target: 'self' | 'blank') => void
+}
+
+export function AppShell({
+  store,
+  api,
+  host,
+  sync,
+  legacyPath = '/legacy',
+  featureOverrides,
+  onOpenLegacy,
+}: AppShellProps) {
+  const view = useClientStore(store, (s) => s.view)
+  const activeBucket = useClientStore(
+    store,
+    (s) => s.byWorkspace[canonicalizeWorkspaceCwd(s.view.activeCwd)] ?? null,
+  )
+  const locale = view.prefs.locale
+  const activeCwd = view.activeCwd
+
+  const [toast, setToast] = React.useState<string>('')
+  const [showPathEditor, setShowPathEditor] = React.useState<boolean>(false)
+  const [manualPath, setManualPath] = React.useState<string>('')
+  const shellRootRef = React.useRef<HTMLDivElement | null>(null)
+  const toastTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  React.useEffect(() => {
+    sync.setContainerElement(shellRootRef.current)
+  }, [sync])
+
+  React.useEffect(() => () => {
+    if (toastTimerRef.current !== null) globalThis.clearTimeout(toastTimerRef.current)
+  }, [])
+
+  const flashToast = React.useCallback((message: string) => {
+    setToast(message)
+    if (toastTimerRef.current !== null) globalThis.clearTimeout(toastTimerRef.current)
+    toastTimerRef.current = globalThis.setTimeout(() => {
+      setToast((cur) => (cur === message ? '' : cur))
+    }, 2600)
+  }, [])
+
+  const trFn = React.useCallback(
+    (key: Parameters<typeof tr>[1], vars?: Parameters<typeof tr>[2]) => tr(locale, key, vars),
+    [locale],
+  )
+
+  const renderPromptFn = React.useCallback(
+    (id: Parameters<typeof renderPrompt>[1], vars?: Parameters<typeof renderPrompt>[2]) => renderPrompt(locale, id, vars),
+    [locale],
+  )
+
+  const deliverPrompt = React.useCallback(
+    async (text: string, opts: DeliverPromptOptions = {}): Promise<PromptDeliveryOutcome> => {
+      const targetMode = opts.mode && opts.mode !== 'auto' ? opts.mode : view.prefs.sendMode
+      if (targetMode === 'new-session') {
+        const res = await host.startConversation(text, opts.title || opts.label)
+        if (res.ok) flashToast(tr(locale, 'toast.newSessionOpened'))
+        return res
+      }
+      if (targetMode === 'context') {
+        const res = await host.replaceOrAddContext(text, { label: opts.label, cwd: opts.cwd || activeCwd, commentId: opts.commentId })
+        if (res.ok) flashToast(tr(locale, 'toast.injected'))
+        return res
+      }
+      const res = await host.sendMessage(text)
+      if (res.ok) flashToast(res.via === 'clipboard' ? tr(locale, 'toast.copiedFallback') : tr(locale, 'toast.injected'))
+      return res
+    },
+    [activeCwd, flashToast, host, locale, view.prefs.sendMode],
+  )
+
+  const handleToggleSendMode = async () => {
+    const next: SendMode = view.prefs.sendMode === 'send' ? 'context' : 'send'
+    await sync.updatePref(PREF_KEY_SEND_MODE, next)
+    flashToast(
+      locale === 'zh'
+        ? (next === 'send' ? '发送方式：直发对话' : '发送方式：附为待编辑上下文')
+        : (next === 'send' ? 'Delivery: Send directly' : 'Delivery: Attach as context'),
+    )
+  }
+
+  const handleToggleLocale = async () => {
+    const next: LocaleCode = locale === 'zh' ? 'en' : 'zh'
+    await sync.updatePref(PREF_KEY_LOCALE, next)
+  }
+
+  const handleCyclePaneBarPos = async () => {
+    const cur = view.prefs.paneBarPos
+    const next: PaneBarPos = cur === 'bottom' ? 'top' : cur === 'top' ? 'hidden' : 'bottom'
+    await sync.updatePref(PREF_KEY_PANE_BAR_POS, next)
+  }
+
+  const handleToggleAutoInlineBar = async () => {
+    await sync.updatePref(PREF_KEY_AUTO_INLINE_BAR, serializeAutoInlineBar(!view.prefs.autoInlineBar))
+  }
+
+  const handlePickDirectory = async () => {
+    const picked = await api.call('/api/v1/shell.pickDirectory', { initialDir: activeCwd || undefined }, { workspaceScoped: false, domain: 'shell-pick' })
+    if (picked.ok && !picked.data.cancelled && picked.data.selectedPath) {
+      await sync.addManualWorkspace(picked.data.selectedPath)
+      setShowPathEditor(false)
+      return
+    }
+    setShowPathEditor((prev) => !prev)
+  }
+
+  const handleSubmitManualPath = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const clean = manualPath.trim()
+    if (!clean) return
+    await sync.addManualWorkspace(clean)
+    setManualPath('')
+    setShowPathEditor(false)
+  }
+
+  const openLegacyUrl = (target: 'self' | 'blank', tab: AppTabId) => {
+    const sep = legacyPath.includes('?') ? '&' : '?'
+    const targetUrl = `${legacyPath}${sep}tab=${encodeURIComponent(tab)}`
+    if (onOpenLegacy) onOpenLegacy(targetUrl, target)
+    else defaultOpenLegacy(targetUrl, target)
+  }
+
+  const handleRootKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if ((e.ctrlKey || e.metaKey || e.altKey) && !isEditableElement(e.target)) {
+      return
+    }
+  }
+
+  const syncStatusLabel = view.connectionStatus === 'reconnecting' || activeBucket?.syncState === 'reconnecting'
+    ? (locale === 'zh' ? '重连中…' : 'Reconnecting…')
+    : view.connectionStatus === 'disconnected'
+      ? (locale === 'zh' ? '已断开' : 'Disconnected')
+      : activeBucket?.syncState === 'loading'
+        ? tr(locale, 'list.refreshing')
+        : activeBucket?.syncState === 'degraded'
+          ? tr(locale, 'list.fallbackMark')
+          : (locale === 'zh' ? '已同步' : 'Synced')
+
+  const counts = summarizeWorkspaceCounts(activeBucket)
+  const paneBarPos = view.prefs.paneBarPos
+  const activeCanon = canonicalizeWorkspaceCwd(activeCwd)
+  const hasActiveInList = view.workspaces.some((w) => canonicalizeWorkspaceCwd(w.cwd) === activeCanon)
+
+  const featureProps: FeatureTabProps = {
+    store,
+    api,
+    host,
+    sync,
+    locale,
+    tr: trFn,
+    renderPrompt: renderPromptFn,
+    activeCwd,
+    flashToast,
+    deliverPrompt,
+    navigateTab: (tab) => store.setActiveTab(tab),
+  }
+
+  const BoardComp = featureOverrides?.board ?? LazyBoardFeature
+  const ChecksComp = featureOverrides?.checks ?? LazyChecksFeature
+  const SettingsComp = featureOverrides?.settings ?? LazySettingsFeature
+
+  const tabs: ReadonlyArray<{ readonly id: AppTabId; readonly label: string }> = [
+    { id: 'board', label: tr(locale, 'panel.tabList') },
+    { id: 'map-v2', label: `${tr(locale, 'type.map')} V2` },
+    { id: 'skills', label: tr(locale, 'panel.tabSkills') },
+    { id: 'checks', label: tr(locale, 'panel.tabChecks') },
+    { id: 'settings', label: tr(locale, 'cfg.status') },
+    { id: 'vc', label: tr(locale, 'panel.tabVersionControl') },
+  ]
+
+  return (
+    <div
+      ref={shellRootRef}
+      className="ms-shell-root"
+      data-theme={view.theme}
+      data-pane-bar-pos={paneBarPos}
+      data-connection-status={view.connectionStatus}
+      data-switch-epoch={view.switchEpoch}
+      onKeyDown={handleRootKeyDown}
+    >
+      <header className="ms-topbar">
+        <select
+          className="ms-ws-select"
+          aria-label={locale === 'zh' ? '工作区' : 'Workspace'}
+          value={activeCwd}
+          onChange={(e) => void sync.switchWorkspace(e.target.value)}
+        >
+          {view.workspaces.length === 0 && !activeCwd && (
+            <option value="">{locale === 'zh' ? '未选择工作区…' : 'Select workspace…'}</option>
+          )}
+          {activeCwd && !hasActiveInList && <option value={activeCwd}>{activeCwd}</option>}
+          {view.workspaces.map((ws) => (
+            <option key={ws.cwd} value={ws.cwd}>{ws.name} — {ws.cwd}</option>
+          ))}
+        </select>
+
+        <button type="button" className={`ms-btn ${view.mode === 'pinned' ? 'is-pinned' : 'is-follow'}`} data-testid="follow-toggle" onClick={() => void sync.syncToHostWorkspace()}>
+          {view.mode === 'pinned' ? (locale === 'zh' ? '已固定 · 恢复跟随' : 'Pinned · Follow') : (locale === 'zh' ? '跟随当前' : 'Following')}
+        </button>
+        <button type="button" className="ms-btn" data-testid="pick-dir-btn" onClick={() => void handlePickDirectory()}>
+          {locale === 'zh' ? '切换目录' : 'Dir'}
+        </button>
+        <span className={`ms-sync-badge is-${view.connectionStatus !== 'connected' ? view.connectionStatus : (activeBucket?.syncState ?? 'idle')}`} data-testid="sync-status-badge" data-sync-state={activeBucket?.syncState ?? 'idle'}>
+          {syncStatusLabel}
+        </span>
+        <button type="button" className={`ms-btn ${view.prefs.sendMode === 'context' ? 'is-active' : ''}`} data-testid="send-mode-btn" onClick={() => void handleToggleSendMode()}>
+          {view.prefs.sendMode === 'send' ? (locale === 'zh' ? '直发对话' : 'Send') : (locale === 'zh' ? '附上下文' : 'Context')}
+        </button>
+        <button type="button" className="ms-btn" data-testid="locale-toggle-btn" onClick={() => void handleToggleLocale()}>
+          {locale === 'zh' ? '中' : 'EN'}
+        </button>
+        <button type="button" className={`ms-btn ${paneBarPos !== 'hidden' ? 'is-active' : ''}`} data-testid="pane-bar-pos-btn" onClick={() => void handleCyclePaneBarPos()}>
+          {paneBarPos === 'bottom' ? (locale === 'zh' ? '侧条:底' : 'Bar:Bot') : paneBarPos === 'top' ? (locale === 'zh' ? '侧条:顶' : 'Bar:Top') : (locale === 'zh' ? '侧条:隐' : 'Bar:Off')}
+        </button>
+        <button type="button" className={`ms-btn ${view.prefs.autoInlineBar ? 'is-active' : ''}`} data-testid="auto-inline-btn" onClick={() => void handleToggleAutoInlineBar()}>
+          {view.prefs.autoInlineBar ? (locale === 'zh' ? '中间条:开' : 'Inline:On') : (locale === 'zh' ? '中间条:关' : 'Inline:Off')}
+        </button>
+        <button type="button" className="ms-btn" data-testid="refresh-btn" onClick={() => void sync.refreshCurrent(true)}>
+          {tr(locale, 'nav.refresh')}
+        </button>
+      </header>
+
+      {showPathEditor && (
+        <form className="ms-pathbar" onSubmit={(e) => void handleSubmitManualPath(e)}>
+          <input className="ms-path-input" value={manualPath} onChange={(e) => setManualPath(e.target.value)} placeholder={locale === 'zh' ? '输入工作区绝对路径…' : 'Enter workspace absolute path…'} />
+          <button type="submit" className="ms-btn is-active">{tr(locale, 'switch.confirm')}</button>
+        </form>
+      )}
+
+      <nav className="ms-tabbar" role="tablist">
+        {tabs.map((tab) => (
+          <button key={tab.id} type="button" role="tab" aria-selected={view.activeTab === tab.id} className={`ms-tab ${view.activeTab === tab.id ? 'is-active' : ''}`} data-tab-id={tab.id} onClick={() => store.setActiveTab(tab.id)}>
+            {tab.label}
+          </button>
+        ))}
+      </nav>
+
+      {paneBarPos === 'top' && activeCwd && (
+        <aside className="ms-pane-bar is-top" data-testid="sidebar-status-capsule">
+          <StatusCapsule counts={counts} locale={locale} onNavigate={(tab, qf) => { if (qf && activeCwd) store.updateWorkspaceDraft(activeCwd, { quickFilter: qf }); store.setActiveTab(tab) }} onRefresh={() => void sync.refreshCurrent(true)} />
+        </aside>
+      )}
+
+      <main className="ms-main">
+        {!activeCwd ? (
+          <div className="ms-empty-state" data-testid="empty-workspace">
+            <h3>{locale === 'zh' ? 'MattSkillsDeck 已就绪' : 'MattSkillsDeck Ready'}</h3>
+            <p className="ms-muted-text">{locale === 'zh' ? '请选择或打开一个工作区目录以加载任务板与环境检查。' : 'Select or open a workspace folder to load the board and environment checks.'}</p>
+          </div>
+        ) : (
+          <TabErrorBoundary resetKey={`${activeCwd}:${view.activeTab}`} title={tr(locale, 'panel.snapErr')} retryLabel={tr(locale, 'pr.retry')}>
+            <React.Suspense fallback={<div className="ms-loading">{tr(locale, 'panel.loading')}</div>}>
+              {view.activeTab === 'board' && <BoardComp {...featureProps} />}
+              {view.activeTab === 'checks' && <ChecksComp {...featureProps} />}
+              {view.activeTab === 'settings' && <SettingsComp {...featureProps} />}
+              {(view.activeTab === 'map-v2' || view.activeTab === 'skills' || view.activeTab === 'vc') && (
+                <TransitionPanel tab={view.activeTab} locale={locale} onOpenLegacy={(target) => openLegacyUrl(target, view.activeTab)} />
+              )}
+            </React.Suspense>
+          </TabErrorBoundary>
+        )}
+      </main>
+
+      {paneBarPos === 'bottom' && activeCwd && (
+        <footer className="ms-pane-bar is-bottom" data-testid="sidebar-status-capsule">
+          <StatusCapsule counts={counts} locale={locale} onNavigate={(tab, qf) => { if (qf && activeCwd) store.updateWorkspaceDraft(activeCwd, { quickFilter: qf }); store.setActiveTab(tab) }} onRefresh={() => void sync.refreshCurrent(true)} />
+        </footer>
+      )}
+
+      {toast && <div className="ms-toast" role="status" data-testid="shell-toast">{toast}</div>}
+    </div>
+  )
+}

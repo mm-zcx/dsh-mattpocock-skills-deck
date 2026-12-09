@@ -1,0 +1,110 @@
+/**
+ * src/web/styles/tokens.css —— 三层原生 CSS 视觉令牌体系
+ *
+ * 三层结构（ADR 20261209 §2.4，严格零全局强制覆盖规则）：
+ *   1. 宿主层：直接消费 Antigravity 注入 document.documentElement.style 的 20 个 CSS 变量；
+ *   2. 语义层：按亮度探针派生的 data-theme="light" | "dark" 补齐状态色（--ms-success / --ms-warning /
+ *      --ms-danger）及中央身份色（--ms-map-purple: #c084fc、--ms-spec-blue: #1D4ED8）；
+ *   3. #root 层：显式声明主字体、字号与局部像素字体作用域，干净覆盖 preload.js 写给 body 的内联样式。
+ */
+
+:root,
+:root[data-theme="light"] {
+  color-scheme: light dark;
+
+  /* 层一/二：宿主 20 变量映射 + 浅色语义兜底 */
+  --ms-bg: var(--background, #ffffff);
+  --ms-card: var(--card, #f6f8fa);
+  --ms-secondary: var(--secondary, #eef1f5);
+  --ms-muted: var(--muted, #eef1f5);
+  --ms-accent: var(--accent, #e2e8f0);
+
+  --ms-fg: var(--foreground, #1f2328);
+  --ms-card-fg: var(--card-foreground, #1f2328);
+  --ms-secondary-fg: var(--secondary-foreground, #334155);
+  --ms-muted-fg: var(--muted-foreground, #59636e);
+  --ms-accent-fg: var(--accent-foreground, #0f172a);
+  --ms-placeholder: var(--placeholder, #768390);
+  --ms-code-fg: var(--code-foreground, #1f2328);
+
+  --ms-border: var(--border, #e2e6ec);
+  --ms-card-border: var(--card-border, #cfd6e0);
+  --ms-primary: var(--primary, #2563eb);
+  --ms-primary-fg: var(--primary-foreground, #ffffff);
+  --ms-error: var(--error, #dc2626);
+  --ms-ring: var(--ring, #4f46e5);
+
+  --ms-font-sans: var(--font-family, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+  --ms-font-mono: var(--editor-font-family, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  --ms-font-pixel: "Press Start 2P", "Silkscreen", var(--ms-font-mono);
+
+  /* 中央语义状态色与领域身份色 */
+  --ms-success: #16a34a;
+  --ms-warning: #d97706;
+  --ms-danger: var(--error, #dc2626);
+  --ms-map-purple: #c084fc;
+  --ms-spec-blue: #1D4ED8;
+  --ms-interactive-hover: rgba(15, 23, 42, 0.06);
+  --ms-interactive-active: rgba(37, 99, 235, 0.12);
+}
+
+:root[data-theme="dark"] {
+  --ms-bg: var(--background, #151517);
+  --ms-card: var(--card, #1e2028);
+  --ms-secondary: var(--secondary, #232630);
+  --ms-muted: var(--muted, #181a20);
+  --ms-accent: var(--accent, #2b2f3a);
+
+  --ms-fg: var(--foreground, #e6edf3);
+  --ms-card-fg: var(--card-foreground, #e6edf3);
+  --ms-secondary-fg: var(--secondary-foreground, #cbd5e1);
+  --ms-muted-fg: var(--muted-foreground, #a1a1aa);
+  --ms-accent-fg: var(--accent-foreground, #f8fafc);
+  --ms-placeholder: var(--placeholder, #71717a);
+  --ms-code-fg: var(--code-foreground, #e6edf3);
+
+  --ms-border: var(--border, #2a2d35);
+  --ms-card-border: var(--card-border, #3a3f4a);
+  --ms-primary: var(--primary, #3b82f6);
+  --ms-primary-fg: var(--primary-foreground, #ffffff);
+  --ms-error: var(--error, #f87171);
+  --ms-ring: var(--ring, #6366f1);
+
+  --ms-success: #4ade80;
+  --ms-warning: #f59e0b;
+  --ms-danger: var(--error, #f87171);
+  --ms-map-purple: #c084fc;
+  --ms-spec-blue: #1D4ED8;
+  --ms-interactive-hover: rgba(255, 255, 255, 0.08);
+  --ms-interactive-active: rgba(59, 130, 246, 0.18);
+}
+
+/* 层三：#root 显式覆盖 preload.js 写入 document.body 的内联字体与底色，严禁全局强制覆盖 */
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+  background: var(--ms-bg);
+  color: var(--ms-fg);
+  font-family: var(--ms-font-sans);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+#root .ms-pixel-font,
+#root .ms-pixel-num {
+  font-family: var(--ms-font-mono);
+  font-variant-numeric: tabular-nums;
+}
