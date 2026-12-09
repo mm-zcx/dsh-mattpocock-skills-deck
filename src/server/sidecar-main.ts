@@ -26,6 +26,11 @@ import { resolvePluginDataDir } from '../shared/plugin-data-dir.js'
 import { createSidecarAssembly, type SidecarAssembly } from './assembly.js'
 import { startInternalIpcServer, type InternalIpcServer } from './http/ipc-server.js'
 import { createLegacyRpcCompatHandler, registerLegacyRpcCompatRoutes } from './http/legacy-rpc-compat.js'
+import {
+  createStaticWebHandler,
+  createStaticWebRegistry,
+  registerStaticWebRoutes,
+} from './http/static-web.js'
 import { createWebRouteHandler, registerWebRoutes } from './http/web-routes.js'
 import { createSidecarServices, type SidecarServices } from './services/index.js'
 
@@ -38,6 +43,7 @@ export interface SidecarMainOptions {
   standalone?: boolean
   webPort?: number
   webToken?: string
+  webDir?: string
   stderrWrite?: (line: string) => void
   stdoutWrite?: (line: string) => void
   installSignalHandlers?: boolean
@@ -117,26 +123,30 @@ export function parseSidecarMainArgs(argv: string[]): SidecarMainOptions {
       opts.webToken = arg.slice('--web-token='.length)
     } else if (arg === '--web-token' && argv[i + 1]) {
       opts.webToken = argv[++i]
+    } else if (arg.startsWith('--web-dir=')) {
+      opts.webDir = arg.slice('--web-dir='.length)
+    } else if (arg === '--web-dir' && argv[i + 1]) {
+      opts.webDir = argv[++i]
     }
   }
   return opts
 }
 
-function readSidecarIndexHtml(pluginRoot: string): string {
+function resolveLegacyHtmlPath(pluginRoot: string): string {
   const candidates = [
-    path.join(__dirname, 'index.html'),
     path.join(pluginRoot, 'sidecars', 'deck_pane', 'index.html'),
+    path.join(__dirname, 'index.html'),
   ]
   for (const candidate of candidates) {
     try {
       if (fsSync.statSync(candidate).isFile()) {
-        return fsSync.readFileSync(candidate, 'utf8')
+        return candidate
       }
     } catch {
       // 继续尝试下一个候选 HTML
     }
   }
-  throw new Error('找不到 Sidecar 右侧面板页面 index.html，请先运行 npm run build。')
+  return candidates[0]
 }
 
 function collectIssueLabels(issue: Record<string, unknown>): Set<string> {
@@ -378,15 +388,23 @@ export async function startSidecarDaemon(options: SidecarMainOptions = {}): Prom
       stderrWrite,
     })
 
+    const staticWeb = createStaticWebRegistry({
+      pluginRoot,
+      ...(options.webDir ? { webDir: options.webDir } : {}),
+      legacyHtmlPath: resolveLegacyHtmlPath(pluginRoot),
+    })
+
     if (standalone) {
       const handleWeb = createWebRouteHandler(services, {
         ...(options.webToken ? { webToken: options.webToken } : {}),
       })
       const handleCompat = createLegacyRpcCompatHandler(services)
+      const handleStaticWeb = createStaticWebHandler(staticWeb)
       const standaloneServer = http.createServer(async (req, res) => {
         try {
           if (await handleWeb(req, res)) return
           if (await handleCompat(req, res)) return
+          if (handleStaticWeb(req, res)) return
           res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' })
           res.end(JSON.stringify({ ok: false, error: { code: 'workspace_not_found', message: 'Not Found' } }))
         } catch {
@@ -416,7 +434,7 @@ export async function startSidecarDaemon(options: SidecarMainOptions = {}): Prom
     } else {
       const sdk = await import('sidecar_sdk')
       const app = new sdk.SidecarApp()
-      app.page('/', () => new sdk.Response(readSidecarIndexHtml(pluginRoot), { contentType: 'text/html; charset=utf-8' }))
+      registerStaticWebRoutes(app, staticWeb, { ResponseClass: sdk.Response })
       registerWebRoutes(app, services)
       registerLegacyRpcCompatRoutes(app, services)
       await app.run()
