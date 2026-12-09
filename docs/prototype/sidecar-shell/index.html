@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PROTOTYPE · 原生 Sidecar 壳层状态机演示（#07）</title>
+  <style>
+    :root {
+      --background: #ffffff;
+      --foreground: #1f2328;
+      --card: #f6f8fa;
+      --border: #d0d7de;
+      --primary: #2563eb;
+      --muted: #eef1f5;
+      --muted-foreground: #59636e;
+      --error: #dc2626;
+      --font-family: "Segoe UI", system-ui, sans-serif;
+      --ms-success: #16a34a;
+      --ms-warning: #d97706;
+      --ms-map-accent: #c084fc;
+      --ms-spec-accent: #1d4ed8;
+    }
+    :root[data-theme="dark"] {
+      --ms-success: #4ade80;
+      --ms-warning: #f59e0b;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--background);
+      color: var(--foreground);
+    }
+    /* 在 #root 显式覆盖 preload.js 写入 body 的内联字体样式 */
+    #root {
+      font-family: var(--font-family);
+      font-size: 13px;
+      min-height: 100vh;
+      display: grid;
+      grid-template-columns: 360px 1fr;
+      gap: 12px;
+      padding: 12px;
+      box-sizing: border-box;
+    }
+    .pane {
+      border: 1px solid var(--border);
+      background: var(--card);
+      border-radius: 10px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    button {
+      padding: 4px 9px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--background);
+      color: var(--foreground);
+      cursor: pointer;
+      font-size: 12px;
+    }
+    button.primary { border-color: var(--primary); color: var(--primary); }
+    .badge {
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      border: 1px solid var(--border);
+      background: var(--muted);
+    }
+    .ok { color: var(--ms-success); border-color: var(--ms-success); }
+    .warn { color: var(--ms-warning); border-color: var(--ms-warning); }
+    .err { color: var(--error); border-color: var(--error); }
+    pre {
+      margin: 0;
+      padding: 8px;
+      border-radius: 6px;
+      background: var(--background);
+      border: 1px solid var(--border);
+      font-size: 11.5px;
+      overflow: auto;
+      max-height: 360px;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body style="font-family: serif; background: #ff00ff;">
+  <div id="root">
+    <section class="pane">
+      <div class="row">
+        <strong>PROTOTYPE · 窄侧栏壳（360px）</strong>
+        <span id="tabTitle" class="badge">MattSkills · repo-a</span>
+      </div>
+      <div class="row">
+        <span id="themeBadge" class="badge">theme: light</span>
+        <span id="visBadge" class="badge ok">visible: 360×720</span>
+        <span id="connBadge" class="badge ok">sidecar: online</span>
+      </div>
+      <div class="row">
+        <button class="primary" id="btnSwitchRace">演练：慢仓A→快仓B竞态切仓</button>
+        <button id="btnHide0x0">演练：0x0隐藏态停询</button>
+        <button id="btnWake">演练：展开恢复即刷</button>
+        <button id="btnToggleTheme">切换浅/深宿主变量</button>
+        <button id="btnRestart">演练：Sidecar换端口重连</button>
+        <button id="btnAction">演练：替换待发上下文胶囊</button>
+      </div>
+      <div id="viewBox" style="padding:8px;border:1px dashed var(--border);border-radius:8px;"></div>
+    </section>
+    <section class="pane">
+      <strong>实时内部状态与事件追踪（Surface the state）</strong>
+      <pre id="stateDump"></pre>
+      <pre id="eventLog"></pre>
+    </section>
+  </div>
+  <script type="module">
+    const state = {
+      activeCwd: 'D:/Code/repo-a',
+      mode: 'follow',
+      switchEpoch: 1,
+      paneSize: { w: 360, h: 720 },
+      pollActive: true,
+      pollCount: 0,
+      revByRepo: { 'D:/Code/repo-a': 12, 'D:/Code/repo-b': 4 },
+      sidecarOnline: true,
+      sidecarPort: 4920,
+      theme: 'light',
+      activeCommentId: null,
+      logs: [],
+    }
+    const log = (msg) => {
+      state.logs.unshift(`[${new Date().toLocaleTimeString()}] ${msg}`)
+      if (state.logs.length > 18) state.logs.pop()
+      render()
+    }
+    function detectThemeFromCss() {
+      const probe = document.createElement('span')
+      probe.style.cssText = 'position:absolute;visibility:hidden;color:var(--background, #fff)'
+      document.documentElement.appendChild(probe)
+      const c = getComputedStyle(probe).color
+      probe.remove()
+      const nums = (c.match(/[\d.]+/g) || []).map(Number)
+      const scale = c.startsWith('color(') ? 1 : 255
+      const [r, g, b] = nums.slice(0, 3).map((v) => v / scale)
+      return (0.2126 * r + 0.7152 * g + 0.0722 * b) < 0.5 ? 'dark' : 'light'
+    }
+    function isPaneVisible() {
+      return !document.hidden && state.paneSize.w > 0 && state.paneSize.h > 0
+    }
+    function syncTheme() {
+      state.theme = detectThemeFromCss()
+      document.documentElement.dataset.theme = state.theme
+    }
+    async function switchWorkspace(nextCwd, delayMs) {
+      const epoch = ++state.switchEpoch
+      state.activeCwd = nextCwd
+      log(`切仓开始 -> ${nextCwd} (epoch=${epoch}, 模拟网络延迟=${delayMs}ms)`)
+      await new Promise((r) => setTimeout(r, delayMs))
+      if (epoch !== state.switchEpoch) {
+        log(`丢弃过期回包 <- ${nextCwd} (epoch=${epoch} != 当前 ${state.switchEpoch})，零闪烁！`)
+        return
+      }
+      log(`采纳最新回包 <- ${nextCwd} (epoch=${epoch}, rev=${state.revByRepo[nextCwd] ?? 1})`)
+    }
+    function render() {
+      syncTheme()
+      const name = state.activeCwd.split('/').pop()
+      document.getElementById('tabTitle').textContent = `MattSkills · ${name}`
+      document.getElementById('themeBadge').textContent = `theme: ${state.theme}`
+      const vis = isPaneVisible()
+      state.pollActive = vis && state.sidecarOnline
+      const visEl = document.getElementById('visBadge')
+      visEl.textContent = vis ? `visible: ${state.paneSize.w}×${state.paneSize.h}` : 'hidden: 0×0 (停询)'
+      visEl.className = `badge ${vis ? 'ok' : 'warn'}`
+      const connEl = document.getElementById('connBadge')
+      connEl.textContent = state.sidecarOnline ? `sidecar: :${state.sidecarPort}` : 'sidecar: 重连中…'
+      connEl.className = `badge ${state.sidecarOnline ? 'ok' : 'err'}`
+      document.getElementById('viewBox').innerHTML =
+        `<div><b>当前工作区：</b>${state.activeCwd}</div>` +
+        `<div><b>快照版本 rev：</b>${state.revByRepo[state.activeCwd] ?? 0} ｜ <b>活跃轮询：</b>${state.pollActive ? '开' : '暂停'}</div>` +
+        `<div><b>待发上下文胶囊 ID：</b>${state.activeCommentId || '无'}</div>`
+      document.getElementById('stateDump').textContent = JSON.stringify({ ...state, logs: undefined }, null, 2)
+      document.getElementById('eventLog').textContent = state.logs.join('\n')
+    }
+    document.getElementById('btnSwitchRace').onclick = () => {
+      void switchWorkspace('D:/Code/repo-a', 450)
+      setTimeout(() => { void switchWorkspace('D:/Code/repo-b', 40) }, 60)
+    }
+    document.getElementById('btnHide0x0').onclick = () => {
+      state.paneSize = { w: 0, h: 0 }
+      log('面板被宿主缩至 0x0（document.hidden 仍为 false），立即暂停后台轮询与视野心跳')
+    }
+    document.getElementById('btnWake').onclick = () => {
+      state.paneSize = { w: 360, h: 720 }
+      state.revByRepo[state.activeCwd] = (state.revByRepo[state.activeCwd] || 0) + 1
+      log(`面板展开至 360×720，立刻补发一次增量同步 -> rev=${state.revByRepo[state.activeCwd]}`)
+    }
+    let dark = false
+    document.getElementById('btnToggleTheme').onclick = () => {
+      dark = !dark
+      const s = document.documentElement.style
+      s.setProperty('--background', dark ? '#181a20' : '#ffffff')
+      s.setProperty('--foreground', dark ? '#e6edf3' : '#1f2328')
+      s.setProperty('--card', dark ? '#1e2028' : '#f6f8fa')
+      s.setProperty('--border', dark ? '#2a2d35' : '#d0d7de')
+      s.setProperty('--muted', dark ? '#12141a' : '#eef1f5')
+      log(`宿主注入 theme-change CSS 变量，亮度探针派生 -> ${detectThemeFromCss()}`)
+    }
+    document.getElementById('btnRestart').onclick = () => {
+      state.sidecarOnline = false
+      log('模拟 Sidecar 崩溃退出（restart_policy: always），进入退避重连…')
+      setTimeout(() => {
+        state.sidecarOnline = true
+        state.sidecarPort = 5000 + Math.floor(Math.random() * 1000)
+        log(`Sidecar 在新端口 :${state.sidecarPort} 恢复健康，自动重读当前仓快照`)
+      }, 600)
+    }
+    document.getElementById('btnAction').onclick = () => {
+      if (!state.activeCommentId) {
+        state.activeCommentId = 'comment-draft-1'
+        log('调用 window.sidecar.ui.addArtifactComment 创建待发上下文胶囊')
+      } else {
+        log('调用 window.sidecar.ui.replaceArtifactComment 原地更新胶囊（避免重复堆叠）')
+      }
+    }
+    render()
+  </script>
+</body>
+</html>
