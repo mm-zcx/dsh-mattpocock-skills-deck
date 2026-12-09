@@ -16,14 +16,15 @@ import {
   type WorkspaceOption,
 } from './ui-bridge.js'
 
-// 构建时由 scripts/build-antigravity.mts 注入原版客户端插件工厂
-declare const __MOUNT_DECK_CLIENT__: (deps: {
+export type MountDeckClientFn = (deps: {
   React: typeof React
   RDOM: any
   host: any
   styles: any
   timer: any
   ctx: any
+  localStorage: Storage
+  sessionStorage: Storage
 }) => void
 
 const SHELL_CSS = `
@@ -352,8 +353,8 @@ function DeckShell({ bridge }: { bridge: AntigravityUiBridge }) {
         )}
       </div>
 
-      {showStatusBar && StatusBar && activeCwd && (
-        <div className="ag-deck-footer">
+      {StatusBar && activeCwd && (
+        <div className="ag-deck-footer" style={{ display: showStatusBar ? 'block' : 'none' }}>
           <StatusBar
             key={`sb:${sessionId}`}
             sessionId={sessionId}
@@ -369,7 +370,7 @@ function DeckShell({ bridge }: { bridge: AntigravityUiBridge }) {
   )
 }
 
-async function bootstrap() {
+export async function bootstrapDeckApp(mountClient: MountDeckClientFn) {
   const styleEl = document.createElement('style')
   styleEl.textContent = SHELL_CSS
   document.head.appendChild(styleEl)
@@ -385,7 +386,7 @@ async function bootstrap() {
   )
 
   try {
-    const bridge = await createAntigravityUiBridge(__MOUNT_DECK_CLIENT__)
+    const bridge = await createAntigravityUiBridge(mountClient)
     root.render(<DeckShell bridge={bridge} />)
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
@@ -396,5 +397,3 @@ async function bootstrap() {
     )
   }
 }
-
-void bootstrap()

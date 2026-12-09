@@ -127,6 +127,8 @@ export async function createAntigravityUiBridge(
     styles: any
     timer: any
     ctx: any
+    localStorage: Storage
+    sessionStorage: Storage
   }) => void,
 ): Promise<AntigravityUiBridge> {
   const app = new App({ name: 'MattSkillsDeck', version: '2.0.0' }, {})
@@ -134,6 +136,7 @@ export async function createAntigravityUiBridge(
   let currentTheme: 'light' | 'dark' = 'dark'
   let activeCwd = ''
   let currentLocale = 'zh'
+  let userPickedLocale = false
   let sendMode: SendMode = 'send'
   const listeners = new Set<() => void>()
   const payloadListeners = new Set<(p: InitialDeckPayload) => void>()
@@ -157,7 +160,7 @@ export async function createAntigravityUiBridge(
     if (hostCtx.styles?.variables) {
       try { applyHostStyleVariables(hostCtx.styles.variables) } catch {}
     }
-    if (typeof hostCtx.locale === 'string' && hostCtx.locale && !localStorage.getItem(LOCALE_STORAGE_KEY)) {
+    if (typeof hostCtx.locale === 'string' && hostCtx.locale && !userPickedLocale) {
       currentLocale = hostCtx.locale.toLowerCase().startsWith('en') ? 'en' : 'zh'
     }
     notify()
@@ -216,14 +219,24 @@ export async function createAntigravityUiBridge(
     },
   )
 
+  const sessionStorageShim = createMemoryStorageShim(
+    {},
+    () => {},
+    () => {},
+  )
+
   try {
     Object.defineProperty(window, 'localStorage', {
       configurable: true,
       get: () => storageShim,
     })
-  } catch {
-    // 某些浏览器环境若禁止重定义 window.localStorage，继续使用默认实现
-  }
+  } catch {}
+  try {
+    Object.defineProperty(window, 'sessionStorage', {
+      configurable: true,
+      get: () => sessionStorageShim,
+    })
+  } catch {}
 
   const savedSendMode = storageShim.getItem(SEND_MODE_STORAGE_KEY)
   if (savedSendMode === 'send' || savedSendMode === 'context') {
@@ -232,6 +245,7 @@ export async function createAntigravityUiBridge(
   const savedLocale = storageShim.getItem(LOCALE_STORAGE_KEY)
   if (savedLocale === 'zh' || savedLocale === 'en') {
     currentLocale = savedLocale
+    userPickedLocale = true
   }
 
   // 拉取初始工作区
@@ -558,7 +572,7 @@ export async function createAntigravityUiBridge(
     },
   }
 
-  // 挂载原版 src/client/index.ts 插件，收集三大组件与全部样式
+  // 挂载原版 src/client/index.ts 插件，收集三大组件与全部样式（显式传入沙箱安全的 storage 垫片）
   mountClientPlugin({
     React,
     RDOM: ReactDOM,
@@ -566,6 +580,8 @@ export async function createAntigravityUiBridge(
     styles,
     timer,
     ctx,
+    localStorage: storageShim,
+    sessionStorage: sessionStorageShim,
   })
 
   return {
@@ -591,6 +607,7 @@ export async function createAntigravityUiBridge(
     getLocale: () => currentLocale,
     setLocale(lang: string) {
       currentLocale = lang === 'en' ? 'en' : 'zh'
+      userPickedLocale = true
       storageShim.setItem(LOCALE_STORAGE_KEY, currentLocale)
       for (const fn of localeListeners) {
         try { fn() } catch {}

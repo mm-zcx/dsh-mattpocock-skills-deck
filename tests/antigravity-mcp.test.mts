@@ -75,8 +75,22 @@ test('Antigravity MCP Server 端到端全流程验证', async (t) => {
   })
 
   await t.test('1. 工具清单与 Antigravity UI 元数据完整合规', async () => {
+    const pluginManifest = JSON.parse(await fsp.readFile(path.join(ROOT, 'plugin.json'), 'utf8'))
+    const mcpCfg = JSON.parse(await fsp.readFile(path.join(ROOT, 'mcp_config.json'), 'utf8'))
+    const serverKey = Object.keys(mcpCfg.mcpServers || {})[0]
+    assert.ok(serverKey, 'mcp_config.json 缺少 mcpServers 定义')
+
     const listed = await client.listTools()
     const byName = new Map(listed.tools.map((tool) => [tool.name, tool]))
+
+    // 校验所有工具在 Antigravity 命名空间下严格 <= 64 字符（防止被宿主自动禁用）
+    for (const tool of listed.tools) {
+      const fqName = `mcp_${pluginManifest.name}_${serverKey}_${tool.name}`
+      assert.ok(
+        /^[a-zA-Z0-9_-]{1,64}$/.test(fqName),
+        `工具名 ${fqName}（长度 ${fqName.length}）违反 Antigravity 64 字符限制`,
+      )
+    }
 
     for (const name of EXPECTED_DECK_TOOLS) {
       assert.ok(byName.has(name), `缺少 deck 工具：${name}`)

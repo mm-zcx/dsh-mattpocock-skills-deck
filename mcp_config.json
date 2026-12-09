@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "mattpocock-skills-deck": {
+    "deck": {
       "command": "node",
       "args": [
         "${PLUGIN_ROOT}/dist/mcp-server.mjs",
