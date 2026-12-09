@@ -33,11 +33,55 @@ export interface MountedNativeWebApp {
   dispose(): void
 }
 
+interface RootErrorBoundaryState {
+  readonly errorMessage: string | null
+}
+
+class RootErrorBoundary extends React.Component<
+  { readonly children: React.ReactNode },
+  RootErrorBoundaryState
+> {
+  constructor(props: { readonly children: React.ReactNode }) {
+    super(props)
+    this.state = { errorMessage: null }
+  }
+
+  static getDerivedStateFromError(error: unknown): RootErrorBoundaryState {
+    return {
+      errorMessage: error instanceof Error ? error.message : String(error),
+    }
+  }
+
+  override render(): React.ReactNode {
+    if (!this.state.errorMessage) return this.props.children
+    return (
+      <div className="ms-error-card" role="alert" style={{ margin: '12px' }}>
+        <div style={{ fontWeight: 600, marginBottom: '6px' }}>MattSkillsDeck 渲染异常</div>
+        <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: '11.5px', margin: '0 0 10px' }}>
+          {this.state.errorMessage}
+        </pre>
+        <div className="ms-action-row">
+          <button type="button" className="ms-btn is-active" onClick={() => this.setState({ errorMessage: null })}>
+            重试渲染
+          </button>
+          <button type="button" className="ms-btn" onClick={() => { if (typeof window !== 'undefined') window.location.href = '/legacy' }}>
+            打开经典完整版 (/legacy)
+          </button>
+        </div>
+      </div>
+    )
+  }
+}
+
 export function bootstrapNativeWebApp(container?: HTMLElement | null): MountedNativeWebApp {
   const target = container
     ?? document.getElementById('root')
     ?? document.body.appendChild(document.createElement('div'))
   target.id = 'root'
+
+  if (typeof window !== 'undefined') {
+    ;(window as Window & { __MSD_BOOTED__?: boolean }).__MSD_BOOTED__ = true
+  }
 
   const store = createClientStore()
   const api = createWebApiClient()
@@ -50,7 +94,9 @@ export function bootstrapNativeWebApp(container?: HTMLElement | null): MountedNa
   const root = createRoot(target)
   root.render(
     <React.StrictMode>
-      <AppShell store={store} api={api} host={host} sync={sync} />
+      <RootErrorBoundary>
+        <AppShell store={store} api={api} host={host} sync={sync} />
+      </RootErrorBoundary>
     </React.StrictMode>,
   )
 

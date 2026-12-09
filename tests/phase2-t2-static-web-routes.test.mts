@@ -107,6 +107,8 @@ describe('阶段二 #02 Sidecar 静态 Web 分包路由与运行期热覆盖', a
       assert.equal(resp.status, 200, `${item.url} 应返回 200，实际 ${resp.status}`)
       assert.equal(resp.headers.get('content-type'), item.expectedType, `${item.url} MIME 不匹配`)
       assert.equal(resp.headers.get('cache-control'), 'no-cache', `${item.url} 必须带 Cache-Control: no-cache`)
+      assert.equal(resp.headers.get('access-control-allow-origin'), '*', `${item.url} 必须放行 SafeContentFrame CORS`)
+      assert.equal(resp.headers.get('cross-origin-resource-policy'), 'cross-origin', `${item.url} 必须允许跨源资源加载`)
       const text = await resp.text()
       assert.equal(text, item.expectedBody, `${item.url} 响应正文不匹配`)
     }

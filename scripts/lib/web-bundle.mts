@@ -110,7 +110,7 @@ export function hasContentHashOrTempChunkName(relPosix: string): boolean {
   return false
 }
 
-/** 构造严格小于 5 KiB 的原生模块化前端轻量 HTML 入口文档。 */
+/** 构造严格小于 5 KiB 的原生模块化前端轻量 HTML 入口文档（附带沙箱 CORS/启动异常诊断护栏）。 */
 function renderWebIndexHtml(buildId: string): string {
   const safeVersion = encodeURIComponent(buildId)
   return [
@@ -125,7 +125,32 @@ function renderWebIndexHtml(buildId: string): string {
     '</head>',
     '<body>',
     '  <div id="root"></div>',
-    `  <script type="module" src="/assets/app.js?v=${safeVersion}"></script>`,
+    '  <script>',
+    '    (function(){',
+    '      var root0=document.getElementById("root");',
+    '      if(root0&&!window.__MSD_BOOTED__){root0.innerHTML="<div style=\\"padding:16px;font-family:system-ui,sans-serif;font-size:13px;opacity:.75\\">正在加载 MattSkillsDeck…</div>";}',
+    '      function show(reason){',
+    '        if(window.__MSD_BOOTED__)return;',
+    '        var r=document.getElementById("root");if(!r)return;',
+    '        var d=document.createElement("div");',
+    '        d.style.cssText="padding:16px;font-family:system-ui,sans-serif;font-size:12.5px;line-height:1.6";',
+    '        var h=document.createElement("div");h.style.cssText="font-weight:600;margin-bottom:6px;color:#ef4444";',
+    '        h.textContent="MattSkillsDeck 原生面板未能完成加载";',
+    '        var p=document.createElement("pre");p.style.cssText="white-space:pre-wrap;word-break:break-all;padding:8px;border-radius:6px;background:rgba(128,128,128,.12);font-size:11.5px";',
+    '        p.textContent=String(reason||"unknown")+"\\nhref="+location.href+"\\nbaseURI="+document.baseURI+"\\norigin="+window.origin;',
+    '        var row=document.createElement("div");row.style.cssText="display:flex;gap:8px;margin-top:10px";',
+    '        var b1=document.createElement("button");b1.textContent="重试加载";b1.onclick=function(){location.reload();};',
+    '        var b2=document.createElement("button");b2.textContent="打开经典完整版 (/legacy)";b2.onclick=function(){location.href="/legacy";};',
+    '        row.appendChild(b1);row.appendChild(b2);d.appendChild(h);d.appendChild(p);d.appendChild(row);',
+    '        r.innerHTML="";r.appendChild(d);',
+    '      }',
+    '      window.__msdBootFail=show;',
+    '      window.addEventListener("error",function(e){if(!window.__MSD_BOOTED__)show((e&&e.message)||"script-error");});',
+    '      window.addEventListener("unhandledrejection",function(e){if(!window.__MSD_BOOTED__)show((e&&e.reason&&e.reason.message)||String(e&&e.reason||"promise-rejection"));});',
+    '      setTimeout(function(){if(!window.__MSD_BOOTED__)show("module-boot-timeout (/assets/app.js 未在 4 秒内执行)");},4000);',
+    '    })();',
+    '  </script>',
+    `  <script type="module" src="/assets/app.js?v=${safeVersion}" onerror="window.__msdBootFail&&window.__msdBootFail('module-load-error: /assets/app.js')"></script>`,
     '</body>',
     '</html>',
     '',

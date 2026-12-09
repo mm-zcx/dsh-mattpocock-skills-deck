@@ -361,16 +361,27 @@ export function registerStaticWebRoutes<TResponse = SidecarPageResponse>(
     const routePath = entry.routePath
     app.page(routePath, () => {
       const result = registry.readAsset(routePath)
-      const init = result.ok
+      const init: {
+        status: number
+        contentType: string
+        headers: Record<string, string>
+      } = result.ok
         ? {
             status: 200,
             contentType: result.contentType,
-            headers: { 'Cache-Control': 'no-cache' },
+            headers: {
+              'Cache-Control': 'no-cache',
+              'Access-Control-Allow-Origin': '*',
+              'Cross-Origin-Resource-Policy': 'cross-origin',
+            },
           }
         : {
             status: 404,
             contentType: 'text/plain; charset=utf-8',
-            headers: { 'Cache-Control': 'no-store' },
+            headers: {
+              'Cache-Control': 'no-store',
+              'Access-Control-Allow-Origin': '*',
+            },
           }
       const body = result.ok ? result.body : 'Not Found'
 
@@ -418,6 +429,8 @@ export function createStaticWebHandler(
     res.writeHead(200, {
       'Content-Type': result.contentType,
       'Cache-Control': 'no-cache',
+      'Access-Control-Allow-Origin': '*',
+      'Cross-Origin-Resource-Policy': 'cross-origin',
       'Content-Length': String(result.body.length),
     })
     res.end(method === 'HEAD' ? undefined : result.body)
