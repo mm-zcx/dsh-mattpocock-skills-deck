@@ -32,7 +32,6 @@ import { createLazyWorkRouteBindings, createWorkRouteTableReadout, WORK_ROUTE_TA
 // 读不到按缺席跳过），成功路径一字不动——挂住的文件服务或排满的出站队列不能卡住整笔调用。
 // 取值只有一份真源（中央 YAML 的 deckEnsureMs 键），这里直接读它生成出来的值，不再经 TUNING 中转、不留回落。
 import { DECK_ENSURE_TIMEOUT_MS } from '../../../shared/time-config/src/values.js'
-import { createNamingSummary, readFirstUserText } from '../../../host/platform/namingSummary.js'   // #746：命名摘要编排（单例，见下）；#746 首句直读（随单下发供免锁比对）
 import { hookDeckAgentTools, makeDeckRegisterReport } from '../../../deck/registration/register-options.js' // #741 注册那一步（向 agent 交九个工具）：形状、循环与报告住共享层（两边都要用），这里只递表
 import { hookSuggestNextSteps } from '../../../deck/registration/suggest-steps-register.js' // #1406 建议工具单独登记（不进九工具装配顺序表）
 // #1612：按工作区关掉 deck 工具箱之后，deck 工具要从该工作区会话身上收走；闸门逻辑全住 src/host/deckToolGate.ts，
@@ -293,53 +292,11 @@ export function createRefreshWiring(deps: any): any {
   installResyncWiring(writeFetchOf)
 
   // b：写事件订阅（门前是归我们的工作区根白名单，见 writeEvents.ts 文件头）；只负责取数，不再喂工作路线（#1262 起写入口只在工具壳）。
-  // #746：命名摘要编排单例（ctx 与 getNaming 由宿主入口经 deps 给；任一缺失则钩子静默降级）。
-  let namingSummary: any = null
-  function summaryOf(): any {
-    if (!namingSummary && typeof d.getNaming === 'function') {
-      try { namingSummary = createNamingSummary({ ctx: d.ctx, getNaming: d.getNaming, logCtx: logCtx }) } catch (e: any) { namingSummary = null }
-    }
-    return namingSummary
-  }
-  // #746 Knife4：直达钩子失败可观测 —— 内层永不抛错，失败只记既有 warn 事件（不新增事件），不影响建票返回。
-  function onDeckWrite(info: any): any {
-    const warnHook = function (eH: any): void {
-      try { if (logCtx) logCtx.fire('warn', 'host.call.fail', { method: 'wf.namingDirect', kind: 'naming-direct', errorHash: hash8(String((eH && eH.message) || eH).slice(0, 120)) }) } catch (eL: any) {}
-    }
-    try {
-      const s: any = summaryOf()
-      if (s && typeof s.onDeckWrite === 'function') {
-        const r: any = s.onDeckWrite(info)
-        if (r && typeof r.catch === 'function') r.catch(warnHook)
-      }
-    } catch (e: any) { warnHook(e) }
-    return { ok: true }
-  }
-  function onFirstAssistant(sid: any): void { try { const s: any = summaryOf(); if (s) s.maybeSummarize(sid) } catch (e: any) {} }
-  // 首条用户消息那一下催一次改名（底座就是在这时候写首句名）：每个会话只催一次，且只认账上有号、还没锁的会话
-  // —— 账上没有就什么都不做，省掉一次会读会话日志的整轮计划单（每句都催的代价在生产日志里是几十秒级的）。
-  const firstUserNudged = new Set()
-  function onFirstUser(sid: any): void {
-    try {
-      if (!sid || typeof d.getNaming !== 'function' || firstUserNudged.has(sid)) return
-      if (firstUserNudged.size > 500) firstUserNudged.clear()
-      firstUserNudged.add(sid)
-      Promise.resolve(d.getNaming()).then(function (h: any): any {
-        if (!h || typeof h.getEntry !== 'function' || typeof h.handleNamingPlan !== 'function') return null
-        return Promise.resolve(h.getEntry(sid)).then(function (e: any): any { return (e && !e.locked) ? h.handleNamingPlan() : null })
-      }).catch(function (): void {})
-    } catch (e: any) {}
-  }
-  // #746：受踪判定（供写事件白名单之外的窄门：只认命名守护账上有号的会话，取数记账链不走这里）。
-  function isNamingTracked(sid: any): Promise<any> {
-    try {
-      if (!sid || typeof d.getNaming !== 'function') return Promise.resolve(false)
-      return Promise.resolve(d.getNaming()).then(function (h: any): any {
-        if (!h || typeof h.getEntry !== 'function') return false
-        return Promise.resolve(h.getEntry(sid)).then(function (e: any): any { return !!e }).catch(function (): boolean { return false })
-      }).catch(function (): boolean { return false })
-    } catch (e: any) { return Promise.resolve(false) }
-  }
+  // 阶段一 #08：旧版命名摘要与命名守护模块已退役，此处保留最小安全空实现供既有写入挂钩平滑降级。
+  function onDeckWrite(_info: any): any { return { ok: true } }
+  function onFirstAssistant(_sid: any): void {}
+  function onFirstUser(_sid: any): void {}
+  function isNamingTracked(_sid: any): Promise<any> { return Promise.resolve(false) }
   const writeEvents: any = d.writeEvents || createWriteEvents({
     fetch: fetchForWriteEvent, canonicalKey: d.canonicalKey, logCtx: logCtx,
     onFirstAssistant: onFirstAssistant,
@@ -450,7 +407,7 @@ export function createRefreshWiring(deps: any): any {
   // #1406 补（2026-10-23）：hookSuggestNextSteps 是 async，开头读上下文若抛错会变成 rejected Promise，
   // 那一行同步 try/catch 抓不到；宿主加载期会把未处理的 rejection 判成致命错误（真机启动即退出 1）。
   // 所以给返回的 Promise 再挂一层 .catch 兜底：登记失败只落既有日志，绝不拖垮启动。
-  try { hookSuggestNextSteps(d.ctx, { log: logCtx }).catch(function (eSuggest: any) {}) } catch (eSuggest: any) {}; void import('../../../host/deckToolGate.js').then(function (mGate: any) { try { mGate.hookDeckToolGate(d.ctx, { canonicalKey: d.canonicalKey, logCtx: logCtx }) } catch (eGate: any) {} }).catch(function (eGate: any) {}) // #1612 闸门用动态 import：本文件 350 有效行已满，顶部再加一行 import 会顶破上限
+  try { hookSuggestNextSteps(d.ctx, { log: logCtx }).catch(function (eSuggest: any) {}) } catch (eSuggest: any) {}
 
   // ── E（#723 T19c）：行级增量真的能在宿主里跑起来 ────────────────────────────────────────────
   // 以前探测到变化之后没人去跑 src/refresh/rooms/host/row-patch.js，客户端只能整池重建；现在它在这里装起来，由 wf.probe 那条路在
@@ -532,7 +489,7 @@ export function createRefreshWiring(deps: any): any {
     takeWritePatch: function (cwd: any): any { return writeFetchOf().takeWritePatch(cwd) },
     syncAttention: syncAttention,
     noteWorkspaceActive: noteWorkspaceActive,
-    firstTextOf: function (sid: any): Promise<any> { try { return readFirstUserText(d.ctx, sid) } catch (e: any) { return Promise.resolve(null) } }, // #746 首句直读（读而不激活；失败即 null）
+    firstTextOf: function (_sid: any): Promise<any> { return Promise.resolve(null) },
     titleFactOf: function (sid: any): any { try { const ctx: any = d.ctx; if (!ctx || typeof ctx.get !== 'function') return null; const ss: any = ctx.get('sessions'), ts: any = ctx.get('sessionTitle'); if (!ss || typeof ss.get !== 'function' || !ts || typeof ts.get !== 'function') return null; const session: any = ss.get(sid); if (!session) return null; const snap: any = ts.get(session); if (!snap || typeof snap.title !== 'string' || !snap.title) return null; const kind: any = snap.source && typeof snap.source.kind === 'string' ? snap.source.kind : ''; return kind ? { kind: kind, title: snap.title } : null } catch (e: any) { return null } }, // 标题来源事实（写这条名的那一次是谁写的：user 人写的／fallback 底座首句名／provider 底座模型取名），取自宿主会话与标题两个原生服务；缺服务或读不到即 null，执行点退回旧判据
     attach: attach,
     once: once,

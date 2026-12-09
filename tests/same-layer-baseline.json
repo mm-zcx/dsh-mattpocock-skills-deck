@@ -57,15 +57,6 @@
       "note": "平台入口按系统分发 Linux 实现"
     },
     {
-      "file": "src/host/platform/namingSummary.ts",
-      "spec": "./namingSummaryText.js",
-      "resolved": "src/host/platform/namingSummaryText.ts",
-      "layer": "platform",
-      "count": 1,
-      "owner": "#1255（命名摘要：纯文本函数单列）",
-      "note": "#1255 拆分：取文本/选首轮/取路由/洗标题是纯的，编排是有状态的，测试策略不同。方向 namingSummary → namingSummaryText（被依赖方），反向不依赖；门禁单测原来从 namingSummary 取纯函数，取法不变（原样再导出）。"
-    },
-    {
       "file": "src/host/versionControl.ts",
       "spec": "./versionControlPlatformMount.js",
       "resolved": "src/host/versionControlPlatformMount.ts",
@@ -91,60 +82,6 @@
       "count": 1,
       "owner": "#1762（规格 #1586 T26 平台段）",
       "note": "外壳装配：平台页读取（凭据助手链、rebase.updateRefs）、request-pull 生成与输出目录补丁列表都在同层叶子 versionControlPlatformRead.ts；方向单向，读取叶子不引用外壳。"
-    },
-    {
-      "file": "src/seam/index.ts",
-      "spec": "./runtime.js",
-      "resolved": "src/seam/runtime.ts",
-      "layer": "seam",
-      "count": 1,
-      "owner": "二批·seam拆分票（待开，聚合出口）",
-      "note": "接缝聚合出口重出运行时绑定"
-    },
-    {
-      "file": "src/seam/index.ts",
-      "spec": "./rpc.js",
-      "resolved": "src/seam/rpc.ts",
-      "layer": "seam",
-      "count": 1,
-      "owner": "二批·seam拆分票（待开，聚合出口）",
-      "note": "接缝聚合出口重出远程调用绑定"
-    },
-    {
-      "file": "src/seam/index.ts",
-      "spec": "./style.js",
-      "resolved": "src/seam/style.ts",
-      "layer": "seam",
-      "count": 1,
-      "owner": "二批·seam拆分票（待开，聚合出口）",
-      "note": "接缝聚合出口重出样式绑定"
-    },
-    {
-      "file": "src/seam/index.ts",
-      "spec": "./timer.js",
-      "resolved": "src/seam/timer.ts",
-      "layer": "seam",
-      "count": 1,
-      "owner": "二批·seam拆分票（待开，聚合出口）",
-      "note": "接缝聚合出口重出定时器绑定"
-    },
-    {
-      "file": "src/seam/index.ts",
-      "spec": "./editor.js",
-      "resolved": "src/seam/editor.ts",
-      "layer": "seam",
-      "count": 1,
-      "owner": "二批·seam拆分票（待开，聚合出口）",
-      "note": "接缝聚合出口重出编辑器绑定"
-    },
-    {
-      "file": "src/seam/index.ts",
-      "spec": "./gate.js",
-      "resolved": "src/seam/gate.ts",
-      "layer": "seam",
-      "count": 1,
-      "owner": "二批·seam拆分票（待开，聚合出口）",
-      "note": "接缝聚合出口重出门禁绑定"
     },
     {
       "file": "src/host/index.ts",
@@ -247,15 +184,6 @@
     },
     {
       "file": "src/host/index.ts",
-      "spec": "./namingGuardian.js",
-      "resolved": "src/host/namingGuardian.ts",
-      "layer": "host",
-      "count": 1,
-      "owner": "二批·host-6/6 #450",
-      "note": "H6 接线：index 动态加载命名守护模块（装配扇入）"
-    },
-    {
-      "file": "src/host/index.ts",
       "spec": "./publishFlow.js",
       "resolved": "src/host/publishFlow.ts",
       "layer": "host",
@@ -283,30 +211,12 @@
     },
     {
       "file": "src/host/index.ts",
-      "spec": "./dispatchMeta.js",
-      "resolved": "src/host/dispatchMeta.ts",
-      "layer": "host",
-      "count": 1,
-      "owner": "收敛·host-7/7 #515",
-      "note": "H7 接线：index 动态加载分发异常纯函数模块（装配扇入，入参散列与错误归类逐行原样搬出）"
-    },
-    {
-      "file": "src/host/index.ts",
       "spec": "./logFromPackage.js",
       "resolved": "src/host/logFromPackage.ts",
       "layer": "host",
       "count": 1,
       "owner": "#564",
       "note": "当前插件迁移到日志包：宿主运行时走日志包派生（旧文件留而不搬），接线与派生副本的引用边"
-    },
-    {
-      "file": "src/host/index.ts",
-      "spec": "./rpcChannel.js",
-      "resolved": "src/host/rpcChannel.ts",
-      "layer": "host",
-      "count": 1,
-      "owner": "#596 客户端与宿主之间的 RPC 通道换到 DSH 公开的 /api 载体",
-      "note": "#596 接线：index 动态加载通道模块（装配扇入）。这段通道注册与信封校验原先内联在 index.js 里，把该文件顶过了文件粒度门禁的 350 行上限（379 → 414 行，该文件是已冻结的存量超标文件、只许减不许增），搬出后 index.js 降到 350 行、两侧门禁同时达标；通道本体是「注册一次 + 按请求解信封」的一页代码，独立成文件也让它的协议与失败记账自成一页"
     },
     {
       "file": "src/host/platformChannel.ts",
@@ -415,15 +325,6 @@
       "count": 1,
       "owner": "#690",
       "note": "补记 #690 遗留的装配扇入边：当时没记进基线，门禁一直红着"
-    },
-    {
-      "file": "src/host/index.ts",
-      "spec": "./updateFromPackage.js",
-      "resolved": "src/host/updateFromPackage.ts",
-      "layer": "host",
-      "count": 1,
-      "owner": "#875 薄接线",
-      "note": "宿主入口到更新包接线的引用边（旧实现边已随文件删除，基线同步清理）"
     },
     {
       "file": "src/host/workspaceCwd.ts",

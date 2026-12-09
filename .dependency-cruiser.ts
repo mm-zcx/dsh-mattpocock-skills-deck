@@ -61,7 +61,7 @@ module.exports = {
   // tests/tracker-room-imports.json，规则文件与门禁各自读它（一份数据、两个读者）。
   forbidden: [
     // ── 同层互引（老门禁 verify-no-same-layer-import 的判据，一条不丢）────────────────────
-    // 层的划分与老门禁逐字相同：platform / host / shared / seam 四层；
+    // 层的划分与老门禁逐字相同：platform / host / shared（src/seam 已于阶段一 #08 清退）；
     // src/tracker/rooms 三房间不算层（它们的同房间放行、跨房间禁止由下面的房间规则管）。
     {
       name: 'same-layer-import-platform',
@@ -93,13 +93,6 @@ module.exports = {
         + '唯一的例外是指向中央时间参数目录的引用（to.pathNot），那是数据不是逻辑。',
       from: { path: '^src/shared/' },
       to: { path: '^src/shared/', pathNot: ['^src/shared/time-config/'] },
-    },
-    {
-      name: 'same-layer-import-seam',
-      severity: 'error',
-      comment: '同一层内部禁止互相 import（接缝层，src/seam）。',
-      from: { path: '^src/seam/' },
-      to: { path: '^src/seam/' },
     },
     {
       name: 'same-layer-import-tracker',
@@ -239,7 +232,7 @@ module.exports = {
       severity: 'error',
       comment:
         '纯规则侧（src/deck/rules/）只许做计算，不许引宿主能力：src/host（宿主层）、src/tracker 里除'
-        + '契约层以外的部分（注册表、房间实现）、src/client（界面）、src/seam（接缝），以及同一棵 deck'
+        + '契约层以外的部分（注册表、房间实现）、src/client（界面），以及同一棵 deck'
         + '树里的 shell / tools / registration —— 这几处正是「碰世界」的那一侧（取会话、起进程、注册工具）。'
         + '契约层 src/tracker/contract/ 是唯一放行的往外引用：它是纯类型与数据、没有运行时实现，'
         + '纯侧引它不算碰世界（#1038 第 4 条与 #1108 架构条：纯规则只引用契约接口）。'
@@ -250,7 +243,6 @@ module.exports = {
           '^src/host/',
           '^src/tracker/',
           '^src/client/',
-          '^src/seam/',
           '^src/deck/(shell|tools|registration)/',
         ],
         // 契约层放行（#1038 第 4 条与 #1108 架构条：「纯规则只引用契约接口，不深引用房间与宿主能力」）。
@@ -312,7 +304,7 @@ module.exports = {
         + '（^src/refresh/rooms/、^src/refresh/registry/）不对外。内核（kernel/）与契约（contract/）是公开的：'
         + 'deck 工具引预算数字、宿主闸引裁决与形状，禁了内核这些调用当场无处可去。'
         + '#1425 对规格地图第 24 行的修正：原文禁的是“房内部具体文件”，此前实现把内核也圈进来是错的。'
-        + '#1426 装配例外：宿主入口（src/host/index.ts）是房间的永久装配点，豁免一直留；'
+        + '#1426 装配例外：唯一正式 Sidecar 装配点为 src/server/assembly.ts（阶段一 #08 接棒）；旧宿主入口（src/host/index.ts）仅作阶段四撤出前的过渡保留；'
         + '#1427 常驻使用边：platformChannel 与 versionControl 引用出站准入/控制面与 gh 执行（D3/C11/C9 搬家前的宿主同层边，调用方永不搬家）；十一份 deck 工具壳引用宿主房的工具调用预算执行（F1 搬家前的 deck 同层边，壳只认这一处房间实现）。'
         + '#1427 删过渡四处（detectChain、git-process、refreshAssembly、outbound-control 已搬进房、边变房内边）。'
         + '这个名单只许缩不许长。'
@@ -337,7 +329,7 @@ module.exports = {
         + '没有网络的世界里被单独测试与装载；一旦引了界面，这条根基就塌了。'
         + '要加新依赖先改规格 #1861 的分层决定，不要在这里加白名单绕过去。',
       from: { path: '^src/workspace-snapshot/' },
-      to: { path: '^src/(host|client|refresh|seam)/' },
+      to: { path: '^src/(host|client|refresh)/' },
     },
     {
       name: 'snapshot-outside-only-contract',

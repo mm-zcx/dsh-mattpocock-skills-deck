@@ -14,14 +14,72 @@
 
 import * as React from 'react'
 import * as ReactDOM from 'react-dom'
-import type {
-  AntigravityUiBridge,
-  CapturedDeckComponents,
-  InitialDeckPayload,
-  SendMode,
-  WorkspaceOption,
-  WorkspaceSnapshot,
-} from './ui-bridge.js'
+
+export type SendMode = 'send' | 'context'
+export type WorkspaceView = 'aux_pane' | 'global'
+export type WorkspaceMode = 'follow' | 'pinned'
+
+export interface WorkspaceOption {
+  cwd: string
+  name: string
+  source: 'host' | 'mcp-root' | 'recent' | 'active'
+}
+
+export interface WorkspaceSnapshot {
+  activeCwd: string
+  hostCwd: string
+  mode?: WorkspaceMode
+  view: WorkspaceView
+  workspaces: WorkspaceOption[]
+}
+
+export interface InitialDeckPayload {
+  version?: string
+  activeCwd?: string
+  hostCwd?: string
+  workspaces?: WorkspaceOption[]
+  initialTab?: string
+  initialIssueNumber?: number
+}
+
+export interface CapturedDeckComponents {
+  DeckSidebarTab: React.ComponentType<any> | null
+  StatusBar: React.ComponentType<any> | null
+  SettingsPage: React.ComponentType<any> | null
+}
+
+export interface AntigravityUiBridge {
+  app?: unknown
+  host: { call(method: string, args?: Record<string, unknown>): Promise<any> }
+  styles: { insert(css: string): void }
+  timer: {
+    timeout(fn: () => void, ms?: number): () => void
+    setTimeout(fn: () => void, ms?: number): () => void
+    interval(fn: () => void, ms?: number): () => void
+    setInterval(fn: () => void, ms?: number): () => void
+  }
+  ctx: any
+  components: CapturedDeckComponents
+  getTheme(): 'light' | 'dark'
+  getSendMode(): SendMode
+  setSendMode(mode: SendMode): void
+  getCapabilities(): { canMessage: boolean; canContext: boolean; canOpenLink: boolean }
+  getViewMode(): WorkspaceView
+  getWorkspaceMode?(): WorkspaceMode
+  getHostCwd(): string
+  getActiveCwd(): string
+  setActiveCwd(cwd: string): void
+  getLocale(): string
+  setLocale(lang: string): void
+  deliverPrompt(text: string, opts?: { newSession?: boolean; label?: string }): Promise<{ ok: boolean; via: string }>
+  openExternalOrFile(target: string): Promise<void>
+  listWorkspaces(): Promise<WorkspaceSnapshot>
+  selectWorkspace(cwd: string): Promise<WorkspaceSnapshot>
+  syncToHostWorkspace(): Promise<WorkspaceSnapshot>
+  subscribe(fn: () => void): () => void
+  onInitialPayload(fn: (payload: InitialDeckPayload) => void): () => void
+  onOpenPanel(fn: () => void): () => void
+}
 
 interface SidecarWindowApi {
   conversationId?: string | null

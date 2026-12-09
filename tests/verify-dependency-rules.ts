@@ -63,7 +63,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url))
 // 第四棵 src/tracker 是 #1136 补上的：房间（src/tracker/rooms/**）在那棵树里，而房间只靠 import 边入图，
 // 没人引的房间文件根本不进图 —— 实测盘上 65 个房间源码只有 56 个进得来（缺的 9 个是 gitlab 房的
 // 8 个 .js 与 markdown/normalize.ts）。写进根清单，「图是完整的」和「房间纪律真有判域」才不靠边碰巧够长。
-const SCAN_TREES = ['src/host', 'src/shared', 'src/seam', 'src/tracker', 'src/client', 'src/refresh', 'src/workspace-snapshot', 'src/server', 'src/mcp', 'src/web']
+const SCAN_TREES = ['src/host', 'src/shared', 'src/tracker', 'src/client', 'src/refresh', 'src/workspace-snapshot', 'src/server', 'src/mcp', 'src/web']
 // 第四棵树是「有就扫、没有也不算缺」：src/deck/ 是把 deck 业务代码搬过去之后的目标树
 // （CONTEXT.md 的 deck 重构词条里写着它的位置）。实测它多数文件本来就会被 src/host/tools/**
 // 的 import 边带进图里（37 个里 35 个），只有 src/deck/rules/index.ts 与
@@ -84,7 +84,6 @@ const EXPECTED_RULES = [
   'same-layer-import-platform',
   'same-layer-import-host',
   'same-layer-import-shared',
-  'same-layer-import-seam',
   // #1152 补的第五条：src/tracker 原来长在 src/host/tracker/ 下、受 same-layer-import-host 管，
   // 搬进 src/tracker/ 之后掉出了所有同层规则，树内互引没人判。判域去掉三个房间（有自己的纪律）与
   // 契约层（纯类型与数据的公共面，内部值引用只许引自己，由 tests/verify-contract-types.ts 守）。
@@ -793,7 +792,7 @@ function selfCheck(): void {
   const p1b = scopeProblems([], 0, () => true)
   if (p1b.length === 2) pass('七棵树都在但零文件零模块时仍判红（这就是老门禁的假绿点）')
   else fail('七棵树都在、零文件零模块时应报 2 个问题，实际 ' + p1b.length + '：' + JSON.stringify(p1b))
-  const p2 = scopeProblems([{ rel: 'src/seam/gate.ts', abs: join(ROOT, 'src/seam/gate.ts') }], 3, () => true)
+  const p2 = scopeProblems([{ rel: 'src/host/choiceStore.ts', abs: join(ROOT, 'src/host/choiceStore.ts') }], 3, () => true)
   if (p2.length === 0) pass('扫描域正常时不误报')
   else fail('扫描域正常时不该报问题：' + JSON.stringify(p2))
 
@@ -1068,7 +1067,6 @@ function selfCheckPurityRules(): void {
     'src/deck/tools/issue-create.ts',
     'src/deck/registration/host-assemble.ts',
     'src/client/views/deck.ts',
-    'src/seam/gate.ts',
   ]
   for (const target of hostTargets) {
     if (purityRuleCatches(pure, target)) pass('会判红：纯规则侧引 ' + target)
@@ -1350,6 +1348,5 @@ if (failed) {
 console.log('\n引用方向门禁通过（同层 ' + (byRule.get('same-layer-import-platform') || 0) +
   ' + ' + (byRule.get('same-layer-import-host') || 0) +
   ' + ' + (byRule.get('same-layer-import-shared') || 0) +
-  ' + ' + (byRule.get('same-layer-import-seam') || 0) +
   ' + ' + (byRule.get('same-layer-import-tracker') || 0) + ' 条存量已记名，房间纪律、禁循环与刷新分层零新增违规；' +
   '房间模块 ' + roomModuleCount + '/' + roomFilesOnDisk + ' 个进图）')
