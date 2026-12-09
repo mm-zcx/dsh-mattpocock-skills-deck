@@ -657,7 +657,7 @@ const unescapeLiteral = function (s) {
 //   逐条正则解析 + 条数断言是这条老路一直用的办法（从前解析的是一行一条的注册表字面量，
 //   现在解析的是生成物那份多行写法）—— 口径没放松：解析不到足量条目就判红，不许静默少扫。
 //   产物里**没有 use 字段**（use 只活在 YAML 里，不进客户端产物），所以这里解析不出 use 是对的。
-const ARTIFACT_ENTRY_RE = /"([a-zA-Z0-9.]+)": Object\.freeze\(\{\s*version: (\d+),\s*placeholders: Object\.freeze\((\[[^\]]*\])\),\s*zh: ("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`),\s*en: ("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`),?\s*\}\)/g
+const ARTIFACT_ENTRY_RE = /"([a-zA-Z0-9.]+)": Object\.freeze\(\{\s*version: (\d+),\s*placeholders: Object\.freeze\((\[[^\]]*\])\)(?:\s+as\s+ReadonlyArray<string>)?,\s*zh: ("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`),\s*en: ("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`),?\s*\}\)/g
 /** 去掉字符串字面量外面那对引号（产物里引号可能是双引号、单引号或反引号模板串两端，由转译器按内容挑）。 */
 const stripLiteralQuotes = function (s) {
   const t = String(s)
@@ -920,7 +920,9 @@ const leftoverPlaceholder = function (text, scopeNames) {
 // extractTemplateEntries / fragmentBlock）原先在 tests/verify-prompt-newlines.ts 里也有一份。
 // 本票把那份门禁整条并进本文件之后，这里是仍在用的那一份；tests/verify-prompt-config.ts 里还留着一份
 // 孪生实现（同一条规则各自守一道），两边判据必须一致，抽到 tests/lib/ 时要一起换。
-const YAML_PRODUCT_FILES = ['client.js', 'package/lib/client.js']
+const { ensurePromptData } = require('./lib/prompt-data.ts')
+ensurePromptData(ROOT)
+const YAML_PRODUCT_FILES = ['src/web/generated/prompt-data.ts', 'src/client/kernel/prompt-data.ts']
 
 /** 跳过一段字符串字面量（含反斜杠转义），返回它结束后的下标。 */
 const skipString = function (text, start) {
@@ -1000,11 +1002,13 @@ const objectMembers = function (body) {
  * 找不到返回 null —— 宁可判红，也不要在认不出底本的情况下判绿（产物没重建过时这里就是 null）。
  */
 const promptDataRegion = function (text) {
-  const start = /const\s+TEMPLATES_[A-Z_]+\s*=\s*Object\.freeze\(\{/.exec(text)
+  const start = /(?:export\s+)?const\s+TEMPLATES_[A-Z_]+(?:\s*:[^=]+)?\s*=\s*Object\.freeze\(\{/.exec(text)
   if (!start) return null
-  const lang = /const\s+LANGUAGES_YAML\s*=/.exec(text)
+  const lang = /(?:export\s+)?const\s+LANGUAGES_YAML(?:\s*:[^=]+)?\s*=/.exec(text)
   if (!lang) return null
-  const end = blockEnd(text, lang.index)
+  const open = text.indexOf('{', lang.index)
+  if (open < 0) return null
+  const end = blockEnd(text, open)
   if (end < 0) return null
   return text.slice(start.index, end)
 }
@@ -1034,9 +1038,11 @@ const extractTemplateEntries = function (region) {
 
 /** 取产物里片段表（PROMPT_FRAGMENT_DATA）那一段。 */
 const fragmentBlock = function (text) {
-  const m = /const\s+PROMPT_FRAGMENT_DATA\s*=/.exec(text)
+  const m = /(?:export\s+)?const\s+PROMPT_FRAGMENT_DATA(?:\s*:[^=]+)?\s*=/.exec(text)
   if (!m) return null
-  const end = blockEnd(text, m.index)
+  const open = text.indexOf('{', m.index)
+  if (open < 0) return null
+  const end = blockEnd(text, open)
   if (end < 0) return null
   return text.slice(m.index, end)
 }
@@ -2494,7 +2500,7 @@ const selfDigest = function () {
 const LOCK = {
   'tests/prompt-gate-exempt.json': '65e3acb4c066f83a74996dda33196bb19cce7d0421ce1a9a9dc6d87187c53bcd',
   'tests/prompt-gate-payloads.json': '0d5a71daafeb4a3bb1052a614f77ad6778a72fbe50801e146e518e1e7c273468',
-  'tests/verify-prompts.ts': 'bf75d022732f0907185cc1fb69eaabd53011dc756bb843d7ff6c7bee621bfaa0',
+  'tests/verify-prompts.ts': '749a9f9e8d4851621688569b556df12129d2da3de9bdc8720c5a28519ca30901',
 }
 // ---- LOCK-END ----
 
@@ -2834,25 +2840,25 @@ if (reg) {
       if (JSON.stringify(b) !== JSON.stringify(SHIPPED_EXPECT.slice().sort())) {
         fail('#603 发布包脚本集合 [' + b.join(',') + '] ≠ [' + SHIPPED_EXPECT.join(',') + ']（提示词不再引用脚本，但这两条脚本要留在包里当可选工具，不许顺手删）')
       }
-      // 生成物与源逐文件 sha256 一致（package/scripts 是 gitignore 生成态，过期即红；缺文件先跑构建）
+      // 两条可选脚本真源留在 scripts/ 下；旧 DSH package/scripts/ 若在盘上则同时核对 sha256 一致
       const cryptoPkg = require('crypto')
       const sha = function (p) { return cryptoPkg.createHash('sha256').update(fs.readFileSync(p)).digest('hex') }
       const pkgDir = path.join(ROOT, 'package/scripts')
-      let onDisk = []
-      try {
-        onDisk = fs.readdirSync(pkgDir).filter(function (f) { return fs.statSync(path.join(pkgDir, f)).isFile() }).sort()
-      } catch (e) {
-        fail('#603 package/scripts/ 不存在（生成物缺失；修法：跑 node scripts/build.mts 重新生成）：' + e.message)
-      }
-      if (onDisk.length && JSON.stringify(onDisk) !== JSON.stringify(b)) {
-        fail('#603 package/scripts/ 落点集合 [' + onDisk.join(',') + '] ≠ 清单 [' + b.join(',') + ']（有多余文件或缺文件；修法：跑 node scripts/build.mts 重新生成）')
+      const hasPkgScripts = fs.existsSync(pkgDir)
+      if (hasPkgScripts) {
+        const onDisk = fs.readdirSync(pkgDir).filter(function (f) { return fs.statSync(path.join(pkgDir, f)).isFile() }).sort()
+        if (onDisk.length && JSON.stringify(onDisk) !== JSON.stringify(b)) {
+          fail('#603 package/scripts/ 落点集合 [' + onDisk.join(',') + '] ≠ 清单 [' + b.join(',') + ']（有多余文件或缺文件；修法：跑 node scripts/build.mts 重新生成）')
+        }
       }
       shipped.forEach(function (n) {
-        const gen = path.join(pkgDir, n)
         const srcP = path.join(ROOT, 'scripts', n)
-        if (!fs.existsSync(gen)) { fail('#603 生成物缺失 package/scripts/' + n + '（修法：跑 node scripts/build.mts 重新生成）'); return }
         if (!fs.existsSync(srcP)) { fail('#603 源缺失 scripts/' + n); return }
-        if (sha(gen) !== sha(srcP)) fail('#603 生成物与源不一致 package/scripts/' + n + '（sha256 对不上；修法：跑 node scripts/build.mts 重新生成）')
+        if (hasPkgScripts) {
+          const gen = path.join(pkgDir, n)
+          if (!fs.existsSync(gen)) { fail('#603 生成物缺失 package/scripts/' + n + '（修法：跑 node scripts/build.mts 重新生成）'); return }
+          if (sha(gen) !== sha(srcP)) fail('#603 生成物与源不一致 package/scripts/' + n + '（sha256 对不上；修法：跑 node scripts/build.mts 重新生成）')
+        }
       })
     }
   } catch (e) {
@@ -2864,7 +2870,7 @@ if (reg) {
 
 // —— S2 / S3 / S4（单文件模式跳过：L2 注入只针对 S1） ——
 if (!singleFileMode) {
-  ;['client.js', 'package/lib/client.js'].forEach(function (rel, idx) {
+  YAML_PRODUCT_FILES.forEach(function (rel, idx) {
     const pS2 = problems.length
     const p = path.join(ROOT, rel)
     if (!fs.existsSync(p)) { fail('S2 ' + rel + ' 不存在（改 src 后必须重建产物）'); return }
@@ -2902,8 +2908,8 @@ if (!singleFileMode) {
     if (stepOk(pS3)) console.log('  PASS 面 S3 ' + backendLabel(b, backendProbe) + '（' + got.keys.length + ' 键 / ' + got.literals + ' 个字面量，含拼接续段）')
   })
 
-  // —— S8：客户端产物不许出现 gh / glab 命令形状（不是只卡两个字面串） ——
-  ;['client.js', path.join('package', 'lib', 'client.js')].forEach(function (rel, idx) {
+  // —— S8：生成产物（含原生 Sidecar ESM 与旧内核）不许出现 gh / glab 命令形状（不是只卡两个字面串） ——
+  YAML_PRODUCT_FILES.forEach(function (rel, idx) {
     const pS8 = problems.length
     const got = collectArtifactShapes(rel)
     if (!got) { fail('S8 ' + rel + ' 不存在（改 src 后必须重建产物）'); return }

@@ -51,9 +51,17 @@ function check(ok: boolean, message: string): void {
   if (!ok) failures.push(message)
 }
 
+function resolveSourceRel(rel: string): string {
+  const abs = path.join(ROOT, rel)
+  if (!fs.existsSync(abs) && rel.startsWith(BUNDLED_PREFIX)) {
+    return 'skills/' + rel.slice(BUNDLED_PREFIX.length)
+  }
+  return rel
+}
+
 function textOf(rel: string): string {
   try {
-    return fs.readFileSync(path.join(ROOT, rel), 'utf8')
+    return fs.readFileSync(path.join(ROOT, resolveSourceRel(rel)), 'utf8')
   } catch {
     return ''
   }
@@ -129,7 +137,7 @@ async function main(): Promise<void> {
     }
   }
   // 状态词是两套原文的用词：triage 角色在 triage-labels.md，wayfinder 在 issue-tracker-local.md。
-  const triageText: string = textOf('package/bundled-skills/setup-matt-pocock-skills/triage-labels.md')
+  const triageText: string = textOf('skills/setup-matt-pocock-skills/triage-labels.md') || textOf('package/bundled-skills/setup-matt-pocock-skills/triage-labels.md')
   if (triageText.length > 0) {
     for (const role of cfg.status['triage-roles']) {
       check(triageText.includes(role), '③ status.triage-roles 的「' + String(role) + '」在 triage-labels.md 里找不到')

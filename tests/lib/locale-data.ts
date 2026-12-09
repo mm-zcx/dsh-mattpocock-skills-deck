@@ -34,6 +34,7 @@ const {
 
 /** 生成物在仓库里的相对路径（不入库；.gitignore 里有它）。 */
 const LOCALE_DATA_REL = 'src/client/kernel/locale-data.ts'
+const WEB_LOCALE_DATA_REL = 'src/web/generated/locale-data.ts'
 /** 界面词表的真源目录：一族一份 YAML，文件名就是族名。 */
 const COPY_DIR_REL = 'config/copy'
 /** 生成器（不在盘上时测试自己现场跑一次，与 tests/lib/prompt-data.ts 对 prompt 生成物的做法一致）。 */
@@ -50,7 +51,8 @@ const FAMILY_MARK = '// ===== family: '
 function ensureLocaleData(root) {
   const base = root || REPO_ROOT
   const abs = resolve(base, LOCALE_DATA_REL)
-  if (existsSync(abs)) return LOCALE_DATA_REL
+  const webAbs = resolve(base, WEB_LOCALE_DATA_REL)
+  if (existsSync(abs) && existsSync(webAbs)) return LOCALE_DATA_REL
   const r = spawnSync(process.execPath, [resolve(base, GENERATOR_REL)], { cwd: base, encoding: 'utf8' })
   if (r.status !== 0 || !existsSync(abs)) {
     throw new Error(
@@ -150,6 +152,7 @@ function legacyLocaleFamily(rel) {
 
 module.exports = {
   LOCALE_DATA_REL,
+  WEB_LOCALE_DATA_REL,
   COPY_DIR_REL,
   ensureLocaleData,
   localeDataText,

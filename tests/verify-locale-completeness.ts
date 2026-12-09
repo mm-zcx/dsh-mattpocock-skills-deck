@@ -40,6 +40,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { createRequire } from 'node:module'
 import {
   COPY_DIR_REL,
   LOCALE_DATA_REL,
@@ -335,23 +336,24 @@ const main = async (): Promise<void> => {
   }
 
   // =========================================================================
-  // D. 双产物关键键（产物由源码重建后才有这些词条；#1209 起产物里词条是双引号写法）
+  // D. 生成物与源码关键键齐备（原生 Sidecar ESM 生成物 + 旧内核生成物，不扫已退役的旧 DSH 闭包产物）
   // =========================================================================
   console.log('')
-  console.log('== D. 双产物里关键键齐备 ==')
-  // #1209 起片段真源是 .ts：构建转译把字符串字面量改写成双引号，产物里键的写法是 "键"
-  //   而不再是 '键'。判据只认键名本身，单双引号都算命中 —— 只认单引号会把产物误报成缺键。
-  for (const artifact of ['client.js', path.join('package', 'lib', 'client.js')]) {
+  console.log('== D. 生成物里关键键齐备 ==')
+  const require = createRequire(import.meta.url)
+  const { ensureLocaleData, WEB_LOCALE_DATA_REL } = require('./lib/locale-data.ts')
+  ensureLocaleData(ROOT)
+  for (const artifact of [LOCALE_DATA_REL, WEB_LOCALE_DATA_REL]) {
     let buf = ''
     try {
       buf = fs.readFileSync(path.join(ROOT, artifact), 'utf8')
     } catch (e) {
-      check(false, '产物缺失 ' + artifact + '：' + ((e && (e as Error).message) || e))
+      check(false, '生成物缺失 ' + artifact + '：' + ((e && (e as Error).message) || e))
       continue
     }
     const miss = REQUIRED.filter((k) => buf.indexOf("'" + k + "'") < 0 && buf.indexOf('"' + k + '"') < 0)
-    if (miss.length) check(false, '产物缺键 ' + artifact + ' -> ' + miss.join(','))
-    else check(true, '产物关键键齐备 ' + artifact)
+    if (miss.length) check(false, '生成物缺键 ' + artifact + ' -> ' + miss.join(','))
+    else check(true, '生成物关键键齐备 ' + artifact)
   }
 
   // =========================================================================

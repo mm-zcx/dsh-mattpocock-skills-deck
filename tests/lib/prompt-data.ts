@@ -29,6 +29,7 @@ const { spawnSync } = require('child_process')
 // tests/lib/ → 仓库根。调用方传 root 时以调用方为准（有几份门禁自己算了一份 root）。
 const DEFAULT_ROOT = path.resolve(__dirname, '..', '..')
 const PROMPT_DATA_REL = path.join('src', 'client', 'kernel', 'prompt-data.ts')
+const WEB_PROMPT_DATA_REL = path.join('src', 'web', 'generated', 'prompt-data.ts')
 
 /**
  * 生成物在不在；不在就跑一次生成器。
@@ -40,8 +41,9 @@ const PROMPT_DATA_REL = path.join('src', 'client', 'kernel', 'prompt-data.ts')
 function ensurePromptData(root?: string): string {
   const base = root ? path.resolve(root) : DEFAULT_ROOT
   const abs = path.join(base, PROMPT_DATA_REL)
-  if (!fs.existsSync(abs)) {
-    const r = spawnSync(process.execPath, [path.join(base, 'scripts', 'generate-prompt-config.mts')], { encoding: 'utf8' })
+  const webAbs = path.join(base, WEB_PROMPT_DATA_REL)
+  if (!fs.existsSync(abs) || !fs.existsSync(webAbs)) {
+    const r = spawnSync(process.execPath, [path.join(base, 'scripts', 'generate-prompt-config.mts')], { cwd: base, encoding: 'utf8' })
     if (r.status !== 0) {
       throw new Error('提示词数据生成失败（config/prompts/ 下的 YAML → src/client/kernel/prompt-data.ts）：先跑 node scripts/generate-prompt-config.mts 把生成物做出来。\n' + String(r.stdout || '') + String(r.stderr || ''))
     }
@@ -58,4 +60,4 @@ function promptDataSpliceable(root?: string): string {
   return spliceableJs(ensurePromptData(root))
 }
 
-module.exports = { ensurePromptData, promptDataSpliceable, PROMPT_DATA_REL }
+module.exports = { ensurePromptData, promptDataSpliceable, PROMPT_DATA_REL, WEB_PROMPT_DATA_REL }

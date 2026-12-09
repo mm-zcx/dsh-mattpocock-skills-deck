@@ -249,11 +249,10 @@ const ALLOWED = {
   //   看这一格能立刻分清「只读会话显示可写」是没触发重算，还是重算后仍拿到旧结论。
   'chain.cache.hit': ['keyHash', 'lang', 'deferred', 'reason', 'waitMs', 'patched'],
   'chain.predicate': ['id', 'status', 'latencyMs'],
-  'skill.probe': ['name', 'level', 'via'],
+  'skill.probe': ['name', 'level', 'via', 'msg'],
   'skill.pending.cap': ['name', 'attempts', 'max'],
   'workspaceKey.canonical': ['rawHash', 'normalizedHash', 'fallback'],
   'platform.resolve': ['name', 'ok', 'latencyMs'],
-  'naming.sweep': ['trigger', 'count'],
   // 2026-10-21（#1006 复核）常驻 #26 host.call 增补一格 reason：deck.quotaSync 同步失败那一行带原因码
   //   （sync-empty 读不出读数 / sync-threw 这一趟抛了 / ensure-threw 入口兜底）；#1355 起因缺本会话工作路线表而发的
   //   强制补拉也带 reason=work-route-missing。为什么要有：从前这些分支只回原因码、日志里一个字不留，事后查不出原因。
@@ -277,8 +276,6 @@ const ALLOWED = {
   'dedup.hit': ['scope', 'keyHash'],
   'backend.switch': ['from', 'to', 'cwdHash'],
   'naming.guard': ['sidHash', 'outcome', 'hintHash'],
-  'naming.lock': ['sidHash', 'reason'],
-  'naming.summary': ['sidHash', 'outcome'],
   // #782 新增一条常驻事件（附录 1.4 节 #92 `cwd.persisted`）：落盘补问那一次的结论 ——
   //   问没问到（hit 布尔）、花了多久（latencyMs 数字）、走的哪条路（via 枚举 cache 缓存命中 /
   //   persist-open 按号直读 / query-filter 老查询过滤回退 / unavailable 两服务都没有）、
@@ -322,7 +319,6 @@ const ALLOWED = {
   //   由哪一层证据给出、via 这条规则来自通用表还是各家扩展项、latencyMs 判这一趟花了多少毫秒），
   //   三个只在真有对应事实时带（httpCode 状态码、exitCode 退出码、errCode 错误码名）。
   'error.normalize': ['rawKind', 'mappedKind', 'layer', 'via', 'latencyMs', 'httpCode', 'exitCode', 'errCode'],
-  'timer.schedule': ['name', 'intervalMs'],
   'chain.cache.miss': ['keyHash', 'lang', 'reason'],
   'workspaceStore.miss': ['keyHash', 'reason'],
   'client.snapshot.hit': ['keyHash', 'ageMs', 'kind'],
@@ -341,9 +337,6 @@ const ALLOWED = {
   //   两个可选（插件版本号、系统环境名，有则记、无则不记）；建库时刻不是进程启动时刻，
   //   不能用来数进程启动次数（见附录 51 行与 3.3 节）。旧回退实现只发三个键，仍是子集，照旧放行。
   'host.start': ['pid', 'startedAt', 'dir', 'pluginVersion', 'os'],
-  'update.install.exec': ['route', 'ok', 'exitCode', 'durationMs', 'pluginId'],
-  // 2026-10-01 新增一条常驻事件（附录 1.4 节）：装更新返回后，代码横幅版本已是目标版本而身份证还旧时，把身份证补成真实版本；只记标识与两个版本号。
-  'update.install.manifestSync': ['pluginId', 'fromVersion', 'toVersion'],
   'privacy.scrub': ['field', 'rule', 'hit'],
   // #618 新增两条（附录 1.4 / 1.5 节）：本地配色文件的写入记常驻、读取记按需。
   'labelColors.write': ['cwdHash', 'count', 'ok', 'reason', 'via'],
@@ -463,11 +456,6 @@ const ALLOWED = {
   //   字段只取名字与数字：id 是检查项 id（如 gh:authed）、budgetMs 是这次赔进去的预算、status 是结论枚举、
   //   latencyMs 是本次求值从起点到这一行的时间；不记命令原文、不记任何返回值。
   'chain.predicate.timeout': ['id', 'phase', 'budgetMs', 'status', 'latencyMs'],
-  // 2026-09-25 #724 新增一条常驻事件（附录 1.4 节 #88 `host.dispatch.empty`）：处理函数回话了、回话里却没有
-  //   可用内容 —— 分发这一层唯一看得见这种形状的地方。三个键都是短的：哪条电话（method）、哪一种形状
-  //   （shape：no-value / null-value / no-error，也就是缺的是哪一个键）、服务这一份的版本（version，
-  //   读不到就是 unknown）。不记入参原文、不记回话内容、不记路径；业务性的正常失败回参不触发它。
-  'host.dispatch.empty': ['method', 'shape', 'version'],
   // 2026-10-04 新增两条常驻事件（#817，附录 1.4 节 #94 / #95）：版本管理宿主侧 git 适配器每跑一次 git 外部命令落一行。
   //   git.exec 记成功与非零退出（只记命令名、工作目录散列、耗时、退出码、输出长度与截断标记，命令输出正文一个字都不记）；
   //   git.exec.fail 记等超时、看门狗判定停滞与起进程失败三档（等超时那条带 timeoutMs，起进程失败那条带 errorHash，三条都带 cwdHash、via、cmd 与 errorKind）。
@@ -668,7 +656,7 @@ function listJsFiles(dir) {
       const p = path.join(d, e.name)
       if (e.isDirectory()) walk(p)
       // #1095：搬家后埋点文件有 .ts（只扫 .js 会漏掉整棵新树，见出站闸同一教训）。
-      else if (e.isFile() && (e.name.endsWith('.js') || e.name.endsWith('.ts'))) out.push(p)
+      else if (e.isFile() && (e.name.endsWith('.js') || e.name.endsWith('.ts') || e.name.endsWith('.tsx'))) out.push(p)
     }
   }
   walk(dir)
@@ -744,6 +732,11 @@ function collectCalls() {
     .concat(listJsFiles(path.join(ROOT, 'src', 'refresh')))
     // #1869：快照库这一棵树的四族 workspaceSnapshot.* 事件在这一票登记，扫描根跟上。
     .concat(listJsFiles(path.join(ROOT, 'src', 'workspace-snapshot')))
+    // 阶段三 Sidecar / MCP / Antigravity / 原生 Web 源码树一并纳入静态字段与 PII 检查
+    .concat(listJsFiles(path.join(ROOT, 'src', 'server')))
+    .concat(listJsFiles(path.join(ROOT, 'src', 'mcp')))
+    .concat(listJsFiles(path.join(ROOT, 'src', 'antigravity')))
+    .concat(listJsFiles(path.join(ROOT, 'src', 'web')))
   // 2026-10-20 #1294：locale.ts 的埋点走一个 localeLogEmit 发射壳 —— 它把级别、事件名、字段原样转给 log，
   //   只是晚一拍进微任务写（这份内核排在 kernel:log 之前，激活过程中就要注册语言）。壳名不补进扫描口径，
   //   上面两条 locale.registration* 就会被判成「全仓未找到」，白名单也收不到它们的字段。
@@ -1083,20 +1076,7 @@ async function main() {
     // 运行时采集会把 quota.* 等新事件补进名字表，这里重算一次：后面的未知事件检查与原文类键检查才覆盖得到它们。
     names = Object.keys(found).sort()
 
-  // 一、允许表里每个事件都有埋点落点（允许表 142 个事件；自监控那几条由 verify-log-selfmon 覆盖，退役的 5 个 —— issuePath.push、issuePath.record、settings.save、choiceStore.hint.reject、sessionTickets.chain —— 不在源码里）。
-  // #875 薄接线：update.install.exec 的发射器已收进已安装的更新包（事件保留、字段不变，落点改到包内编译产物）。
-  // 本仓 src 里不再有它的落点，这里到包内发射处核对事件名与五个字段，找不到仍红。
-  if (!found['update.install.exec']) {
-    try {
-      const evtDef = fs.readFileSync(path.join(ROOT, 'node_modules', 'dsh-plugin-update', 'dist', 'shared', 'log-events.js'), 'utf8')
-      const store = fs.readFileSync(path.join(ROOT, 'node_modules', 'dsh-plugin-update', 'dist', 'core', 'executor.js'), 'utf8')
-      const named = evtDef.includes('"update.install.exec"')
-      const at = store.indexOf('LOG_EVENT_INSTALL_EXEC, {')
-      const near = at >= 0 ? store.slice(at, at + 900) : ''
-      const fieldsOk = ['route', 'ok', 'exitCode', 'durationMs', 'pluginId'].every((k) => near.includes(k))
-      if (named && at >= 0 && fieldsOk) found['update.install.exec'] = { keys: { route: 1, ok: 1, exitCode: 1, durationMs: 1, pluginId: 1 }, sites: ['node_modules/dsh-plugin-update/dist/core/executor.js（包内发射，常量名 LOG_EVENT_INSTALL_EXEC）'] }
-    } catch {}
-  }
+  // 一、允许表里每个事件都有埋点落点（自监控那几条由 verify-log-selfmon 覆盖；已退役的 12 个事件不再在源码里）。
   // #1143 包拥有事件核对：白名单里的四个事件到 dsh-log 包内编译产物里核对发射点与字段（读包文件文本断言，不调用包）。
   // 字段形状是对外契约：这里逐键确认白名单里的键在包文本里仍在，才按白名单的键集补上落点，后面存在性与字段形状断言照旧全过。
   for (const name of PACKAGE_OWNED) {
@@ -1124,7 +1104,8 @@ async function main() {
   for (const name of names) {
     if (!ALLOWED[name]) check(false, '未知事件名须先更新附录与本门禁 ' + name + ' @ ' + found[name].sites.slice(0, 3).join('、'))
   }
-  check(!found['issuePath.push'] && !found['issuePath.record'] && !found['sessionTickets.chain'], '已退役事件无埋点残留（issuePath.push、issuePath.record、sessionTickets.chain 只在附录追溯）')
+  const RETIRED_EVENTS = ['issuePath.push', 'issuePath.record', 'settings.save', 'choiceStore.hint.reject', 'sessionTickets.chain', 'host.dispatch.empty', 'host.dispatch.error', 'naming.lock', 'naming.summary', 'naming.sweep', 'timer.schedule', 'update.install.exec', 'update.install.manifestSync']
+  check(RETIRED_EVENTS.every((n) => !found[n]), '已退役事件无埋点残留（' + RETIRED_EVENTS.join('、') + ' 只作历史追溯）')
 
   // 二、每个事件的实际字段键都在允许表内（只许少记、不过多记）。
   for (const name of Object.keys(ALLOWED).sort()) {

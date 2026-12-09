@@ -112,11 +112,23 @@ const storeSrc = readSrc('src/host/choiceStore.ts')
 check(!/function\s+(getLayout|rememberLayout)\b/.test(storeSrc), '宿主状态文件不再提供布局读写函数')
 
 console.log('')
-console.log('== ④ 双产物同口径：旧表键不在，客户端仍按含空值合并 ==')
-for (const rel of ['client.js', 'package/lib/client.js']) {
-  const bundle = readSrc(rel)
-  check(!bundle.includes('dsws.setupLayoutByCwd') && !bundle.includes('getCachedSetupLayout'), rel + ' 里没有浏览器本地表的旧读取口')
-  check(bundle.includes('snap.setupLayout !== void 0'), rel + ' 里客户端仍按「含空值」合并快照里的布局')
+console.log('== ④ 原生前端源码：旧表键不在，未引入任何旧客户端布局缓存 ==')
+{
+  const webRoot = path.join(ROOT, 'src', 'web')
+  let webFiles = 0
+  const walkWeb = (dir: string) => {
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, ent.name)
+      if (ent.isDirectory()) { walkWeb(full); continue }
+      if (!/\.(ts|tsx|mts)$/.test(ent.name)) continue
+      webFiles++
+      const text = fs.readFileSync(full, 'utf8')
+      check(!text.includes('dsws.setupLayoutByCwd') && !text.includes('getCachedSetupLayout'),
+        path.relative(ROOT, full).replace(/\\/g, '/') + ' 里没有浏览器本地表的旧读取口')
+    }
+  }
+  walkWeb(webRoot)
+  check(webFiles > 0, 'src/web/ 扫描到 ' + webFiles + ' 份源码文件（不许静默跳过）')
 }
 
 console.log('')

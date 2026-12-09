@@ -70,8 +70,13 @@ async function main() {
   })
   check(legacyOk, 'logFromPackage 里的旧文件名只出现在迁移清理的代码与注释里（别处不再出现）')
 
-  // ④ 旧回退实现已删（#1143）：src/host/index.ts 不再引用 logStore（读 index.ts 文本确认无 logStore 引用）。
+  // ④ 旧回退实现已删（#1143）：src/host/index.ts 与 src/server/assembly.ts 均不再引用 logStore，且后者同样递入 switchSource。
   check(!/logStore/.test(hostIndex), '旧回退实现已删，index.ts 不再引用 logStore（唯一真相是 dsh-log 包）')
+  const serverAssembly = readSrc('src/server/assembly.ts')
+  check(!/logStore/.test(serverAssembly), 'src/server/assembly.ts 不再引用 logStore（唯一真相是 dsh-log 包）')
+  check(/createLogFromPackage\([\s\S]*?switchSource\s*:/.test(serverAssembly), 'src/server/assembly.ts 建库时把 switchSource 递进 createLogFromPackage')
+  check(/readDebugSwitchEnabled\s*\(\)/.test(serverAssembly) && /writeDebugSwitchEnabled\s*\(/.test(serverAssembly), 'src/server/assembly.ts 的开关读写只走 settingsPhones（settings.yaml 单源）')
+  check(!/log-switch\.json/.test(serverAssembly), 'src/server/assembly.ts 不含旧开关文件名 log-switch.json')
 
   // ⑤ 开机清理逻辑存在，且失败不抛（只记一条既有口径的 warn）。
   check(/function removeLegacySwitchFile\s*\(/.test(lfp), 'logFromPackage 里有开机清理遗留开关文件的函数')

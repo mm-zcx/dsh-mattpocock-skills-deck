@@ -45,10 +45,11 @@ const { pathToFileURL } = require('node:url')
 const { sourcePath, sourceText } = require('./lib/source-text.ts')
 
 const ROOT = path.resolve(__dirname, '..')
-const SKILLS_DIR = path.join(ROOT, 'package/bundled-skills')
+const SKILLS_DIR = path.join(ROOT, 'skills')
 const SKILL_DOMAIN_DOC = path.join(SKILLS_DIR, 'setup-matt-pocock-skills/domain.md')
 const LOCALE_JSSPEC = path.join('src', 'client', 'kernel', 'locale-pages.js')
 const LOCALE_SRC = sourcePath(LOCALE_JSSPEC)
+const { ensureLocaleData, WEB_LOCALE_DATA_REL } = require('./lib/locale-data.ts')
 
 let failures = 0
 function ok(cond, msg) {
@@ -130,9 +131,13 @@ async function main() {
   const domainSet = new Set(domainNames)
 
   // ---- 2 + 3. 插件给人看的四条词条（中英各一份） ----
+  ensureLocaleData(ROOT)
   const mod = await import(pathToFileURL(LOCALE_SRC).href)
   const L = mod.L_PAGES
+  const webMod = await import(pathToFileURL(path.join(ROOT, WEB_LOCALE_DATA_REL)).href)
+  const webL = webMod.L_PAGES
   ok(!!L && !!L.zh && !!L.en, 'locale 词条表读到了中英两份')
+  ok(JSON.stringify(webL) === JSON.stringify(L), 'src/web/generated/locale-data.ts 的 L_PAGES 与真源一致')
 
   const OPTION_KEYS = ['setup.layoutSingle', 'setup.layoutMulti']
   const CONCLUSION_KEYS = ['setup.layout.single', 'setup.layout.multi']

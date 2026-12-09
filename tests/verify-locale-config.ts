@@ -83,6 +83,8 @@ const MERGE_SECTION_MARK: string = '// ===== 合并词表 ====='
 const GENERATED_SKIP: ReadonlyArray<string> = [
   'src/client/kernel/locale-data.ts',
   'src/client/kernel/prompt-data.ts',
+  'src/web/generated/locale-data.ts',
+  'src/web/generated/prompt-data.ts',
   'src/shared/time-config/src/values.ts',
 ]
 
@@ -197,7 +199,7 @@ const listHandwrittenSources = (): string[] => {
         continue
       }
       if (!entry.isFile()) continue
-      if (!/\.(ts|mts)$/.test(entry.name)) continue
+      if (!/\.(ts|mts|tsx)$/.test(entry.name)) continue
       if (/\.d\.ts$/.test(entry.name)) continue
       if (GENERATED_SKIP.indexOf(childRel) >= 0) continue
       out.push(childRel)
@@ -699,6 +701,38 @@ if (config && timeValues) {
     )
     check(generatedText.indexOf(LANG_SECTION_MARK) >= 0 && generatedText.indexOf(MERGE_SECTION_MARK) >= 0,
       '生成物里有语言清单段与合并词表段（加语言只改 YAML，这两段由生成器产出）')
+  }
+
+  // —— ④-b 原生前端生成物 src/web/generated/locale-data.ts 与真源一致 ——
+  {
+    const webRel = 'src/web/generated/locale-data.ts'
+    const webAbs = path.join(ROOT, webRel)
+    let webText = ''
+    try {
+      webText = fs.readFileSync(webAbs, 'utf8')
+      check(true, '读得到原生前端生成物 ' + webRel + '（' + webText.length + ' 字节）')
+    } catch (e) {
+      check(false, '读不到原生前端生成物 ' + webRel + '：' + (e as Error).message + ' —— 先跑 node ' + GENERATOR_REL)
+    }
+    if (webText) {
+      check(webText.indexOf('{{') < 0, webRel + ' 里没有残留的 {{时间参数}} 占位符（生成时已烘成字面量）')
+      try {
+        const webMod = (await import(pathToFileURL(webAbs).href)) as Record<string, unknown>
+        const webLangs = webMod.LOCALE_LANGS
+        check(Array.isArray(webLangs) && sortedEqual(webLangs.map(String), langIds),
+          webRel + ' LOCALE_LANGS 与 ' + LANGUAGES_REL + ' 一致')
+        const dicts = (webMod.LOCALE_COPY || {}) as Record<string, Record<string, string>>
+        const webProblems: string[] = []
+        for (const id of langIds) {
+          const gotDict = dicts[id] || {}
+          const gotKeys = Object.keys(gotDict)
+          if (gotKeys.length < MIN_KEYS_PER_LANGUAGE) webProblems.push(id + ' 词条数不足 ' + gotKeys.length + '<' + MIN_KEYS_PER_LANGUAGE)
+        }
+        check(webProblems.length === 0, webRel + ' LOCALE_COPY 各语言词条完备' + (webProblems.length ? '：' + webProblems.join('；') : ''))
+      } catch (e) {
+        check(false, webRel + ' 载入失败：' + (e as Error).message)
+      }
+    }
   }
 
   // —— ⑦ 语言清单驱动注册 ——

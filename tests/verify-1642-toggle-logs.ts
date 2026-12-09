@@ -87,7 +87,7 @@ function makeLocalStorage(initial) {
   }
 }
 function sharedKeyFn(name) {
-  const src = readText('.build/shared/workspaceKey.js').replace(/^\s*export\s+/gm, '')
+  const src = spliceableJs('src/shared/workspaceKey.ts').replace(/^\s*export\s+/gm, '')
   return compileFn([], src + '\nreturn ' + name)()
 }
 const VIEW_STATE_REL = 'src/client/kernel/settings-view-state.js'

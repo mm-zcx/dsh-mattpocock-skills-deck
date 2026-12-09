@@ -86,9 +86,9 @@ function makeLocalStorage(initial) {
     dump: () => Object.assign({}, m),
   }
 }
-// 闭包里那把规整函数 keyOf 与它判平台用的 currentOs（真源码，读构建产物以便直接当 JavaScript 求值）。
+// 闭包里那把规整函数 keyOf 与它判平台用的 currentOs（真源码，走 spliceableJs 转译为可直接求值的 JS）。
 function sharedKeyFn(name) {
-  const src = readText('.build/shared/workspaceKey.js').replace(/^\s*export\s+/gm, '')
+  const src = spliceableJs('src/shared/workspaceKey.ts').replace(/^\s*export\s+/gm, '')
   return compileFn([], src + '\nreturn ' + name)()
 }
 const VIEW_STATE_REL = 'src/client/kernel/settings-view-state.js'

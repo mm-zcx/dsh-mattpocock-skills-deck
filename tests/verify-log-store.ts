@@ -252,20 +252,17 @@ async function main() {
     check(res && typeof res.path === 'string' && res.path.indexOf('.log') >= 0, '497 真修：目标对象拆盒后 path 为字符串（含日志文件名）')
   }
 
-  // ---- 双产物含电话名：真源、开发产物、打包产物三处一致 ----
+  // ---- 原生 Sidecar 与旧内核均覆盖日志接口名（不再检查已退役的 host.js / package/lib/index.js） ----
   {
-    const devPath = path.join(ROOT, 'host.js')
-    const pkgPath = path.join(ROOT, 'package', 'lib', 'index.js')
-    // #1143 起构建不再产出这两份拷贝（package/lib/logStore.js 与 logPhones.js 已删）：删掉副本存在行，电话名内容断言保留。
-    check(fs.existsSync(devPath), '开发产物存在（host.js，由构建生成）')
-    check(fs.existsSync(pkgPath), '打包产物存在（package/lib/index.js，由构建生成）')
-    if (fs.existsSync(devPath) && fs.existsSync(pkgPath)) {
-      const dev = fs.readFileSync(devPath, 'utf8')
-      const pkg = fs.readFileSync(pkgPath, 'utf8')
-      for (const name of phones) {
-        check(dev.includes(name), '开发产物含电话名 ' + name)
-        check(pkg.includes(name), '打包产物含电话名 ' + name)
-      }
+    const hostSrc = fs.readFileSync(path.join(ROOT, 'src', 'host', 'index.ts'), 'utf8')
+    const compatSrc = fs.readFileSync(path.join(ROOT, 'src', 'server', 'http', 'legacy-rpc-compat.ts'), 'utf8')
+    const webRoutesSrc = fs.readFileSync(path.join(ROOT, 'src', 'server', 'http', 'web-routes.ts'), 'utf8')
+    for (const name of phones) {
+      check(hostSrc.includes(name), 'src/host/index.ts 含电话名 ' + name)
+      check(compatSrc.includes(name), 'src/server/http/legacy-rpc-compat.ts 含兼容 RPC 名 ' + name)
+    }
+    for (const route of ['/api/v1/logs.status', '/api/v1/logs.export', '/api/v1/logs.switch.set', '/api/v1/logs.clear', '/api/v1/logs.batch']) {
+      check(webRoutesSrc.includes(route), 'src/server/http/web-routes.ts 含原生日志路由 ' + route)
     }
   }
 

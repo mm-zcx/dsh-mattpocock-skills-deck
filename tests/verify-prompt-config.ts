@@ -52,6 +52,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 /** 生成物：构建期现场生成的那一份 TypeScript 源码（不入库）。 */
 const GENERATED_FILE = path.join(ROOT, 'src', 'client', 'kernel', 'prompt-data.ts')
+/** 原生模块化 Sidecar 前端生成物（ESM，供 src/web/ 直接导入）。 */
+const WEB_GENERATED_FILE = path.join(ROOT, 'src', 'web', 'generated', 'prompt-data.ts')
 /** 构建产物：仓库根那一份与发布包内那一份（发布包那一份不在盘上时跳过，并在输出里说明）。 */
 const PRODUCT_FILES = [
   { rel: 'client.js', abs: path.join(ROOT, 'client.js') },
@@ -550,6 +552,41 @@ if (config) {
       product.rel + ' 里不含 YAML 里 use 的原文' +
         (leaked.length ? '（漏出去的有：' + leaked.map((u) => u.id).join('、') + '）' : '（' + useTexts.length + ' 条 use 原文逐条查过）'),
     )
+  }
+
+  // 原生前端生成物 src/web/generated/prompt-data.ts：必查（不跳过），确保 use 不泄露、27 条模板/3 片段/语言表一字不差
+  if (!fs.existsSync(WEB_GENERATED_FILE)) {
+    check(false, '原生前端生成物 src/web/generated/prompt-data.ts 缺失（先跑 node scripts/generate-prompt-config.mts）')
+  } else {
+    const webGenText = fs.readFileSync(WEB_GENERATED_FILE, 'utf8')
+    const leaked = useTexts.filter((u) => webGenText.indexOf(u.text) >= 0)
+    check(leaked.length === 0, 'src/web/generated/prompt-data.ts 里不含 YAML 里 use 的原文')
+    try {
+      const webGen = (await import(pathToFileURL(WEB_GENERATED_FILE).href)) as GeneratedPromptData
+      const webWithUse = [
+        ...Object.keys(webGen.PROMPT_TEMPLATE_DATA || {})
+          .filter((id) => 'use' in (webGen.PROMPT_TEMPLATE_DATA[id] as unknown as Record<string, unknown>))
+          .map((id) => '模板 ' + id),
+        ...Object.keys(webGen.PROMPT_FRAGMENT_DATA || {})
+          .filter((id) => 'use' in (webGen.PROMPT_FRAGMENT_DATA[id] as unknown as Record<string, unknown>))
+          .map((id) => '片段 ' + id),
+      ]
+      check(webWithUse.length === 0, 'src/web/generated/prompt-data.ts 里没有 use 字段')
+      check(
+        Object.keys(webGen.PROMPT_TEMPLATE_DATA || {}).length === PROMPT_TEMPLATE_IDS.length,
+        'src/web/generated/prompt-data.ts 含全部 ' + PROMPT_TEMPLATE_IDS.length + ' 条模板',
+      )
+      if (config) {
+        const diffWeb = PROMPT_TEMPLATE_IDS.filter((spec) => {
+          const want = config.templates[spec.family]?.[spec.id] as TemplateShape | undefined
+          const got = webGen.PROMPT_TEMPLATE_DATA[spec.id]
+          return !want || !got || got.zh !== want.zh || got.en !== want.en
+        })
+        check(diffWeb.length === 0, 'src/web/generated/prompt-data.ts 与 YAML 逐模板完全相等')
+      }
+    } catch (e) {
+      check(false, 'src/web/generated/prompt-data.ts 导入失败：' + (e as Error).message)
+    }
   }
 }
 

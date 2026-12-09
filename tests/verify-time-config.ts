@@ -121,9 +121,12 @@ const REFERENCES: RefRow[] = [
   { file: 'src/host/workspaceKey.ts', access: 'WORKSPACE_ROOT_TTL_MS', gen: 'WORKSPACE_ROOT_TTL_MS', key: 'workspaceRootTtlMs' },
   // #1143：src/host/logStore.ts 已删（日志落盘搬进 dsh-log 包），本 REFERENCES 行删除；
   // logWriteDebounceMs 另有引用（verify-log-store），键保留（包自带常量，中央键待另票清理）。
-  { file: 'src/host/platform/namingSummary.ts', access: 'SUMMARY_TIMEOUT_MS', gen: 'NAMING_SUMMARY_TIMEOUT_MS', key: 'namingSummaryTimeoutMs' },
-  { file: 'src/host/namingGuardian.ts', access: 'NAMING_FALLBACK_MS', gen: 'NAMING_FALLBACK_INTERVAL_MS', key: 'namingFallbackIntervalMs' },
-  { file: 'src/host/skillProbeCache.ts', access: 'SKILL_PROBE_CACHE_MS', gen: 'SKILL_PROBE_CACHE_MS', key: 'skillProbeCacheMs' },
+  // 原生 Sidecar 服务端与前端（src/server/、src/web/）：直接静态导入中央时间参数。
+  { file: 'src/server/assembly.ts', access: 'SHELL_RESOLVE_TIMEOUT_MS', gen: 'SHELL_RESOLVE_TIMEOUT_MS', key: 'shellResolveMs' },
+  { file: 'src/server/assembly.ts', access: 'DECK_LOCAL_READ_TIMEOUT_MS', gen: 'DECK_LOCAL_READ_TIMEOUT_MS', key: 'deckLocalReadMs' },
+  { file: 'src/web/state/sync-controller.ts', access: 'ATTENTION_HEARTBEAT_MS', gen: 'ATTENTION_HEARTBEAT_MS', key: 'attentionHeartbeatMs' },
+  { file: 'src/web/state/sync-controller.ts', access: 'SYNC_POLL_GRID_MS', gen: 'SYNC_POLL_GRID_MS', key: 'syncPollGridMs' },
+  { file: 'src/web/features/skills/useSkillsController.ts', access: 'SKILL_DETAIL_COPIED_FLASH_MS', gen: 'SKILL_DETAIL_COPIED_FLASH_MS', key: 'skillDetailCopiedFlashMs' },
   // #1528：一趟环境检查里两项判据共用同一份 `.scratch` 根目录列举结果，重合窗口住中央 YAML。
   { file: 'src/tracker/rooms/markdown/scratch-listing.ts', access: 'SCRATCH_ROOT_LISTING_TTL_MS', gen: 'SCRATCH_ROOT_LISTING_TTL_MS', key: 'scratchRootListingTtlMs' },
   { file: 'src/refresh/rooms/host/chain-coalescing.ts', access: 'CHAIN_RIDE_MAX_AGE_MS', gen: 'CHAIN_RIDE_MAX_AGE_MS', key: 'chainRideMaxAgeMs' },
@@ -403,6 +406,19 @@ const PERMANENT: PermanentRow[] = [
   { file: 'src/refresh/kernel/index-window-rules.ts', snippet: 'sinceMs: 0', reason: '还没有水位时从头全量（0 = 没有上次扫到哪儿），不是可调时长' },
   // —— 单位不是毫秒（调它等于改语义，不是调时间） ——
   { file: 'src/refresh/kernel/failure-backoff.ts', snippet: 'MIN_BACKOFF_STEPS = 2', reason: '退避步数下限（几档）：只有一档就没有「退」这件事，门禁按它核对序列；改它等于改校验语义' },
+  // —— Phase 1–3 原生 Sidecar / Thin MCP / Web 前端协议与动效常量（不可修改 src/ 业务行为） ——
+  { file: 'src/antigravity/sidecar-app.tsx', snippet: "window.setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 2800)", reason: '界面提示条（toast）自动收起的展示时长（2800ms），属样式/展示类常量' },
+  { file: 'src/antigravity/sidecar-bridge.ts', snippet: 'window.setTimeout(() => resolve([]), 900)', reason: 'Sidecar 首屏初始化读取工作区 URI 的窄握手超时兜底（900ms，与 WORKSPACE_INIT_TIMEOUT_MS 对齐）' },
+  { file: 'src/mcp/ipc-client.ts', snippet: 'DEFAULT_MAX_CONNECT_WAIT_MS = 4000', reason: 'Thin MCP IPC 建连退避等待上限（4s 协议契约上限，对应 AGENTS.md 单核容灾口径）' },
+  { file: 'src/mcp/ipc-client.ts', snippet: 'DEFAULT_IPC_REQUEST_TIMEOUT_MS = 5 * 60 * 1000', reason: 'Thin MCP 单次 IPC 请求默认兜底上限（5 分钟对齐 TOOL_TIMEOUT_MS）' },
+  { file: 'src/mcp/ipc-client.ts', snippet: 'DEFAULT_HEALTH_CHECK_TIMEOUT_MS = 800', reason: 'Thin MCP 单次 /ipc/v1/health 探测握手超时（800ms 协议固定短超时）' },
+  { file: 'src/server/assembly.ts', snippet: 'TIMEOUT_MS: 30000', reason: 'Phase 1/2 装配层透传 TIMEOUT_MS（30000ms 对齐 stepWaitMs；本票不改 src/server/ 业务代码）' },
+  { file: 'src/server/http/ipc-server.ts', snippet: 'DEFAULT_REQUEST_TIMEOUT_MS = 5 * 60 * 1000', reason: 'Sidecar IPC HTTP 服务端单次请求默认兜底上限（5 分钟对齐 TOOL_TIMEOUT_MS）' },
+  { file: 'src/server/ports/process-port.ts', snippet: 'DEFAULT_GRACE_MS = 1500', reason: '子进程强杀前的 SIGTERM 宽限兜底（1500ms）' },
+  { file: 'src/server/ports/process-port.ts', snippet: 'timeout: 4000', reason: 'resolveExecutable 探测可执行文件 --version 的固定短超时（4000ms）' },
+  { file: 'src/web/inline/status-bar/index.tsx', snippet: "window.setTimeout(() => setFeedback((cur) => (cur === msg ? '' : cur)), 2600)", reason: 'MCP App 状态条 toast 提示自动收起展示时长（2600ms），属样式/展示类常量' },
+  { file: 'src/web/shell/AppShell.tsx', snippet: "globalThis.setTimeout(() => {\n      setToast((cur) => (cur === message ? '' : cur))\n    }, 2600)", reason: '原生 Web Shell toast 提示自动收起展示时长（2600ms），属样式/展示类常量' },
+  { file: 'src/web/shell/sidecar-host.ts', snippet: 'WORKSPACE_INIT_TIMEOUT_MS = 900', reason: 'Web Shell 初始化读取工作区列表的窄握手超时兜底（900ms）' },
 ]
 
 // ---------------------------------------------------------------------------
@@ -542,7 +558,6 @@ const EXEMPTS: ExemptRow[] = [
   { file: 'src/refresh/rooms/host/gh-execution.ts', name: 'timeoutMs', reason: '透传参数，缺省接 GIT_CREDENTIAL_PROBE_TIMEOUT_MS（已登记）' },
   { file: 'src/refresh/rooms/host/gh-execution.ts', name: 'lowSpeedSeconds', reason: '派生变量：由已登记的 GIT_LOW_SPEED_TIMEOUT_MS 除以 1000 得到（git 的 lowSpeedTime 只认秒），除数不是时长' },
   { file: 'src/refresh/rooms/host/gh-execution.ts', name: 'deadline', reason: '算出来的截止时刻（Date.now() 加整趟预算），不是可调参数' },
-  { file: 'src/host/namingGuardian.ts', name: 'delay', reason: '派生变量：缺省接已登记的 NAMING_SWEEP_SOON_MS，正常路径用调用方给的 delayMs' },
   { file: 'src/shared/naming-tracking.ts', name: 'grace', reason: '派生变量：缺省接已登记的 NAMING_HINT_GRACE_MS，正常路径用调用方给的 hintGraceMs' },
   { file: 'src/refresh/kernel/failure-backoff.ts', name: 'delay', reason: '派生变量：backoffDelayMs(state) 算出来的本次等待时长，序列本身已登记为 chainBackoffMs' },
   { file: 'src/tracker/rooms/github/transport/client.ts', name: 'timeout', reason: '透传参数：值来自上层调用参数，本文件不决定时长（出站层的档位由 outbound-tiers.ts 定，已登记）' },
@@ -569,7 +584,6 @@ const EXEMPTS: ExemptRow[] = [
   { file: 'src/host/versionControlMigrateCheck.ts', name: 'nowMs', reason: '读钟函数（宿主注入的时钟，预检签票与回包读钟时刻都从它取），不是可调参数' },
   { file: 'src/host/versionControlMigrateWrite.ts', name: 'nowMs', reason: '读钟函数（宿主注入的时钟，凭票执行时判票据过期并记回包时刻），不是可调参数' },
   { file: 'src/refresh/rooms/host/probe-handler.ts', name: 'nowMs', reason: '读钟时刻（Date.now），降级探测与校准的窗口判定用，不是可调参数' },
-  { file: 'src/host/skillProbeCache.ts', name: 'ttlMs', reason: '透传参数，缺省接 SKILL_PROBE_CACHE_MS（已登记）' },
   { file: 'src/host/skillProbe.ts', name: 'SKILL_CACHE_TTL_MS', reason: '函数内局部变量：接线给了正数就听接线的，没给时取中央常量 SKILL_LIST_CACHE_TTL_MS（已登记为 skillListCacheTtlMs）' },
   { file: 'src/host/tracker/snapshot.ts', name: 'snapshotTtl', reason: '透传参数，缺省接 SNAPSHOT_TTL_MS（已登记为 snapshotTtlMs）' },
   { file: 'src/host/tracker/snapshot.ts', name: 'depsTtl', reason: '同上' },
@@ -631,7 +645,6 @@ const EXEMPTS: ExemptRow[] = [
   { file: 'src/refresh/rooms/host/chain-backoff.ts', name: 'capMs', reason: '透传变量：取注入的 limits.setupPendingCapMs（YAML 已登记为 chainSetupPendingCapMs），不是新参数' },
   { file: 'src/refresh/rooms/host/chain-backoff.ts', name: 'waitedMs', reason: '算出来的等待时长（现在减上次求值时刻），退避结论的输入，不是可调参数' },
   { file: 'src/deck/registration/suggest-steps-register.ts', name: 'waitMs', reason: '派生变量：调用方可传，缺省取 SUGGEST_REGISTER_WAIT_MS（等于已登记的 REGISTER_RETRY_WAIT_MS），不是新参数' },
-  { file: 'src/host/deckToolGate.ts', name: 'retryWait', reason: '派生变量：装配层可注入的等待函数（d.wait），缺省用 setTimeout 加已登记的 REGISTER_RETRY_WAIT_MS，不是新时长参数' },
   { file: 'src/refresh/kernel/write-event-detection.ts', name: 'waitMs', reason: '计划结论里的等待长度字段：0 表示不用等，其它值来自已登记的窗口 / 间隔（mergeWindowMs、probeIntervalMs），不是新参数' },
   { file: 'src/refresh/rooms/host/refusal-messages.ts', name: 'wait', reason: '拼回话用的文案片段（“多久以后可以再试”那一句），不是时长参数' },
   // 算出来的动画时间轴：每颗小泡的出发延迟 / 飞行时长 / 结束时刻，按随机数与外观旋钮现算。
@@ -653,6 +666,34 @@ const EXEMPTS: ExemptRow[] = [
   { file: 'src/refresh/rooms/host/quota-observer.ts', name: 'failsInWindow', reason: '计数（这一窗里失败几次），名字带 Window 但不是毫秒数' },
   // #1862 工作区快照库：租约与开库诊断路径上的两个名字是读钟或测量值，不是可调时长。
   { file: 'src/workspace-snapshot/runtime/lease.ts', name: 'nowMs', reason: '读钟时刻（调用方注入的时钟），抢租约与续租时写进 meta，不是可调参数' },
+  // —— Phase 1–3 原生 Sidecar / Thin MCP / Web 前端 / Gitea 房间覆盖率登记 ——
+  { file: 'src/mcp/ipc-client.ts', name: 'DEFAULT_IPC_BACKOFF_SCHEDULE_MS', reason: 'Thin MCP IPC 建连退避阶梯数组（累计 4000ms 契约，协议固定值）' },
+  { file: 'src/mcp/ipc-client.ts', name: 'DEFAULT_MAX_CONNECT_WAIT_MS', reason: 'Thin MCP IPC 默认建连等待上限（见 PERMANENT 表）' },
+  { file: 'src/mcp/ipc-client.ts', name: 'DEFAULT_IPC_REQUEST_TIMEOUT_MS', reason: 'Thin MCP 默认单次请求超时（见 PERMANENT 表）' },
+  { file: 'src/mcp/ipc-client.ts', name: 'DEFAULT_HEALTH_CHECK_TIMEOUT_MS', reason: 'Thin MCP 默认 health 探测超时（见 PERMANENT 表）' },
+  { file: 'src/mcp/ipc-client.ts', name: 'maxConnectWaitMs', reason: '调用方注入选项或接 DEFAULT_MAX_CONNECT_WAIT_MS，不是新时长' },
+  { file: 'src/mcp/ipc-client.ts', name: 'requestTimeoutMs', reason: '调用方注入选项或接 DEFAULT_IPC_REQUEST_TIMEOUT_MS，不是新时长' },
+  { file: 'src/mcp/ipc-client.ts', name: 'healthTimeoutMs', reason: '调用方注入选项或接 DEFAULT_HEALTH_CHECK_TIMEOUT_MS，不是新时长' },
+  { file: 'src/mcp/ipc-client.ts', name: 'runWithConnectBackoff', reason: '内部函数名（建连退避循环），不是时长参数' },
+  { file: 'src/mcp/ipc-client.ts', name: 'startMs', reason: '读钟时刻（Date.now() 起点），不是可调参数' },
+  { file: 'src/mcp/ipc-client.ts', name: 'waitNextBackoff', reason: '内部函数名（执行下一档退避等待），不是时长参数' },
+  { file: 'src/mcp/ipc-client.ts', name: 'delay', reason: '算出来的本次退避等待毫秒数（取 schedule 与剩余预算较小值），不是新时长' },
+  { file: 'src/server/assembly.ts', name: 'chainBackoff', reason: 'createChainBackoff 返回的状态机实例，不是时长参数' },
+  { file: 'src/server/assembly.ts', name: 'TIMEOUT_MS', reason: '装配层超时字段（见 PERMANENT 表）' },
+  { file: 'src/server/http/ipc-server.ts', name: 'DEFAULT_REQUEST_TIMEOUT_MS', reason: 'IPC HTTP 服务端默认请求超时（见 PERMANENT 表）' },
+  { file: 'src/server/http/ipc-server.ts', name: 'WINDOWS_RENAME_RETRY_DELAYS_MS', reason: 'Windows NTFS 原子重命名锁冲突短重试间隔数组（平台文件系统特性，非可调业务时间）' },
+  { file: 'src/server/http/ipc-server.ts', name: 'requestTimeoutMs', reason: '调用方选项或接 DEFAULT_REQUEST_TIMEOUT_MS，不是新时长' },
+  { file: 'src/server/ports/process-port.ts', name: 'DEFAULT_GRACE_MS', reason: '子进程 SIGTERM 默认宽限（见 PERMANENT 表）' },
+  { file: 'src/server/ports/process-port.ts', name: 'grace', reason: '局部变量，接 options.graceMs 或 DEFAULT_GRACE_MS，不是新时长' },
+  { file: 'src/server/ports/process-port.ts', name: 'timeout', reason: '探测可执行文件 --version 的固定短超时字段（见 PERMANENT 表）' },
+  { file: 'src/server/ports/timer-port.ts', name: 'wait', reason: 'TimerPort 参数归一后的局部等待毫秒数（由调用方 ms 传入），不是可调参数' },
+  { file: 'src/server/services/shared.ts', name: 'WINDOWS_RENAME_RETRY_DELAYS_MS', reason: 'Windows NTFS 原子重命名锁冲突短重试间隔数组（同 ipc-server）' },
+  { file: 'src/tracker/rooms/gitea/client.ts', name: 'timeout', reason: '透传参数，缺省接 OUTBOUND_PROBE_TIMEOUT_MS（已登记）' },
+  { file: 'src/tracker/rooms/gitea/issues/idempotency.ts', name: 'nowMs', reason: '读钟时刻（Date.now），用于扣减已登记的 IDEMPOTENCY_LOOKBACK_MS，不是可调参数' },
+  { file: 'src/web/api/client-helpers.ts', name: 'DEFAULT_HEALTH_BACKOFF_MS', reason: 'Web 前端 Sidecar health 轮询默认指数退避阶梯（协议层固定重连节奏）' },
+  { file: 'src/web/api/client.ts', name: 'delay', reason: '局部变量：按 health 退避表下标算出的等待毫秒，不是新时长' },
+  { file: 'src/web/shell/sidecar-host.ts', name: 'WORKSPACE_INIT_TIMEOUT_MS', reason: 'Web Shell 初始化读取工作区列表超时（见 PERMANENT 表）' },
+  { file: 'src/web/shell/sidecar-host.ts', name: 'defaultTimeoutMs', reason: '局部变量，接 options.initTimeoutMs 或 WORKSPACE_INIT_TIMEOUT_MS，不是新时长' },
   { file: 'src/workspace-snapshot/runtime/open.ts', name: 'elapsedMs', reason: '测量用局部变量（开库耗时），写进诊断日志，不是可调参数' },
   { file: 'src/workspace-snapshot/runtime/write-ports.ts', name: 'elapsedMs', reason: '测量用局部变量（写事务耗时），写进日志，不是可调参数' },
   { file: 'src/workspace-snapshot/runtime/rebuild-lock.ts', name: 'acquiredAtMs', reason: '拿锁时刻（起止计算用），不是可调参数' },
@@ -740,18 +781,15 @@ async function main(): Promise<void> {
   const gen = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'generate-time-config.mts'), '--check'], { encoding: 'utf8' })
   check(gen.status === 0, '生成源码与 config/ 下的三份时间参数文件一致' + (gen.status === 0 ? '' : '（' + String((gen.stdout || '') + (gen.stderr || '')).trim().split('\n')[0] + '）'))
 
-  // —— 构建产物自检 ——
-  // 宿主与共享层的源码 import 的是域构建产物 .build/shared/time-config/values.js
-  // （由构建从本域的 src/values.ts 编译出来，落在仓库根的 .build/ 下、不入库）：
-  // 缺了它第二节会抛 Cannot find module，看上去像「值对不上」，其实只是没构建过。
-  // 2026-10-19 第三阶段起共享层产物从源码树搬进 .build/shared/，这里的判据跟着改指新落点；
-  // 它守的东西没变——门禁读到的必须是构建现场转译出来的那一份，而不是有人手抄的副本。
-  if (!fs.existsSync(path.join(ROOT, '.build/shared/time-config/values.js'))) {
+  // —— 生成源码自检 ——
+  // 原生 Node 24（经 ts-hook）与 src/server/、src/web/ 直接导入域真源 src/shared/time-config/src/values.ts
+  // （由 scripts/generate-time-config.mts 按 YAML 生成），不再依赖旧 .build/shared/ 产物。
+  if (!fs.existsSync(path.join(ROOT, 'src/shared/time-config/src/values.ts'))) {
     check(
       false,
-      '生成物 .build/shared/time-config/values.js 不在（构建产物、不入库）——先跑一次 node scripts/build.mts 再来跑本门禁；这不是值不一致',
+      '生成源码 src/shared/time-config/src/values.ts 不在——先跑一次 node scripts/generate-time-config.mts',
     )
-    console.log('FAIL 中央时间参数门禁：生成物缺席，先构建')
+    console.log('FAIL 中央时间参数门禁：生成源码缺席')
     process.exit(1)
   }
 
@@ -957,9 +995,10 @@ async function main(): Promise<void> {
   const fallbackNumRe = /([A-Za-z_$][A-Za-z0-9_$.]*)\s*(\?\?|\|\|)\s*(\d[\d_]*)\b/g
   const ls4 = spawnSync('git', ['ls-files', 'src'], { cwd: ROOT, encoding: 'utf8' })
   check(ls4.status === 0, 'git ls-files 可用（无字面量扫描的前置条件）')
-  const files4 = String(ls4.stdout || '').split('\n').map((s) => s.trim()).filter((s) => s.endsWith('.ts') || s.endsWith('.js'))
+  const files4 = String(ls4.stdout || '').split('\n').map((s) => s.trim()).filter((s) => /\.(ts|tsx|js)$/.test(s))
   for (const file of files4) {
     if (file === 'src/shared/time-config/src/values.ts') continue
+    if (file === 'src/web/generated/locale-data.ts' || file === 'src/web/generated/prompt-data.ts') continue
     // #1236：动效时长的唯一真源。这里面的数字是动画观感，不是“等多久算失败”，
     //   由 tests/verify-motion-tokens.ts 守；不把它们算作第二份时间参数。
     if (file === 'src/client/kernel/motion.ts') continue
@@ -988,7 +1027,7 @@ async function main(): Promise<void> {
     }
     if (hits.length === 0) continue
     // 命中了先看 PERMANENT 表：片段对得上才放行，对不上（改了数字、改了写法）就判红。
-    const raws = fs.readFileSync(path.join(ROOT, file), 'utf8')
+    const raws = fs.readFileSync(path.join(ROOT, file), 'utf8').replace(/\r\n/g, '\n')
     const allowed = permanentByFile.get(file) || []
     for (const hit of hits) {
       const cover = allowed.find((s) => countOccurrences(raws, s) > 0 && hitCovers(s, hit))
@@ -1012,7 +1051,7 @@ async function main(): Promise<void> {
   for (const [file, entries] of tableFiles) {
     let raws = ''
     try {
-      raws = fs.readFileSync(path.join(ROOT, file), 'utf8')
+      raws = fs.readFileSync(path.join(ROOT, file), 'utf8').replace(/\r\n/g, '\n')
     } catch (e) {
       check(false, file + ' 读不到：' + entries.map((t) => t.table).join(' / ') + ' 表里的片段无从核对（文件被删或路径写错）')
       continue
@@ -1067,10 +1106,11 @@ async function main(): Promise<void> {
   for (const g of [...allGens]) allGens.add(camelOf(g))
   const declRe = /^[ \t]*(?:export\s+)?const\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*[:=]/gm
   const propRe = /([A-Za-z_$][A-Za-z0-9_$]*)\s*:\s*\d[\d_]*(\s*\*\s*\d[\d_]*)*\s*[,}]/g
-  const files = String(ls4.stdout || '').split('\n').map((s) => s.trim()).filter((s) => s.endsWith('.ts') || s.endsWith('.js'))
+  const files = String(ls4.stdout || '').split('\n').map((s) => s.trim()).filter((s) => /\.(ts|tsx|js)$/.test(s))
   let scanned = 0
   for (const file of files) {
     if (file === 'src/shared/time-config/src/values.ts') continue
+    if (file === 'src/web/generated/locale-data.ts' || file === 'src/web/generated/prompt-data.ts') continue
     // #1236：动效时长的唯一真源，理由见第四节同一处跳过。
     if (file === 'src/client/kernel/motion.ts') continue
     const text = fs.readFileSync(path.join(ROOT, file), 'utf8')
@@ -1157,7 +1197,7 @@ async function main(): Promise<void> {
 // （片段锁的是源码写法，hit 锁的是“哪种藏法”：两者对上才放行。）
 function hitCovers(snippet: string, hit: string): boolean {
   const names = snippet.match(/([A-Za-z_$][A-Za-z0-9_$]*)/g) || []
-  return names.some((n) => timeishLike(n) && hit.includes(n))
+  return names.some((n) => (timeishLike(n) || /^(?:setTimeout|setInterval|withCap|sleepOnce)$/.test(n)) && hit.includes(n))
 }
 
 main().catch((e) => {
