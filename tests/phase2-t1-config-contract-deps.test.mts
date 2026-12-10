@@ -2,10 +2,10 @@
  * tests/phase2-t1-config-contract-deps.test.mts
  *
  * 阶段二票 #01 验收测试：
- *   1. 双轨 YAML ESM 生成器（locale / prompt）写入与 --check 一致性验证（新旧两份生成物导出校验、缺失自动生成、任一漂移判红、.gitignore 与派生文件头）；
+ *   1. 原生 YAML ESM 生成器（locale / prompt）写入与 --check 一致性验证（生成物导出校验、缺失自动生成、漂移判红、.gitignore 与派生文件头，且不写出 src/client/ 旧文件）；
  *   2. 向后兼容补齐 /api/v1/logs.switch.set、/api/v1/logs.clear、/api/v1/logs.batch 与增强版 /api/v1/snapshot.changes
  *      （etag / unchanged / full / X-Sidecar-Background-Poll: 1）真实 HTTP 端到端测试（同时覆盖 node:http 与 SidecarApp 挂载）；
- *   3. 真实 dependency-cruiser 对抗测试：验证 src/web/ 引入 src/client/ 触发 web-no-server-or-domain-import 违规判红。
+ *   3. 真实 dependency-cruiser 对抗测试：验证 src/web/ 引入 src/server/ 触发 web-no-server-or-domain-import 违规判红。
  */
 
 import * as assert from 'node:assert/strict'
@@ -18,9 +18,17 @@ import * as path from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-import { looksDerived } from '../scripts/lib/build-cache.mts'
-import { LOCALE_DATA_REL, WEB_LOCALE_DATA_REL } from '../scripts/lib/copy-config.mts'
-import { PROMPT_DATA_REL, WEB_PROMPT_DATA_REL } from '../scripts/lib/prompt-config.mts'
+import { WEB_LOCALE_DATA_REL } from '../scripts/lib/copy-config.mts'
+import { WEB_PROMPT_DATA_REL } from '../scripts/lib/prompt-config.mts'
+
+function looksDerived(absPath: string): boolean {
+  try {
+    const head = fsSync.readFileSync(absPath, 'utf8').slice(0, 300)
+    return head.includes('AUTO-GENERATED') || head.includes('人手不改') || head.includes('DO NOT EDIT')
+  } catch {
+    return false
+  }
+}
 import { createSidecarAssembly, type SidecarAssembly } from '../src/server/assembly.js'
 import { createWebRouteHandler, registerWebRoutes, type SidecarAppLike } from '../src/server/http/web-routes.js'
 import { createSidecarServices } from '../src/server/services/index.js'
@@ -152,8 +160,8 @@ async function startHttpHarness(): Promise<{
 }
 
 describe('阶段二 #01 双轨配置生成、契约增补与依赖图加严验收测试', () => {
-  it('1. 双轨 YAML ESM 生成器写入、--check 一致性（缺失自生 / 漂移判红）与新旧导出对齐', async (t) => {
-    // 1a. 真仓 --check 必绿，且四份生成物均存在、带派生头并被 .gitignore 忽略
+  it('1. 原生 YAML ESM 生成器写入、--check 一致性（缺失自生 / 漂移判红）且零旧 src/client 生成物', async (t) => {
+    // 1a. 真仓 --check 必绿，且仅两份原生生成物存在、带派生头并被 .gitignore 忽略
     for (const scriptRel of ['scripts/generate-locale-config.mts', 'scripts/generate-prompt-config.mts']) {
       const checkRun = spawnSync(process.execPath, [path.join(REPO_ROOT, scriptRel), '--check'], {
         cwd: REPO_ROOT,
@@ -163,43 +171,37 @@ describe('阶段二 #01 双轨配置生成、契约增补与依赖图加严验�
       assert.equal(checkRun.status, 0, `${scriptRel} --check 失败: ${checkRun.stdout}\n${checkRun.stderr}`)
     }
 
-    const generatedRels = [LOCALE_DATA_REL, WEB_LOCALE_DATA_REL, PROMPT_DATA_REL, WEB_PROMPT_DATA_REL]
+    const generatedRels = [WEB_LOCALE_DATA_REL, WEB_PROMPT_DATA_REL]
     const gitignoreText = await fsp.readFile(path.join(REPO_ROOT, '.gitignore'), 'utf8')
     for (const rel of generatedRels) {
       const abs = path.join(REPO_ROOT, rel)
-      assert.equal(fsSync.existsSync(abs), true, `缺少双轨生成物: ${rel}`)
+      assert.equal(fsSync.existsSync(abs), true, `缺少原生生成物: ${rel}`)
       assert.equal(looksDerived(abs), true, `生成物必须带派生文件头以排除构建输入: ${rel}`)
       assert.equal(gitignoreText.includes(`/${rel}`), true, `.gitignore 必须包含 /${rel}`)
     }
+    assert.equal(fsSync.existsSync(path.join(REPO_ROOT, 'src/client/kernel/locale-data.ts')), false, '禁止再生成旧 src/client/kernel/locale-data.ts')
+    assert.equal(fsSync.existsSync(path.join(REPO_ROOT, 'src/client/kernel/prompt-data.ts')), false, '禁止再生成旧 src/client/kernel/prompt-data.ts')
 
-    // 1b. 动态加载新旧四份 ESM 生成物，校验导出数据完全一致且无 use 泄漏
-    const legacyLocale = (await import(pathToFileURL(path.join(REPO_ROOT, LOCALE_DATA_REL)).href)) as {
+    // 1b. 动态加载两份原生 ESM 生成物，校验导出数据完备且无 use 泄漏
+    const webLocale = (await import(pathToFileURL(path.join(REPO_ROOT, WEB_LOCALE_DATA_REL)).href)) as {
       LOCALE_LANGS: ReadonlyArray<string>
       LANG_CONFIG: { default: string; languages: Record<string, unknown> }
       LOCALE_COPY: Record<string, Record<string, string>>
     }
-    const webLocale = (await import(pathToFileURL(path.join(REPO_ROOT, WEB_LOCALE_DATA_REL)).href)) as typeof legacyLocale
     assert.ok(webLocale.LOCALE_LANGS.includes('zh') && webLocale.LOCALE_LANGS.includes('en'))
     assert.ok(Object.keys(webLocale.LOCALE_COPY.zh || {}).length >= 1030)
-    assert.deepEqual(webLocale.LOCALE_LANGS, legacyLocale.LOCALE_LANGS)
-    assert.deepEqual(webLocale.LANG_CONFIG, legacyLocale.LANG_CONFIG)
-    assert.deepEqual(webLocale.LOCALE_COPY, legacyLocale.LOCALE_COPY)
 
-    const legacyPrompt = (await import(pathToFileURL(path.join(REPO_ROOT, PROMPT_DATA_REL)).href)) as {
+    const webPrompt = (await import(pathToFileURL(path.join(REPO_ROOT, WEB_PROMPT_DATA_REL)).href)) as {
       PROMPT_TEMPLATE_DATA: Record<string, { version: number; placeholders: ReadonlyArray<string>; zh: string; en: string }>
       PROMPT_FRAGMENT_DATA: Record<string, unknown>
       LANGUAGES_YAML: { default: string; languages: Record<string, unknown> }
     }
-    const webPrompt = (await import(pathToFileURL(path.join(REPO_ROOT, WEB_PROMPT_DATA_REL)).href)) as typeof legacyPrompt
     assert.equal(Object.keys(webPrompt.PROMPT_TEMPLATE_DATA).length, 27)
-    assert.deepEqual(webPrompt.PROMPT_TEMPLATE_DATA, legacyPrompt.PROMPT_TEMPLATE_DATA)
-    assert.deepEqual(webPrompt.PROMPT_FRAGMENT_DATA, legacyPrompt.PROMPT_FRAGMENT_DATA)
-    assert.deepEqual(webPrompt.LANGUAGES_YAML, legacyPrompt.LANGUAGES_YAML)
     for (const [id, entry] of Object.entries(webPrompt.PROMPT_TEMPLATE_DATA)) {
       assert.equal(Object.prototype.hasOwnProperty.call(entry, 'use'), false, `web prompt-data 不得含 use 字段: ${id}`)
     }
 
-    // 1c. 在隔离临时仓中演练「全新检出缺失自生」与「仅漂移 web 侧 / 仅漂移 legacy 侧必判红」
+    // 1c. 在隔离临时仓中演练「全新检出缺失自生」与「漂移必判红」，并确认绝不写出旧 src/client 生成物
     const tmpRepo = await fsp.mkdtemp(path.join(os.tmpdir(), 'msd-p2-t1-gen-'))
     t.after(async () => {
       await fsp.rm(tmpRepo, { recursive: true, force: true }).catch(() => {})
@@ -213,7 +215,7 @@ describe('阶段二 #01 双轨配置生成、契约增补与依赖图加严验�
     }
     await fsp.symlink(path.join(REPO_ROOT, 'node_modules'), path.join(tmpRepo, 'node_modules'), 'junction')
 
-    // 全新检出（磁盘无任何生成物）：--check 现场补齐两轨生成物并判 PASS
+    // 全新检出（磁盘无任何生成物）：--check 现场补齐原生前端生成物并判 PASS
     for (const s of ['generate-locale-config.mts', 'generate-prompt-config.mts']) {
       const freshRun = spawnSync(process.execPath, [path.join(tmpRepo, 'scripts', s), '--check'], {
         cwd: tmpRepo,
@@ -225,6 +227,8 @@ describe('阶段二 #01 双轨配置生成、契约增补与依赖图加严验�
     for (const rel of generatedRels) {
       assert.equal(fsSync.existsSync(path.join(tmpRepo, rel)), true, `全新检出 --check 应写出 ${rel}`)
     }
+    assert.equal(fsSync.existsSync(path.join(tmpRepo, 'src/client/kernel/locale-data.ts')), false, '临时仓也不得写出旧 src/client/kernel/locale-data.ts')
+    assert.equal(fsSync.existsSync(path.join(tmpRepo, 'src/client/kernel/prompt-data.ts')), false, '临时仓也不得写出旧 src/client/kernel/prompt-data.ts')
 
     // 篡改任一生成物（web 侧或 legacy 侧），--check 必须判红（退出码 1）
     await fsp.appendFile(path.join(tmpRepo, WEB_LOCALE_DATA_REL), '\n// drifted\n', 'utf8')
@@ -487,7 +491,7 @@ describe('阶段二 #01 双轨配置生成、契约增补与依赖图加严验�
     assert.equal(appRes.data.etag, afterWriteChanges.data.data.etag)
   })
 
-  it('3. 真实 dependency-cruiser 对抗测试：src/web/ 引入 src/client/ 触发 web-no-server-or-domain-import 判红', async (t) => {
+  it('3. 真实 dependency-cruiser 对抗测试：src/web/ 引入 src/server/ 与 src/host/ 触发 web-no-server-or-domain-import 判红', async (t) => {
     assert.equal(fsSync.existsSync(DEPCRUISE_BIN), true, 'dependency-cruiser 必须已安装')
 
     const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'msd-p2-t1-depcruise-'))
@@ -498,14 +502,16 @@ describe('阶段二 #01 双轨配置生成、契约增补与依赖图加严验�
     const files: Record<string, string> = {
       'src/shared/api-contract/index.ts': 'export const CONTRACT_OK = true\n',
       'src/web/generated/locale-data.ts': 'export const LOCALE_COPY = { zh: {}, en: {} } as const\n',
-      'src/client/kernel/locale.ts': 'export const LEGACY_LOCALE = true\n',
+      'src/server/assembly.ts': 'export const SERVER_ASSEMBLY = true\n',
+      'src/host/choiceStore.ts': 'export const HOST_CHOICE = true\n',
       'src/web/good-esm.ts':
         "import { CONTRACT_OK } from '../shared/api-contract/index.ts'\n" +
         "import { LOCALE_COPY } from './generated/locale-data.ts'\n" +
         'export const good = [CONTRACT_OK, LOCALE_COPY]\n',
-      'src/web/bad-client-import.ts':
-        "import { LEGACY_LOCALE } from '../client/kernel/locale.ts'\n" +
-        'export const bad = LEGACY_LOCALE\n',
+      'src/web/bad-server-import.ts':
+        "import { SERVER_ASSEMBLY } from '../server/assembly.ts'\n" +
+        "import { HOST_CHOICE } from '../host/choiceStore.ts'\n" +
+        'export const bad = [SERVER_ASSEMBLY, HOST_CHOICE]\n',
     }
 
     for (const [rel, content] of Object.entries(files)) {
@@ -529,13 +535,21 @@ describe('阶段二 #01 双轨配置生成、契约增补与依赖图加严验�
       'src/web/ 合法引入 shared 契约与 web/generated ESM 不应触发违规',
     )
 
-    const caught = violations.some(
+    const caughtServer = violations.some(
       (v) =>
         v.rule?.name === 'web-no-server-or-domain-import' &&
         v.rule?.severity === 'error' &&
-        v.from === 'src/web/bad-client-import.ts' &&
-        v.to.includes('src/client/kernel/locale.ts'),
+        v.from === 'src/web/bad-server-import.ts' &&
+        v.to.includes('src/server/assembly.ts'),
     )
-    assert.equal(caught, true, 'src/web/ 引入 src/client/ 必须触发 web-no-server-or-domain-import 违规判红')
+    const caughtHost = violations.some(
+      (v) =>
+        v.rule?.name === 'web-no-server-or-domain-import' &&
+        v.rule?.severity === 'error' &&
+        v.from === 'src/web/bad-server-import.ts' &&
+        v.to.includes('src/host/choiceStore.ts'),
+    )
+    assert.equal(caughtServer, true, 'src/web/ 引入 src/server/ 必须触发 web-no-server-or-domain-import 违规判红')
+    assert.equal(caughtHost, true, 'src/web/ 引入 src/host/ 必须触发 web-no-server-or-domain-import 违规判红')
   })
 })

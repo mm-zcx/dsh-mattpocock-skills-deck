@@ -193,7 +193,7 @@ function collectRelativeJsImports(code: string): string[] {
 }
 
 describe('阶段二 #08 稳定语义分包构建、隔离安装与全量三接缝门禁', () => {
-  it('接缝一：构建产出零内容哈希校验、确定性分包、隔离安装、运行中热覆盖零 404 与 /legacy 回退', async (t) => {
+  it('接缝一：构建产出零内容哈希校验、确定性分包、隔离安装、运行中热覆盖零 404 与 /legacy 归零 404', async (t) => {
     // 1. 校验仓库现行构建产物
     const mcpPath = path.join(REPO_ROOT, 'dist', 'mcp-server.mjs')
     const uiDeckPath = path.join(REPO_ROOT, 'dist', 'ui-deck.html')
@@ -209,7 +209,7 @@ describe('阶段二 #08 稳定语义分包构建、隔离安装与全量三接�
     assert.equal(fsSync.existsSync(uiSuggestPath), true, '缺少 dist/ui-suggest.html')
     assert.equal(fsSync.existsSync(uiStatusPath), true, '缺少 dist/ui-status.html')
     assert.equal(fsSync.existsSync(sidecarMainPath), true, '缺少 sidecars/deck_pane/main.mjs')
-    assert.equal(fsSync.existsSync(legacyHtmlPath), true, '缺少阶段二 /legacy 回退入口 sidecars/deck_pane/index.html')
+    assert.equal(fsSync.existsSync(legacyHtmlPath), false, '旧壳 sidecars/deck_pane/index.html 必须物理清除')
     assert.equal(fsSync.existsSync(path.join(REPO_ROOT, 'sidecars', 'deck_pane', '.dsh-mattskillsdeck-cache')), false)
 
     const gitignoreText = await fsp.readFile(path.join(REPO_ROOT, '.gitignore'), 'utf8')
@@ -287,6 +287,7 @@ describe('阶段二 #08 稳定语义分包构建、隔离安装与全量三接�
     await fsp.writeFile(path.join(installTarget, 'dist', 'ui-deck.html'), '<html>stale</html>', 'utf8')
     await fsp.mkdir(path.join(installTarget, '.dsh-mattskillsdeck-cache', 'logs'), { recursive: true })
     await fsp.mkdir(path.join(installTarget, 'sidecars', 'deck_pane', '.dsh-mattskillsdeck-cache'), { recursive: true })
+    await fsp.writeFile(path.join(installTarget, 'sidecars', 'deck_pane', 'index.html'), '<html>stale-legacy</html>', 'utf8')
     await fsp.mkdir(path.join(installTarget, 'sidecars', 'deck_pane', 'web', 'assets', 'chunks'), { recursive: true })
     await fsp.writeFile(path.join(installTarget, 'sidecars', 'deck_pane', 'web', 'assets', 'chunks', '__esbuild_OLD12345.js'), 'stale', 'utf8')
 
@@ -300,6 +301,7 @@ describe('阶段二 #08 稳定语义分包构建、隔离安装与全量三接�
     assert.ok(installRun.stdout.includes('sidecars/deck_pane/web/assets/app.js'))
 
     assert.equal(fsSync.existsSync(path.join(installTarget, 'dist', 'ui-deck.html')), false)
+    assert.equal(fsSync.existsSync(path.join(installTarget, 'sidecars', 'deck_pane', 'index.html')), false)
     assert.equal(fsSync.existsSync(path.join(installTarget, '.dsh-mattskillsdeck-cache')), false)
     assert.equal(fsSync.existsSync(path.join(installTarget, 'sidecars', 'deck_pane', '.dsh-mattskillsdeck-cache')), false)
     assert.equal(fsSync.existsSync(path.join(installTarget, 'sidecars', 'deck_pane', 'web', 'assets', 'chunks', '__esbuild_OLD12345.js')), false)
@@ -314,8 +316,7 @@ describe('阶段二 #08 稳定语义分包构建、隔离安装与全量三接�
     sidecar = await spawnInstalledSidecar({ installTarget, dataDir, homeDir })
     const webBase = `http://127.0.0.1:${sidecar.webPort}`
 
-    // 4a. 精确路由 200 + Cache-Control: no-cache + MIME + /legacy
-    const expectedLegacyHtml = await fsp.readFile(path.join(installTarget, 'sidecars', 'deck_pane', 'index.html'), 'utf8')
+    // 4a. 精确路由 200 + Cache-Control: no-cache + MIME（不含 /legacy）
     const chunkRoutes = installedWebFiles.filter((f) => f.startsWith('assets/chunks/')).map((f) => `/${f}`)
     const exactGetChecks = [
       { url: '/', diskAbs: path.join(installedWebDir, 'index.html'), mime: 'text/html; charset=utf-8' },
@@ -327,7 +328,6 @@ describe('阶段二 #08 稳定语义分包构建、隔离安装与全量三接�
         diskAbs: path.join(installedWebDir, ...route.slice(1).split('/')),
         mime: 'application/javascript; charset=utf-8',
       })),
-      { url: '/legacy', diskAbs: path.join(installTarget, 'sidecars', 'deck_pane', 'index.html'), mime: 'text/html; charset=utf-8' },
     ]
 
     for (const item of exactGetChecks) {
@@ -336,14 +336,22 @@ describe('阶段二 #08 稳定语义分包构建、隔离安装与全量三接�
       assert.equal(resp.headers.get('cache-control'), 'no-cache', `${item.url} 必须带 Cache-Control: no-cache`)
       assert.equal(resp.headers.get('content-type'), item.mime, `${item.url} MIME 不匹配`)
       const gotBody = await resp.text()
-      const diskBody = item.url === '/legacy' ? expectedLegacyHtml : await fsp.readFile(item.diskAbs, 'utf8')
+      const diskBody = await fsp.readFile(item.diskAbs, 'utf8')
       assert.equal(gotBody, diskBody, `${item.url} 响应字节与安装盘面不一致`)
     }
 
-    // 4b. 越界与未知路径返回 404
-    for (const badPath of ['/assets/nonexistent.js', '/assets/chunks/tab-unknown.js', '/%2e%2e/plugin.json']) {
+    // 4b. 已下线旧路由（/legacy、/api/health）、越界与未知路径均返回 404
+    for (const badPath of ['/legacy', '/api/health', '/assets/nonexistent.js', '/assets/chunks/tab-unknown.js', '/%2e%2e/plugin.json']) {
       const resp = await fetch(`${webBase}${badPath}`)
-      assert.equal(resp.status, 404, `未知或越界路径 ${badPath} 必须返回 404`)
+      assert.equal(resp.status, 404, `未知、已下线或越界路径 ${badPath} 必须返回 404`)
+    }
+    for (const badPost of ['/api/rpc', '/api/storage', '/api/workspaces']) {
+      const resp = await fetch(`${webBase}${badPost}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      })
+      assert.equal(resp.status, 404, `已物理删除的兼容桥路径 ${badPost} 必须返回 404`)
     }
     for (const rawBad of ['/../plugin.json', '/assets/../app.js', '/%2e%2e/plugin.json']) {
       const status = await rawHttpGetStatus(sidecar.webPort, rawBad)

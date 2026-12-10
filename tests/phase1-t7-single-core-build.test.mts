@@ -31,7 +31,8 @@ describe('阶段一 #07 单核构建产物、瘦身红线与隔离安装链路�
     assert.equal(fsSync.existsSync(uiSuggestPath), true, '缺少 dist/ui-suggest.html')
     assert.equal(fsSync.existsSync(uiStatusPath), true, '缺少 dist/ui-status.html')
     assert.equal(fsSync.existsSync(sidecarMainPath), true, '缺少 sidecars/deck_pane/main.mjs')
-    assert.equal(fsSync.existsSync(sidecarHtmlPath), true, '缺少 sidecars/deck_pane/index.html')
+    assert.equal(fsSync.existsSync(sidecarHtmlPath), false, '旧壳 sidecars/deck_pane/index.html 必须彻底停止生成并从磁盘清除')
+    assert.equal(fsSync.existsSync(path.join(ROOT, 'sidecars', 'deck_pane', 'web', 'index.html')), true, '缺少 sidecars/deck_pane/web/index.html')
 
     const statusHtml = await fsp.readFile(uiStatusPath, 'utf8')
     assert.ok(statusHtml.includes('deck_status_refresh'), 'dist/ui-status.html 必须包含窄转发口 deck_status_refresh')
@@ -61,7 +62,7 @@ describe('阶段一 #07 单核构建产物、瘦身红线与隔离安装链路�
         'utf8',
       )
 
-      // 预置旧版残留文件，验证 install-plugin.mts 会主动清理遗留全页壳、插件根目录缓存与侧栏缓存目录
+      // 预置旧版残留文件，验证 install-plugin.mts 会主动清理遗留全页壳、旧 sidecar index.html 与旧缓存目录
       await fsp.mkdir(path.join(installTarget, 'dist'), { recursive: true })
       await fsp.writeFile(path.join(installTarget, 'dist', 'ui-deck.html'), '<html>stale</html>', 'utf8')
       await fsp.mkdir(path.join(installTarget, '.dsh-mattskillsdeck-cache', 'logs'), {
@@ -70,6 +71,7 @@ describe('阶段一 #07 单核构建产物、瘦身红线与隔离安装链路�
       await fsp.mkdir(path.join(installTarget, 'sidecars', 'deck_pane', '.dsh-mattskillsdeck-cache'), {
         recursive: true,
       })
+      await fsp.writeFile(path.join(installTarget, 'sidecars', 'deck_pane', 'index.html'), '<html>stale-legacy</html>', 'utf8')
 
       const installRun = spawnSync(
         process.execPath,
@@ -94,7 +96,7 @@ describe('阶段一 #07 单核构建产物、瘦身红线与隔离安装链路�
         'dist/ui-status.html',
         'sidecars/deck_pane/sidecar.json',
         'sidecars/deck_pane/main.mjs',
-        'sidecars/deck_pane/index.html',
+        'sidecars/deck_pane/web/index.html',
         'skills/wayfinder/SKILL.md',
         'skills-zh/wayfinder/SKILL.md',
       ]
@@ -102,6 +104,11 @@ describe('阶段一 #07 单核构建产物、瘦身红线与隔离安装链路�
         assert.equal(fsSync.existsSync(path.join(installTarget, rel)), true, `安装目录缺少文件：${rel}`)
       }
       assert.equal(fsSync.existsSync(path.join(installTarget, 'dist', 'ui-deck.html')), false, '安装目录残留了 dist/ui-deck.html')
+      assert.equal(
+        fsSync.existsSync(path.join(installTarget, 'sidecars', 'deck_pane', 'index.html')),
+        false,
+        '安装目录残留了旧壳 sidecars/deck_pane/index.html',
+      )
       assert.equal(
         fsSync.existsSync(path.join(installTarget, '.dsh-mattskillsdeck-cache')),
         false,
@@ -226,11 +233,15 @@ describe('阶段一 #07 单核构建产物、瘦身红线与隔离安装链路�
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ method: 'wf.snapshot', args: { cwd: mdWorkspace } }),
       })
-      const legacyRpc = (await legacyRpcResp.json()) as any
-      assert.equal(legacyRpc.ok, true)
-      assert.equal(legacyRpc.value?.ok, true)
+      assert.equal(legacyRpcResp.status, 404, '/api/rpc 必须返回 404')
 
-      // 验证 /ipc/v1/prefs.mutate 与 /api/v1/prefs.get 与 /api/storage 共享同一份 ui-prefs.json
+      // 验证 /ipc/v1/prefs.mutate 与 /api/v1/prefs.get 共享同一份 ui-prefs.json（/api/storage 归零 404）
+      const legacyStorageResp = await fetch(`${webBase}/api/storage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ op: 'load' }),
+      })
+      assert.equal(legacyStorageResp.status, 404, '/api/storage 必须返回 404')
       await client.callTool({
         name: 'deck_status_prefs',
         arguments: { action: 'set', key: 't7.shared', value: 'ok' },

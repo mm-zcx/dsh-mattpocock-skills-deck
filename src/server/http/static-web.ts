@@ -6,8 +6,7 @@
 //   2. 内存缓存通过 statSync(absPath) 的 mtimeMs + size 双重校验：未变化命中缓存；
 //      Windows 运行期就地覆写（如 cpSync 热更新）后立即重读最新字节，零 404；文件被删则返回 404；
 //   3. 统一附带 Cache-Control: no-cache 与精确 Content-Type；
-//   4. 单独提供 /legacy 经典旧壳回退路由（服务 <pluginRoot>/sidecars/deck_pane/index.html），
-//      并在 web/index.html 尚未构建就绪时由 / 安全兜底经典旧壳，保证过渡期零中断。
+//   4. 旧版 /legacy 与经典单文件旧壳已随阶段四 #05 物理下线，仅服务原生 sidecars/deck_pane/web/。
 
 import * as fsSync from 'node:fs'
 import type * as http from 'node:http'
@@ -35,7 +34,7 @@ const MIME_TYPES: Record<string, string> = {
   '.wasm': 'application/wasm',
 }
 
-const RESERVED_WEB_ROUTES = new Set(['/legacy', '/preload.js'])
+const RESERVED_WEB_ROUTES = new Set(['/preload.js'])
 
 export interface SidecarPageResponse {
   readonly body: string | Uint8Array
@@ -87,18 +86,14 @@ export type StaticWebReadResult =
     }
 
 export interface StaticWebRegistryOptions {
-  /** 插件根目录，用于推导默认 webDir 与经典 legacy HTML 路径。 */
+  /** 插件根目录，用于推导默认 webDir。 */
   pluginRoot: string
   /** 可选自定义 Web 静态分包目录，默认 `<pluginRoot>/sidecars/deck_pane/web`。 */
   webDir?: string
-  /** 可选自定义经典回退 HTML 路径，默认 `<pluginRoot>/sidecars/deck_pane/index.html`。 */
-  legacyHtmlPath?: string
 }
 
 export interface StaticWebRegistry {
   readonly webDir: string
-  readonly legacyHtmlPath: string
-  readonly usingLegacyRootFallback: boolean
   readonly routes: ReadonlyMap<string, StaticWebRouteEntry>
   readAsset(routePath: string): StaticWebReadResult
 }
@@ -256,33 +251,11 @@ export function createStaticWebRegistry(options: StaticWebRegistryOptions): Stat
   const webDir = options.webDir
     ? path.resolve(options.webDir)
     : path.join(pluginRoot, 'sidecars', 'deck_pane', 'web')
-  const legacyHtmlPath = options.legacyHtmlPath
-    ? path.resolve(options.legacyHtmlPath)
-    : path.join(pluginRoot, 'sidecars', 'deck_pane', 'index.html')
 
   const routes = new Map<string, StaticWebRouteEntry>()
   const cache = new Map<string, StaticWebAssetCacheEntry>()
 
   scanWebDirectory(webDir, routes)
-
-  // /legacy 始终精确指向经典单文件 HTML，供过渡期未迁移页签回退使用
-  routes.set('/legacy', {
-    routePath: '/legacy',
-    absPath: legacyHtmlPath,
-    rootRealPath: null,
-    contentType: 'text/html; charset=utf-8',
-  })
-
-  // 当 web/index.html 尚未构建就绪时，/ 安全回退至经典旧壳，保证过渡期零中断
-  const usingLegacyRootFallback = !routes.has('/')
-  if (usingLegacyRootFallback) {
-    routes.set('/', {
-      routePath: '/',
-      absPath: legacyHtmlPath,
-      rootRealPath: null,
-      contentType: 'text/html; charset=utf-8',
-    })
-  }
 
   const readAsset = (routePath: string): StaticWebReadResult => {
     const entry = routes.get(routePath)
@@ -342,14 +315,12 @@ export function createStaticWebRegistry(options: StaticWebRegistryOptions): Stat
 
   return {
     webDir,
-    legacyHtmlPath,
-    usingLegacyRootFallback,
     routes,
     readAsset,
   }
 }
 
-/** 将扫描到的精确静态资源路由与 `/legacy` 逐条注册到 Antigravity `SidecarApp.page`。 */
+/** 将扫描到的精确静态资源路由逐条注册到 Antigravity `SidecarApp.page`。 */
 export function registerStaticWebRoutes<TResponse = SidecarPageResponse>(
   app: StaticWebSidecarAppLike<TResponse>,
   registry: StaticWebRegistry,

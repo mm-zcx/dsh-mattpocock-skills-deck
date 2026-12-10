@@ -1,6 +1,6 @@
 // tests/phase1-t5-web-services-and-compat.test.mts —— 阶段一票 #05 接缝二 HTTP 端到端集成测试。
 // 验证：7 大应用服务域（/api/v1/*）、HTTP 护栏（405/401/400）、SQLite 不可用退化诊断、
-// Markdown 路径穿越拦截、多工作区并发隔离 + 单核视野上限 2，以及临时兼容桥与 ui-prefs.json 共享持久化。
+// Markdown 路径穿越拦截、多工作区并发隔离 + 单核视野上限 2，以及旧兼容桥物理清零后 /api/rpc 等归零返回 404。
 
 import * as assert from 'node:assert/strict'
 import * as fsSync from 'node:fs'
@@ -12,7 +12,6 @@ import { after, describe, it } from 'node:test'
 import { pathToFileURL } from 'node:url'
 
 import { createSidecarAssembly, type SidecarAssembly } from '../src/server/assembly.js'
-import { createLegacyRpcCompatHandler } from '../src/server/http/legacy-rpc-compat.js'
 import { createWebRouteHandler } from '../src/server/http/web-routes.js'
 import { createSidecarServices } from '../src/server/services/index.js'
 import { DIAGNOSTIC_RUNTIME_SQLITE_UNAVAILABLE } from '../src/shared/api-contract/index.js'
@@ -144,12 +143,10 @@ async function startHarness(opts: { probeSqlite?: () => Promise<void> } = {}): P
   })
 
   const handleWeb = createWebRouteHandler(services, { webToken: WEB_TOKEN })
-  const handleCompat = createLegacyRpcCompatHandler(services)
 
   const server = http.createServer(async (req, res) => {
     try {
       if (await handleWeb(req, res)) return
-      if (await handleCompat(req, res)) return
       res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' })
       res.end(JSON.stringify({ ok: false, error: { code: 'workspace_not_found', message: 'Not Found' } }))
     } catch (err) {
@@ -745,118 +742,55 @@ describe('阶段一 #05 Sidecar 7 大应用服务域、/api/v1/* 与临时兼容
     assert.equal(h.assembly.attention.getActiveRoots().length <= 2, true)
   })
 
-  it('临时兼容桥（/api/rpc、/api/storage、/api/workspaces）与 /api/v1/prefs.* 共享同一份 ui-prefs.json', async () => {
+  it('旧兼容桥（/api/rpc、/api/storage、/api/workspaces、/api/health）已物理下线返回 404，/api/v1/prefs.* 独占 ui-prefs.json', async () => {
     const h = await startHarness()
     harnesses.push(h)
 
-    await httpJson(h.baseUrl, '/api/v1/workspace.selectBackend', { body: { cwd: h.wsA, backendId: 'markdown' } })
-
-    const legacyHealth = await httpJson<{ ok: boolean; dataDir: string; runtime: { sqliteAvailable: boolean } }>(
-      h.baseUrl,
-      '/api/health',
-      { method: 'GET', token: null },
+    assert.equal(
+      fsSync.existsSync(path.join(process.cwd(), 'src', 'server', 'http', 'legacy-rpc-compat.ts')),
+      false,
+      'legacy-rpc-compat.ts 必须已物理删除',
     )
-    assert.equal(legacyHealth.status, 200)
-    assert.equal(legacyHealth.data.ok, true)
-    assert.equal(legacyHealth.data.dataDir, h.dataDir)
-    assert.equal(legacyHealth.data.runtime.sqliteAvailable, true)
 
-    const wsRes = await httpJson<{ ok: boolean; activeCwd: string; workspaces: Array<{ cwd: string }> }>(
-      h.baseUrl,
-      '/api/workspaces',
-      {
-        body: {
-          op: 'resolve',
-          workspaceUris: [pathToFileURL(h.wsA).href, pathToFileURL(h.wsB).href],
-        },
-      },
-    )
-    assert.equal(wsRes.status, 200)
-    assert.equal(wsRes.data.ok, true)
-    assert.ok(wsRes.data.workspaces.length >= 2)
+    const legacyHealth = await httpJson(h.baseUrl, '/api/health', { method: 'GET', token: null })
+    assert.equal(legacyHealth.status, 404, '/api/health 必须返回 404')
 
-    const rpcSnap = await httpJson<{ ok: boolean; value: { ok: boolean } }>(h.baseUrl, '/api/rpc', {
+    const legacyWs = await httpJson(h.baseUrl, '/api/workspaces', {
+      body: { op: 'resolve', workspaceUris: [] },
+    })
+    assert.equal(legacyWs.status, 404, '/api/workspaces 必须返回 404')
+
+    const legacyRpc = await httpJson(h.baseUrl, '/api/rpc', {
       body: { method: 'wf.snapshot', args: { cwd: h.wsA } },
     })
-    assert.equal(rpcSnap.status, 200)
-    assert.equal(rpcSnap.data.ok, true)
-    assert.equal(rpcSnap.data.value.ok, true)
+    assert.equal(legacyRpc.status, 404, '/api/rpc 必须返回 404')
 
-    const rpcChecks = await httpJson<{ ok: boolean; value: { ok: boolean; backendId: string } }>(
+    const legacyStorage = await httpJson(h.baseUrl, '/api/storage', {
+      body: { op: 'load' },
+    })
+    assert.equal(legacyStorage.status, 404, '/api/storage 必须返回 404')
+
+    // 验证 /api/v1/prefs.* 正确读写 ${dataDir}/ui-prefs.json
+    const setRes = await httpJson<{ ok: boolean; data: { prefs: Record<string, string> } }>(
       h.baseUrl,
-      '/api/rpc',
-      { body: { method: 'wf.checks', args: { cwd: h.wsA } } },
+      '/api/v1/prefs.set',
+      { body: { key: 'fromV1', value: 'shared' } },
     )
-    assert.equal(rpcChecks.status, 200)
-    assert.equal(rpcChecks.data.value.ok, true)
-    assert.equal(rpcChecks.data.value.backendId, 'markdown')
-
-    const rpcSettingsSet = await httpJson<{ ok: boolean; value: { ok: boolean } }>(h.baseUrl, '/api/rpc', {
-      body: { method: 'wf.settingsSet', args: { patch: { ui: { stateFilter: 'open' } } } },
-    })
-    assert.equal(rpcSettingsSet.data.value.ok, true)
-
-    const rpcSettings = await httpJson<{ ok: boolean; value: { ok: boolean; settings: { ui?: { stateFilter?: string } } } }>(
-      h.baseUrl,
-      '/api/rpc',
-      { body: { method: 'wf.settings', args: {} } },
-    )
-    assert.equal(rpcSettings.data.value.ok, true)
-    assert.equal(rpcSettings.data.value.settings.ui?.stateFilter, 'open')
-
-    const rpcSkillDoc = await httpJson<{ ok: boolean; value: { ok: boolean; md: string; mdZh: string | null } }>(
-      h.baseUrl,
-      '/api/rpc',
-      { body: { method: 'skill.readDoc', args: { name: 'wayfinder' } } },
-    )
-    assert.equal(rpcSkillDoc.data.value.ok, true)
-    assert.match(rpcSkillDoc.data.value.md, /English documentation body/)
-    assert.match(rpcSkillDoc.data.value.mdZh || '', /中文对照文档/)
-
-    const rpcDeckExec = await httpJson<{ ok: boolean; value: { status: string } }>(h.baseUrl, '/api/rpc', {
-      body: { method: 'wf.deckExec', args: { tool: 'deck_context', args: {}, cwd: h.wsA } },
-    })
-    assert.equal(rpcDeckExec.status, 200)
-    assert.equal(rpcDeckExec.data.ok, true)
-    assert.equal(rpcDeckExec.data.value.status, 'ok')
-
-    const rpcGitStatus = await httpJson<{ ok: boolean; value: Record<string, unknown> }>(h.baseUrl, '/api/rpc', {
-      body: { method: 'wf.gitStatus', args: { cwd: h.wsA } },
-    })
-    assert.equal(rpcGitStatus.status, 200)
-    assert.equal(rpcGitStatus.data.ok, true)
-    assert.equal(typeof rpcGitStatus.data.value, 'object')
-
-    // 验证 /api/storage 与 /api/v1/prefs.* 共享同一份 ${dataDir}/ui-prefs.json
-    const legacyWrite = await httpJson<{ ok: boolean }>(h.baseUrl, '/api/storage', {
-      body: { op: 'set', key: 'fromLegacy', value: 'yes' },
-    })
-    assert.equal(legacyWrite.data.ok, true)
+    assert.equal(setRes.status, 200)
+    assert.equal(setRes.data.ok, true)
+    assert.equal(setRes.data.data.prefs.fromV1, 'shared')
 
     const v1Read = await httpJson<{ ok: boolean; data: { prefs: Record<string, string> } }>(
       h.baseUrl,
       '/api/v1/prefs.get',
       { body: {} },
     )
-    assert.equal(v1Read.data.data.prefs.fromLegacy, 'yes')
-
-    await httpJson(h.baseUrl, '/api/v1/prefs.set', {
-      body: { key: 'fromV1', value: 'shared' },
-    })
-
-    const legacyLoad = await httpJson<{ ok: boolean; entries: Record<string, string> }>(
-      h.baseUrl,
-      '/api/storage',
-      { body: { op: 'load' } },
-    )
-    assert.equal(legacyLoad.data.ok, true)
-    assert.equal(legacyLoad.data.entries.fromLegacy, 'yes')
-    assert.equal(legacyLoad.data.entries.fromV1, 'shared')
+    assert.equal(v1Read.status, 200)
+    assert.equal(v1Read.data.data.prefs.fromV1, 'shared')
 
     const rawDiskPrefs = JSON.parse(
       await fsp.readFile(path.join(h.dataDir, 'ui-prefs.json'), 'utf8'),
     ) as Record<string, string>
-    assert.equal(rawDiskPrefs.fromLegacy, 'yes')
     assert.equal(rawDiskPrefs.fromV1, 'shared')
   })
 })

@@ -1,5 +1,5 @@
 // src/server/http/web-routes.ts —— Sidecar Web 通道（/api/v1/*）精确路径路由器与 Antigravity SidecarApp 适配器。
-// 严格遵守服务层边界：仅调用 src/server/services/ 与 shared/api-contract，绝不越层直连房间或 SQLite，也绝不引用 legacy-rpc-compat。
+// 严格遵守服务层边界：仅调用 src/server/services/ 与 shared/api-contract，绝不越层直连房间或 SQLite。
 
 import * as crypto from 'node:crypto'
 import type * as http from 'node:http'

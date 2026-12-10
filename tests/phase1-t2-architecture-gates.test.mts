@@ -45,7 +45,6 @@ test('1. 静态依赖图新架构铁律真实对抗验证（隔离临时目录 +
     'src/tracker/rooms/markdown/write.ts': 'export const MD_OK = true\n',
     'src/workspace-snapshot/runtime/open.ts': 'export const SNAP_OK = true\n',
     'src/refresh/rooms/host/git-execution.ts': 'export const REFRESH_OK = true\n',
-    'src/server/http/legacy-rpc-compat.ts': 'export const LEGACY_COMPAT = true\n',
     'src/deck/tools/context.ts': 'export const DECK_DEF = true\n',
 
     // 正控：薄 MCP 代理合法引用共享契约与 deck 纯工具定义，必须零违规
@@ -83,11 +82,6 @@ test('1. 静态依赖图新架构铁律真实对抗验证（隔离临时目录 +
       "import { MD_OK } from '../../tracker/rooms/markdown/write.ts'\n" +
       "import { SNAP_OK } from '../../workspace-snapshot/runtime/open.ts'\n" +
       'export const badDeep = [MD_OK, SNAP_OK]\n',
-
-    // 负控 5：薄 MCP 代理反向引用阶段一临时旧 RPC 兼容层
-    'src/mcp/bad-compat.ts':
-      "import { LEGACY_COMPAT } from '../server/http/legacy-rpc-compat.ts'\n" +
-      'export const badCompat = LEGACY_COMPAT\n',
   }
 
   for (const [rel, content] of Object.entries(files)) {
@@ -147,9 +141,6 @@ test('1. 静态依赖图新架构铁律真实对抗验证（隔离临时目录 +
   // 负控 4：server-http-no-deep-room-import
   assert.equal(hasRule('server-http-no-deep-room-import', 'src/server/http/bad-deep.ts', 'src/tracker/rooms/markdown/write.ts'), true)
   assert.equal(hasRule('server-http-no-deep-room-import', 'src/server/http/bad-deep.ts', 'src/workspace-snapshot/runtime/open.ts'), true)
-
-  // 负控 5：no-new-code-imports-legacy-rpc-compat
-  assert.equal(hasRule('no-new-code-imports-legacy-rpc-compat', 'src/mcp/bad-compat.ts', 'legacy-rpc-compat'), true)
 })
 
 test('2. 新三树严格类型配置齐全且核心领域门禁清单与执行器有效', () => {
@@ -158,7 +149,6 @@ test('2. 新三树严格类型配置齐全且核心领域门禁清单与执行�
     'src/server/tsconfig.json',
     'src/mcp/tsconfig.json',
     'src/web/tsconfig.json',
-    'src/antigravity/tsconfig.json',
   ]
   for (const rel of expectedTsconfigs) {
     assert.equal(fsSync.existsSync(path.join(REPO_ROOT, rel)), true, `缺少严格类型配置: ${rel}`)

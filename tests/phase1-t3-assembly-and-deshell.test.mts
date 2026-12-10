@@ -23,9 +23,9 @@ import {
   IPC_DECK_TOOLS,
 } from '../src/shared/api-contract/index.js'
 import { DECK_SETTINGS_BUS_SLOT } from '../src/shared/config-store/src/settings.js'
-import { HOST_LOG_SLOT } from '../src/shared/host-log-slot.js'
 
 const REPO_ROOT = process.cwd()
+const LEGACY_HOST_LOG_SLOT = '__dsh_mattskillsdeck_host_log__'
 
 function makeTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix))
@@ -109,11 +109,11 @@ test('阶段一 #03：Sidecar 静态装配点全链路隔离集成（零全局�
   createMarkdownWorkspace(wsThird)
 
   const g = globalThis as Record<string, unknown>
-  const hadHostLogBefore = Object.prototype.hasOwnProperty.call(g, HOST_LOG_SLOT)
+  const hadHostLogBefore = Object.prototype.hasOwnProperty.call(g, LEGACY_HOST_LOG_SLOT)
   const hadSettingsBusBefore = Object.prototype.hasOwnProperty.call(g, DECK_SETTINGS_BUS_SLOT)
-  const prevHostLog = g[HOST_LOG_SLOT]
+  const prevHostLog = g[LEGACY_HOST_LOG_SLOT]
   const prevSettingsBus = g[DECK_SETTINGS_BUS_SLOT]
-  delete g[HOST_LOG_SLOT]
+  delete g[LEGACY_HOST_LOG_SLOT]
   delete g[DECK_SETTINGS_BUS_SLOT]
 
   const stderrLines: string[] = []
@@ -152,8 +152,9 @@ test('阶段一 #03：Sidecar 静态装配点全链路隔离集成（零全局�
       await failedAssembly.dispose()
     }
 
-    // ③ 装配点与全链路绝不向 globalThis 写入 HOST_LOG_SLOT 或 DECK_SETTINGS_BUS_SLOT
-    assert.equal(g[HOST_LOG_SLOT], undefined)
+    // ③ 装配点与全链路绝不向 globalThis 写入旧 HOST_LOG_SLOT 或 DECK_SETTINGS_BUS_SLOT（且 host-log-slot.ts 已物理清零）
+    assert.equal(fs.existsSync(path.join(REPO_ROOT, 'src', 'shared', 'host-log-slot.ts')), false)
+    assert.equal(g[LEGACY_HOST_LOG_SLOT], undefined)
     assert.equal(g[DECK_SETTINGS_BUS_SLOT], undefined)
 
     // ④ 设置变更通过内存 SettingsBus 精确送达订阅者，不碰 globalThis
@@ -180,7 +181,7 @@ test('阶段一 #03：Sidecar 静态装配点全链路隔离集成（零全局�
     assert.equal(receivedUpdates.length, 2)
 
     unsub()
-    assert.equal(g[HOST_LOG_SLOT], undefined)
+    assert.equal(g[LEGACY_HOST_LOG_SLOT], undefined)
     assert.equal(g[DECK_SETTINGS_BUS_SLOT], undefined)
 
     // 验证设置确实写进隔离的 homeDir 而不是系统真实用户主目录
@@ -321,7 +322,7 @@ test('阶段一 #03：Sidecar 静态装配点全链路隔离集成（零全局�
     // ⑥ 缓存归口验证与 dispose 清理（再次检查全程零 globalThis 污染）
     assert.equal(assembly.ports.env.cacheDir, path.join(pluginDataDir, 'cache'))
     assert.equal(await assembly.repoKeys.getCacheDir(), path.join(pluginDataDir, 'cache'))
-    assert.equal(g[HOST_LOG_SLOT], undefined)
+    assert.equal(g[LEGACY_HOST_LOG_SLOT], undefined)
     assert.equal(g[DECK_SETTINGS_BUS_SLOT], undefined)
 
     await assembly.dispose()
@@ -344,8 +345,8 @@ test('阶段一 #03：Sidecar 静态装配点全链路隔离集成（零全局�
     if (assembly) {
       await assembly.dispose()
     }
-    if (hadHostLogBefore) g[HOST_LOG_SLOT] = prevHostLog
-    else delete g[HOST_LOG_SLOT]
+    if (hadHostLogBefore) g[LEGACY_HOST_LOG_SLOT] = prevHostLog
+    else delete g[LEGACY_HOST_LOG_SLOT]
     if (hadSettingsBusBefore) g[DECK_SETTINGS_BUS_SLOT] = prevSettingsBus
     else delete g[DECK_SETTINGS_BUS_SLOT]
     fs.rmSync(tempRoot, { recursive: true, force: true })

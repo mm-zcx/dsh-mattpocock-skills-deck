@@ -194,13 +194,28 @@ test('Antigravity 单核打包产物双进程端到端全流程验证', async (t
   })
   const webBaseUrl = `http://127.0.0.1:${sidecar.webPort}`
 
-  const postWeb = async <T = any>(route: string, body: Record<string, unknown>): Promise<T> => {
+  const postWebRaw = async (
+    route: string,
+    body?: Record<string, unknown>,
+    method: 'GET' | 'POST' = 'POST',
+  ): Promise<{ status: number; json: any }> => {
     const r = await fetch(`${webBaseUrl}${route}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      method,
+      headers: method === 'POST' ? { 'Content-Type': 'application/json' } : undefined,
+      body: method === 'POST' ? JSON.stringify(body ?? {}) : undefined,
     })
-    return (await r.json()) as T
+    let json: any = null
+    try {
+      json = await r.json()
+    } catch {
+      json = null
+    }
+    return { status: r.status, json }
+  }
+
+  const postWeb = async <T = any>(route: string, body: Record<string, unknown>): Promise<T> => {
+    const res = await postWebRaw(route, body, 'POST')
+    return res.json as T
   }
 
   const transport = new StdioClientTransport({
@@ -293,7 +308,7 @@ test('Antigravity 单核打包产物双进程端到端全流程验证', async (t
     }
   })
 
-  await t.test('3. 打包单核双进程：本地 Markdown 工单全周期 + Web /api/v1/* 与 /api/rpc 互通', async () => {
+  await t.test('3. 打包单核双进程：本地 Markdown 工单全周期 + Web /api/v1/*（零 /api/rpc）', async () => {
     const ctxRes = (await client.callTool({
       name: 'deck_context',
       arguments: { cwd: mdWorkspace },
@@ -346,22 +361,21 @@ test('Antigravity 单核打包产物双进程端到端全流程验证', async (t
     assert.equal(v1Snap.ok, true)
     assert.equal(v1Snap.data?.backendId, 'markdown')
 
-    const legacySnap = await postWeb('/api/rpc', {
+    const v1Checks = await postWeb('/api/v1/checks.run', { cwd: mdWorkspace, force: true })
+    assert.equal(v1Checks.ok, true)
+
+    // 旧 DSH 兼容桥已物理删除：/api/rpc 与 /api/health 必须返回 404
+    const legacySnap = await postWebRaw('/api/rpc', {
       method: 'wf.snapshot',
       args: { cwd: mdWorkspace, force: true },
     })
-    assert.equal(legacySnap.ok, true)
-    assert.equal(legacySnap.value?.ok, true)
+    assert.equal(legacySnap.status, 404, '/api/rpc 必须返回 404')
 
-    const legacyChain = await postWeb('/api/rpc', {
-      method: 'wf.chain',
-      args: { cwd: mdWorkspace, force: true },
-    })
-    assert.equal(legacyChain.ok, true)
-    assert.equal(legacyChain.value?.ok, true)
+    const legacyHealth = await postWebRaw('/api/health', undefined, 'GET')
+    assert.equal(legacyHealth.status, 404, '/api/health 必须返回 404')
   })
 
-  await t.test('4. skill.readDoc 经 Web /api/v1 与兼容桥 /api/rpc 返回中英双语对照', async () => {
+  await t.test('4. skill.readDoc 经 Web /api/v1/skills.readDoc 返回中英双语对照（/api/rpc 归零 404）', async () => {
     const v1Doc = await postWeb('/api/v1/skills.readDoc', {
       skillName: 'wayfinder',
       cwd: mdWorkspace,
@@ -371,13 +385,11 @@ test('Antigravity 单核打包产物双进程端到端全流程验证', async (t
     assert.ok(String(v1Doc.data?.en || '').includes('Wayfinder'), '缺少英文原版内容')
     assert.ok(String(v1Doc.data?.zh || '').includes('寻路'), '缺少中文译文内容')
 
-    const rpcDoc = await postWeb('/api/rpc', {
+    const rpcDoc = await postWebRaw('/api/rpc', {
       method: 'skill.readDoc',
       args: { name: 'wayfinder', cwd: mdWorkspace },
     })
-    assert.equal(rpcDoc.value?.ok, true)
-    assert.ok(String(rpcDoc.value?.md || '').includes('Wayfinder'))
-    assert.ok(String(rpcDoc.value?.mdZh || '').includes('寻路'))
+    assert.equal(rpcDoc.status, 404, '/api/rpc 必须返回 404')
   })
 
   await t.test('5. deck_status_bar、deck_status_refresh 与 deck_status_prefs 共享 ui-prefs.json', async () => {
@@ -392,9 +404,8 @@ test('Antigravity 单核打包产物双进程端到端全流程验证', async (t
     assert.equal(v1Prefs.ok, true)
     assert.equal(v1Prefs.data?.prefs?.['test.pref'], 'hello-ag-single-core')
 
-    const legacyLoad = await postWeb('/api/storage', { op: 'load' })
-    assert.equal(legacyLoad.ok, true)
-    assert.equal(legacyLoad.entries?.['test.pref'], 'hello-ag-single-core')
+    const legacyLoad = await postWebRaw('/api/storage', { op: 'load' })
+    assert.equal(legacyLoad.status, 404, '/api/storage 必须返回 404')
 
     const barRes = (await client.callTool({
       name: 'deck_status_bar',
@@ -552,21 +563,26 @@ test('Antigravity 单核打包产物双进程端到端全流程验证', async (t
       arguments: { action: 'remove', key: 'matt-deck:auto-inline-bar' },
     })
 
-    const wsA = await postWeb('/api/workspaces', {
-      op: 'syncHost',
+    const wsA = await postWeb('/api/v1/workspace.list', {
       conversationId: 'conv-a',
       workspaceUris: [pathToFileURL(projectA).href],
     })
     assert.equal(wsA.ok, true)
-    assert.equal(wsA.activeCwd, path.resolve(projectA))
+    assert.equal(wsA.data?.resolvedCwd, path.resolve(projectA))
 
-    const wsB = await postWeb('/api/workspaces', {
-      op: 'syncHost',
+    const wsB = await postWeb('/api/v1/workspace.list', {
       conversationId: 'conv-b',
       workspaceUris: [pathToFileURL(projectB).href],
     })
     assert.equal(wsB.ok, true)
-    assert.equal(wsB.activeCwd, path.resolve(projectB))
+    assert.equal(wsB.data?.resolvedCwd, path.resolve(projectB))
+
+    const legacyWs = await postWebRaw('/api/workspaces', {
+      op: 'syncHost',
+      conversationId: 'conv-a',
+      workspaceUris: [pathToFileURL(projectA).href],
+    })
+    assert.equal(legacyWs.status, 404, '/api/workspaces 必须返回 404')
 
     const attRes = await postWeb('/api/v1/workspace.attention', {
       windowId: 'aux-win-a',
@@ -587,9 +603,10 @@ test('Antigravity 单核打包产物双进程端到端全流程验证', async (t
       'sidecar.json 缺少 SIDECAR_UI_ENTRYPOINT_AUX_PANE 视图',
     )
 
-    const sidecarHtml = await fsp.readFile(path.join(sidecarDir, 'index.html'), 'utf8')
-    assert.ok(sidecarHtml.includes('<script src="/preload.js"></script>'), 'Sidecar index.html 必须加载 /preload.js')
-    assert.ok(Buffer.byteLength(sidecarHtml, 'utf8') < 10 * 1024 * 1024)
+    assert.equal(fsSync.existsSync(path.join(sidecarDir, 'index.html')), false, '旧壳 sidecars/deck_pane/index.html 必须物理清除')
+    const webHtml = await fsp.readFile(path.join(sidecarDir, 'web', 'index.html'), 'utf8')
+    assert.ok(webHtml.includes('<script src="/preload.js"></script>'), 'Sidecar web/index.html 必须加载 /preload.js')
+    assert.ok(Buffer.byteLength(webHtml, 'utf8') < 5 * 1024)
 
     const registerLoader = path.join(
       os.homedir(),
@@ -679,16 +696,15 @@ test('Antigravity 单核打包产物双进程端到端全流程验证', async (t
       assert.equal(preloadResp.status, 200)
       assert.ok((await preloadResp.text()).includes('getWorkspaceUris'))
 
-      // 验证含中文路径的 workspaceUris 瞬间切换，且 /api/v1/* 与 /api/rpc 同核可用
+      // 验证含中文路径的 workspaceUris 瞬间切换仅走 /api/v1/*，且 /api/workspaces、/api/rpc、/legacy 返回 404
       const projCn = path.join(tempRoot, '配置项目')
       await fsp.mkdir(projCn, { recursive: true })
-      const wsRes1 = await post('/api/workspaces', {
-        op: 'syncHost',
+      const wsRes1 = await post('/api/v1/workspace.list', {
         workspaceUris: [pathToFileURL(projCn).href],
         conversationId: 'idle-old-conv-1',
       })
-      assert.equal(wsRes1.activeCwd, path.resolve(projCn))
-      assert.equal(wsRes1.hostCwd, path.resolve(projCn))
+      assert.equal(wsRes1.ok, true)
+      assert.equal(wsRes1.data?.resolvedCwd, path.resolve(projCn))
 
       const v1Health = await fetch(`${baseUrl}/api/v1/health`)
       assert.equal(v1Health.status, 200)
@@ -696,12 +712,22 @@ test('Antigravity 单核打包产物双进程端到端全流程验证', async (t
       assert.equal(healthBody.ok, true)
       assert.equal(healthBody.data.runtime.sqliteAvailable, true)
 
-      const docRes = await post('/api/rpc', {
-        method: 'skill.readDoc',
-        args: { name: 'wayfinder', cwd: mdWorkspace },
+      const docRes = await post('/api/v1/skills.readDoc', {
+        skillName: 'wayfinder',
+        cwd: mdWorkspace,
+        lang: 'both',
       })
-      assert.equal(docRes.value?.ok, true)
-      assert.ok(String(docRes.value?.mdZh || '').includes('寻路'))
+      assert.equal(docRes.ok, true)
+      assert.ok(String(docRes.data?.zh || '').includes('寻路'))
+
+      const legacyPageResp = await fetch(`${baseUrl}/legacy`)
+      assert.equal(legacyPageResp.status, 404, 'SidecarApp 模式 /legacy 必须返回 404')
+      const legacyRpcResp = await fetch(`${baseUrl}/api/rpc`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Sidecar-Token': token },
+        body: JSON.stringify({ method: 'skill.readDoc', args: { name: 'wayfinder' } }),
+      })
+      assert.equal(legacyRpcResp.status, 404, 'SidecarApp 模式 /api/rpc 必须返回 404')
     } finally {
       killChild()
     }

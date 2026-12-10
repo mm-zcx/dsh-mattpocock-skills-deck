@@ -14,7 +14,7 @@
  *        `Cache-Control: no-cache` + `application/javascript; charset=utf-8`；
  *      - 不重启 Sidecar 就地热覆盖 `tab-map-v2.js` 与 `tab-skills.js`，立即返回新内容且全程零 404。
  *   3. 真实 `AppShell` + 真实 Sidecar 服务端端到端集成：
- *      - `map-v2` 与 `skills` 页签直接懒加载原生组件（无过渡视图），`vc` 为唯一剩余阶段四过渡视图且 `/legacy` 链接保留 `token` 与 `conversationId`；
+ *      - 6 页签均直接懒加载原生组件，壳层零 `TransitionPanel` 与零 `/legacy` 跳转入口；
  *      - 从任务板点击第二个探索地图/规格卡片的 `[data-testid="open-map-v2-btn"]`，自动将 `selectedContainerKey` 写入草稿并直跳 `map-v2` 选中对应容器。
  */
 

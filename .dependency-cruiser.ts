@@ -231,7 +231,7 @@ module.exports = {
       severity: 'error',
       comment:
         '纯规则侧（src/deck/rules/）只许做计算，不许引宿主能力：src/host（宿主层）、src/tracker 里除'
-        + '契约层以外的部分（注册表、房间实现）、src/client（界面），以及同一棵 deck'
+        + '契约层以外的部分（注册表、房间实现），以及同一棵 deck'
         + '树里的 shell / tools / registration —— 这几处正是「碰世界」的那一侧（取会话、起进程、注册工具）。'
         + '契约层 src/tracker/contract/ 是唯一放行的往外引用：它是纯类型与数据、没有运行时实现，'
         + '纯侧引它不算碰世界（#1038 第 4 条与 #1108 架构条：纯规则只引用契约接口）。'
@@ -241,7 +241,6 @@ module.exports = {
         path: [
           '^src/host/',
           '^src/tracker/',
-          '^src/client/',
           '^src/deck/(shell|tools|registration)/',
         ],
         // 契约层放行（#1038 第 4 条与 #1108 架构条：「纯规则只引用契约接口，不深引用房间与宿主能力」）。
@@ -261,9 +260,7 @@ module.exports = {
       to: { dependencyTypes: ['core'] },
     },
 
-    // ── 刷新分层四条（#1424，规格 #1419）────────────────────────────────────────────
-    // 为什么是四个条目而不是三个：零引用按方向拆成两条，因为一条规则里多个 to 条件是「同时成立」
-    // 才判（AND），宿主→界面与界面→宿主合写成一条会变成「同时引用两边才红」，判据直接变空。
+    // ── 刷新分层两条（#1424，阶段四 #05 移除已物理清零的旧客户端/client-room 规则）──────────
     // 起点都写成单串轮替（不用数组），这样 tests/verify-dependency-rules.ts 的判据六能逐条验「图上活着」。
     {
       name: 'refresh-kernel-no-io',
@@ -277,25 +274,6 @@ module.exports = {
       to: { pathNot: ['async_hooks'], dependencyTypes: ['core'] },
     },
     {
-      name: 'refresh-host-room-no-client-refs',
-      severity: 'error',
-      comment:
-        '宿主房间不引用界面房间：宿主房就是 src/refresh/rooms/host/（旧位置 #1427 已搬空，起点名单同步瘦身）'
-        + '引 src/client/kernel/ 或 src/refresh/rooms/client/ 就判红。两边要说话走登记与契约。'
-        + '例外：src/host/index.ts 里的旧探测处理段门禁看不见（文件级规则不认函数段），由 #1429 搬走，见目标地图 D4。',
-      from: { path: '^src/refresh/rooms/host/' },
-      to: { path: '^src/client/kernel/|^src/refresh/rooms/client/' },
-    },
-    {
-      name: 'refresh-client-room-no-host-refs',
-      severity: 'error',
-      comment:
-        '界面房间不引用宿主房间：起点是 src/client/kernel/（将来加 src/refresh/rooms/client/），'
-        + '终点就是宿主房 src/refresh/rooms/host/（旧位置 #1427 已搬空）。方向反过来也要判，理由同上。',
-      from: { path: '^src/client/kernel/|^src/refresh/rooms/client/' },
-      to: { path: '^src/refresh/rooms/host/' },
-    },
-    {
       name: 'refresh-outside-only-contract',
       severity: 'error',
       comment:
@@ -303,12 +281,12 @@ module.exports = {
         + '（^src/refresh/rooms/、^src/refresh/registry/）不对外。内核（kernel/）与契约（contract/）是公开的：'
         + 'deck 工具引预算数字、宿主闸引裁决与形状，禁了内核这些调用当场无处可去。'
         + '#1425 对规格地图第 24 行的修正：原文禁的是“房内部具体文件”，此前实现把内核也圈进来是错的。'
-        + '#1426 装配例外：唯一正式 Sidecar 装配点为 src/server/assembly.ts（阶段一 #08 接棒）；旧宿主入口（src/host/index.ts）仅作阶段四撤出前的过渡保留；'
+        + '#1426 装配例外：唯一正式 Sidecar 装配点为 src/server/assembly.ts（旧宿主入口 src/host/index.ts 已于阶段四 #05 物理删除）。'
         + '#1427 常驻使用边：platformChannel 与 versionControl 引用出站准入/控制面与 gh 执行（D3/C11/C9 搬家前的宿主同层边，调用方永不搬家）；十一份 deck 工具壳引用宿主房的工具调用预算执行（F1 搬家前的 deck 同层边，壳只认这一处房间实现）。'
         + '#1427 删过渡四处（detectChain、git-process、refreshAssembly、outbound-control 已搬进房、边变房内边）。'
         + '这个名单只许缩不许长。'
         + '#1443 到期说明：这是 A2 未迁路径的显式允许，1444/1445 把刷新后台读写链归位后，未迁路径清零，名单同步缩到空。',
-      from: { path: '^src/', pathNot: ['^src/refresh/', '^src/host/index\\.ts$', '^src/server/assembly\\.ts$', '^src/host/platformChannel\\.ts$', '^src/host/versionControl\\.ts$', '^src/deck/tools/'] },
+      from: { path: '^src/', pathNot: ['^src/refresh/', '^src/server/assembly\\.ts$', '^src/host/platformChannel\\.ts$', '^src/host/versionControl\\.ts$', '^src/deck/tools/'] },
       to: { path: '^src/refresh/rooms/|^src/refresh/registry/' },
     },
 
@@ -328,7 +306,7 @@ module.exports = {
         + '没有网络的世界里被单独测试与装载；一旦引了界面，这条根基就塌了。'
         + '要加新依赖先改规格 #1861 的分层决定，不要在这里加白名单绕过去。',
       from: { path: '^src/workspace-snapshot/' },
-      to: { path: '^src/(host|client|refresh)/' },
+      to: { path: '^src/(host|refresh)/' },
     },
     {
       name: 'snapshot-outside-only-contract',
@@ -337,7 +315,7 @@ module.exports = {
         '工作区快照库的对外面只有 contract/index.ts：别处的代码要用快照，只许从契约层引，'
         + '不许深引 runtime/、persistence/、projection/、merge/、model/、sources/ 里的实现。'
         + '理由与 refresh-outside-only-contract 同款：深引一多，库的内部结构就变成事实上的公共 API，'
-        + '再想换连接方式、换投影形状就得改一圈调用方。宿主装配点（src/host/index.ts）将来接库时也走契约层，'
+        + '再想换连接方式、换投影形状就得改一圈调用方。Sidecar 装配点（src/server/assembly.ts）接库时也走契约层，'
         + '不要为了方便直接 import 数据库句柄。',
       from: { path: '^src/', pathNot: ['^src/workspace-snapshot/'] },
       to: { path: '^src/workspace-snapshot/(runtime|persistence|projection|merge|model|sources)/' },
@@ -370,10 +348,10 @@ module.exports = {
       name: 'web-no-server-or-domain-import',
       severity: 'error',
       comment:
-        '原生 Sidecar 前端（src/web/）严禁引用 Sidecar 服务端、薄 MCP 代理、旧宿主层、旧客户端闭包或任何后端领域实现，'
+        '原生 Sidecar 前端（src/web/）严禁引用 Sidecar 服务端、薄 MCP 代理、旧宿主层或任何后端领域实现，'
         + '仅允许依赖 src/shared/ 共享契约与纯配置真源。',
       from: { path: '^src/web/' },
-      to: { path: '^(src/server/|src/mcp/|src/host/|src/client/|src/tracker/rooms/|src/workspace-snapshot/|src/refresh/rooms/)' },
+      to: { path: '^(src/server/|src/mcp/|src/host/|src/tracker/rooms/|src/workspace-snapshot/|src/refresh/rooms/)' },
     },
     {
       name: 'web-no-node-builtins',
@@ -400,15 +378,6 @@ module.exports = {
         + '禁止越层直连后端房间实现、刷新房间或 SQLite 快照内部持久化模块。',
       from: { path: '^src/server/http/' },
       to: { path: '^(src/tracker/rooms/|src/workspace-snapshot/(runtime|persistence|projection|merge|model|sources)/|src/refresh/rooms/)' },
-    },
-    {
-      name: 'no-new-code-imports-legacy-rpc-compat',
-      severity: 'error',
-      comment:
-        '阶段一临时旧 RPC 兼容层（legacy-rpc-compat）严格隔离，禁止薄 MCP 代理、原生前端、共享层、'
-        + '原生宿主端口及强类型应用服务对其进行任何反向引用，确保阶段四可整块无痛删除。',
-      from: { path: '^(src/mcp/|src/web/|src/shared/|src/server/services/|src/server/ports/)' },
-      to: { path: 'legacy-rpc-compat' },
     },
 
     // ── 图上的环 ────────────────────────────────────────────────────────────────────────────

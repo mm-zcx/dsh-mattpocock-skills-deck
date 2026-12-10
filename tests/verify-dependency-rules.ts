@@ -63,7 +63,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url))
 // 第四棵 src/tracker 是 #1136 补上的：房间（src/tracker/rooms/**）在那棵树里，而房间只靠 import 边入图，
 // 没人引的房间文件根本不进图 —— 实测盘上 65 个房间源码只有 56 个进得来（缺的 9 个是 gitlab 房的
 // 8 个 .js 与 markdown/normalize.ts）。写进根清单，「图是完整的」和「房间纪律真有判域」才不靠边碰巧够长。
-const SCAN_TREES = ['src/host', 'src/shared', 'src/tracker', 'src/client', 'src/refresh', 'src/workspace-snapshot', 'src/server', 'src/mcp', 'src/web']
+const SCAN_TREES = ['src/host', 'src/shared', 'src/tracker', 'src/refresh', 'src/workspace-snapshot', 'src/server', 'src/mcp', 'src/web']
 // 第四棵树是「有就扫、没有也不算缺」：src/deck/ 是把 deck 业务代码搬过去之后的目标树
 // （CONTEXT.md 的 deck 重构词条里写着它的位置）。实测它多数文件本来就会被 src/host/tools/**
 // 的 import 边带进图里（37 个里 35 个），只有 src/deck/rules/index.ts 与
@@ -98,10 +98,8 @@ const EXPECTED_RULES = [
   'deck-deep-import',
   'deck-rules-stay-pure',
   'deck-rules-no-node-builtins',
-  // #1424 补的四条：刷新分层（三组，零引用按方向拆成两条）。都必须是 error，少一条等于分层少守一面。
+  // #1424 补的刷新分层（阶段四 #05 删除已物理清零的旧客户端/client-room 规则，保留内核无 IO 与外层只认契约两条）。
   'refresh-kernel-no-io',
-  'refresh-host-room-no-client-refs',
-  'refresh-client-room-no-host-refs',
   'refresh-outside-only-contract',
   // #1862 补的三条：工作区快照库分层（规格 #1861 决策 1）。快照库是工作区数据的唯一根基，
   // 方向写错（快照引界面）或外面深引实现（界面直接拿数据库句柄）都会让「界面只认契约」这条失守，
@@ -109,13 +107,12 @@ const EXPECTED_RULES = [
   'snapshot-no-upward-imports',
   'snapshot-outside-only-contract',
   'snapshot-contract-stays-pure',
-  // 阶段一 #02 新增的原生 Sidecar 单核架构铁律（4 组 6 条，全部必须为 error 级，少一条即判红）。
+  // 阶段一 #02 新增的原生 Sidecar 单核架构铁律（阶段四 #05 移除 legacy-rpc-compat 规则后保留 5 条，全部必须为 error 级）。
   'mcp-no-domain-import',
   'web-no-server-or-domain-import',
   'web-no-node-builtins',
   'domain-no-server-or-mcp-import',
   'server-http-no-deep-room-import',
-  'no-new-code-imports-legacy-rpc-compat',
   'circular-dependency',
 ]
 const SAME_LAYER_RULE_PREFIX = 'same-layer-import-'
@@ -1066,7 +1063,6 @@ function selfCheckPurityRules(): void {
     'src/deck/shell/call-shell.ts',
     'src/deck/tools/issue-create.ts',
     'src/deck/registration/host-assemble.ts',
-    'src/client/views/deck.ts',
   ]
   for (const target of hostTargets) {
     if (purityRuleCatches(pure, target)) pass('会判红：纯规则侧引 ' + target)

@@ -11,11 +11,10 @@
 
 import { AGENT_TOOL_TIMEOUT_MS, deckAgentOutputSchemaRaw } from './register-options.js'
 import { createSuggestNextSteps, definition } from '../tools/suggest-next-steps.js'
-import { HOST_LOG_SLOT_RETRY_MS, REGISTER_RETRY_WAIT_MS } from '../../shared/time-config/src/values.js'
+import { REGISTER_RETRY_WAIT_MS } from '../../shared/time-config/src/values.js'
 import { sleepOnce } from '../shell/capped-wait.js'
 import { withInFlightLease } from '../shell/in-flight-lease.js'
 import { hash8 } from '../../refresh/contract/workspace-keys.js'
-import { readHostLogStore } from '../../shared/host-log-slot.js'
 
 /** 外层递进来的东西（工具服务、上下文、日志）形状都不由本文件定，逐格验，不猜。 */
 type UnknownRecord = Record<string, unknown>
@@ -30,60 +29,21 @@ export interface SuggestRegisterDeps {
   now?: () => number
 }
 
-// ── 宿主日志兜底口（#1420 第四项；#1620 收成一处） ──
+// ── 日志依赖归一 ──
 //
-// 为什么需要：agent-row 直接登记这颗工具时不传依赖袋，工具侧的 log 就是 null，真机上模型每次
-// 调用 suggest_next_steps 一条 host.call 都不落。日志里于是分不清「模型根本没调」与「调了但
-// 界面没拿到事件流」—— 这正是 #1412 关闭评论里记为「预期」、#1420 要求补上的区分能力。
-//
-// 键、槽的形状与读取规则都住在 src/shared/host-log-slot.ts，这里不再写第二份字面量（#1620 的
-// 毛病就是改一处漏一处）。登记发生在启动早期：工具行多数组装可能早于宿主入口那次动态 import
-// 解析，槽那时还没建好——所以一次读不到不代表永远读不到，兜底口在后台按固定退避重读几次。
-// 最多重读 HOST_LOG_RETRY_TIMES 次、每次等一个中央退避窗 HOST_LOG_SLOT_RETRY_MS：fire 立刻返回，
-// 等待只发生在后台；窗口过完还读不到就只丢这一行。日志可缺，登记与工具执行不能受影响（#1620 复审 Blocking-2）。
-//
-// 这里有意不拿存活租约（ADR 20261014 的例外，理由是本文件门禁己6）：这几次等待只是尽力补记一行
-// 诊断日志，不是「没有它这趟就算没跑完」的活；一旦拿租约，每次 fire 都会把进程多留最多 500ms，
-// tests/verify-1114-timer-exit.ts 的「建议工具登记完成后进程里不留 Timeout」会当场红。日志投递
-// 只随进程存活，进程先退出就安静丢掉这一行——这比把登记与工具链的退出时间往后拖更合适。
-const HOST_LOG_RETRY_TIMES = 4
-
-/** 兜底口：每次 fire 都从共享模块读槽，读到后按日志库的开关决定记不记。 */
-function hostLogBridge(): SuggestRegisterLogLike {
-  return {
-    fire: function (level: string, event: string, fields: UnknownRecord): void {
-      // 有意不 await：兜底口不能拖慢登记与工具执行，重读全在后台。也不拿存活租约（见上方说明）：
-      // 日志投递只随进程存活，进程先退出就丢掉这一行，不反过来决定进程何时能退。
-      void deliverHostLog(level, event, fields, 0)
-    },
-  }
+// 原旧宿主通过 globalThis[HOST_LOG_SLOT] 全局槽在后台异步轮询补记日志；
+// 去壳后的原生 Sidecar 宿主改为显式通过 deps.log 注入日志口，不再依赖全局槽。
+const NOOP_HOST_LOG: SuggestRegisterLogLike = {
+  fire: () => {},
 }
-
-/** 一次投递：先读槽，读到了按 isEnabled/log 两格校验后记；读不到且还有次数就等一会再读。 */
-async function deliverHostLog(level: string, event: string, fields: UnknownRecord, attempt: number): Promise<void> {
-  try {
-    const store = (await readHostLogStore()) as UnknownRecord | null
-    if (store) {
-      if (typeof store.isEnabled !== 'function' || typeof store.log !== 'function') return
-      if (!(store.isEnabled as (l: string, e: string) => boolean)(level, event)) return
-      ;(store.log as (l: string, e: string, x: UnknownRecord) => void)(level, event, fields)
-      return
-    }
-    if (attempt >= HOST_LOG_RETRY_TIMES) return
-    await sleepOnce(HOST_LOG_SLOT_RETRY_MS)
-    await deliverHostLog(level, event, fields, attempt + 1)
-  } catch (eDeliver) { /* 记录失败只丢这一行 */ }
-}
-const hostLogBridgeOnce = hostLogBridge()
 
 /**
- * 依赖袋归一：显式给了 log（包括显式 null —— 测试靠它保持安静）就照用，没给 log 才接宿主
- * 兜底口。这样 refresh-runtime 那条显式传日志的路一行不变，agent-row 那条不传的路才多出轨迹。
+ * 依赖袋归一：显式给了 log（包括显式 null —— 测试靠它保持安静）就照用，没给 log 时回退空实现。
  */
 function resolveRegisterDeps(deps?: SuggestRegisterDeps): SuggestRegisterDeps {
   const d = (deps && typeof deps === 'object') ? deps : {}
   if (Object.prototype.hasOwnProperty.call(d, 'log')) return d
-  return { log: hostLogBridgeOnce, now: d.now }
+  return { log: NOOP_HOST_LOG, now: d.now }
 }
 
 /** 工具服务的窄形状：只需要 register 一格（返回注销函数，本文件不关心）。 */

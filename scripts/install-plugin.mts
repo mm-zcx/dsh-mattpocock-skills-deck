@@ -64,7 +64,6 @@ function main(): void {
     'dist/ui-status.html',
     'sidecars/deck_pane/sidecar.json',
     'sidecars/deck_pane/main.mjs',
-    'sidecars/deck_pane/index.html',
     'sidecars/deck_pane/web/index.html',
     'sidecars/deck_pane/web/assets/app.js',
     'sidecars/deck_pane/web/assets/app.css',
@@ -106,11 +105,13 @@ function main(): void {
         if (err?.code !== 'EPERM' && err?.code !== 'EBUSY') throw err
       }
     }
+    const staleLegacySidecarHtml = join(ROOT, 'sidecars', 'deck_pane', 'index.html')
     cpSync(src, dst, {
       recursive: true,
       force: true,
       filter: (sourcePath: string) => {
         const name = basename(sourcePath)
+        if (resolve(sourcePath) === staleLegacySidecarHtml) return false
         if (name === 'ui-deck.html' || name === '.dsh-mattskillsdeck-cache' || name.includes('__esbuild_')) return false
         return true
       },
@@ -131,8 +132,13 @@ function main(): void {
     }
   }
 
-  // 显式清理目标安装目录可能残留的旧版全页壳 dist/ui-deck.html 以及插件根目录与侧栏目录下的旧缓存目录
+  // 显式清理目标安装目录可能残留的旧版全页壳（dist/ui-deck.html、sidecars/deck_pane/index.html）以及旧缓存目录
   rmSync(join(targetDir, 'dist', 'ui-deck.html'), { force: true })
+  try {
+    rmSync(join(targetDir, 'sidecars', 'deck_pane', 'index.html'), { force: true })
+  } catch (err: any) {
+    if (err?.code !== 'EPERM' && err?.code !== 'EBUSY') throw err
+  }
   const staleCacheDirs = [
     join(targetDir, '.dsh-mattskillsdeck-cache'),
     join(targetDir, 'sidecars', 'deck_pane', '.dsh-mattskillsdeck-cache'),
@@ -159,7 +165,6 @@ function main(): void {
   const suggestSize = (statSync(join(targetDir, 'dist', 'ui-suggest.html')).size / 1024).toFixed(1)
   const statusSize = (statSync(join(targetDir, 'dist', 'ui-status.html')).size / 1024).toFixed(1)
   const sidecarServerSize = (statSync(join(targetDir, 'sidecars', 'deck_pane', 'main.mjs')).size / 1024).toFixed(1)
-  const sidecarHtmlSize = (statSync(join(targetDir, 'sidecars', 'deck_pane', 'index.html')).size / 1024).toFixed(1)
   const webIndexBytes = statSync(join(dstWebDir, 'index.html')).size
   const webAppJsSize = (statSync(join(dstWebDir, 'assets', 'app.js')).size / 1024).toFixed(1)
   const webAppCssSize = (statSync(join(dstWebDir, 'assets', 'app.css')).size / 1024).toFixed(1)
@@ -171,7 +176,6 @@ function main(): void {
   console.log(`  - ui-suggest.html                    : ${suggestSize} KiB`)
   console.log(`  - ui-status.html                     : ${statusSize} KiB`)
   console.log(`  - sidecars/deck_pane/main.mjs        : ${sidecarServerSize} KiB`)
-  console.log(`  - sidecars/deck_pane/index.html      : ${sidecarHtmlSize} KiB (legacy fallback)`)
   console.log(`  - sidecars/deck_pane/web/index.html  : ${webIndexBytes} B (${(webIndexBytes / 1024).toFixed(2)} KiB)`)
   console.log(`  - sidecars/deck_pane/web/assets/app.js : ${webAppJsSize} KiB (${webChunksCount} chunks: ${webChunkFiles.join(', ')})`)
   console.log(`  - sidecars/deck_pane/web/assets/app.css: ${webAppCssSize} KiB`)

@@ -2,7 +2,7 @@
 // scripts/generate-locale-config.mts —— 界面词表配置的生成器（#1294 立）。
 //
 // 读 config/copy/ 下的每族词表 YAML 与 config/languages.yaml，由 scripts/lib/copy-config.mts 校验之后，
-// 写成 src/client/kernel/locale-data.ts —— 这份生成物不入库，构建时现场生成。
+// 仅写出原生 Sidecar 前端静态导入的 src/web/generated/locale-data.ts —— 这份生成物不入库，构建时现场生成。
 //
 // 为什么界面文案要离开源码（docs/adr/20261020-ui-copy-data-driven.md）：
 //   · 改一句话不用碰 TypeScript，也不用担心改坏组件逻辑；
@@ -18,10 +18,7 @@
 //     写盘模式下直接重算它就是「先刷新再烘」。这样不管两个生成器谁先跑，烘进词表里的数字都是当前
 //     YAML 的值，不会出现「改了时间参数、重新生成词表却把旧数字烘进去」这种静默漂移。
 //
-// 产物怎么进客户端闭包：locale-data.ts 由 scripts/build.mts 登记成内核模块 localeData，
-//   在 src/client/index.ts 的 kernel:localeData 标记处（排在 kernel:locale 之前）拼进去。
-//   拼接机制吃的是 JavaScript 文本：构建先转译（esbuild）再剥行首 export，所以本文件里的
-//   `export const` / `export type` / `export interface` 都会按各自该有的样子进闭包。
+// 产物怎么进原生前端：src/web/generated/locale-data.ts 直接由 TypeScript / React 组件静态导入。
 //
 // 用法（在仓库根目录）：
 //   node scripts/generate-locale-config.mts            按 YAML 重写 locale-data.ts
@@ -36,14 +33,11 @@ import {
   readCopyConfig,
   validateCopyConfig,
   readTimeValues,
-  renderLocaleData,
   renderWebLocaleData,
-  LOCALE_DATA_REL,
   WEB_LOCALE_DATA_REL,
 } from './lib/copy-config.mts'
 
 const ROOT: string = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..')
-const LEGACY_OUT_PATH: string = path.join(ROOT, LOCALE_DATA_REL)
 const WEB_OUT_PATH: string = path.join(ROOT, WEB_LOCALE_DATA_REL)
 
 /**
@@ -73,7 +67,7 @@ interface GeneratedTarget {
 }
 
 /**
- * 读 YAML → 校验 → 渲染成双轨生成物文本（旧闭包路径 + 原生前端 ESM 路径）。
+ * 读 YAML → 校验 → 渲染为原生 Sidecar 前端 ESM 生成物文本。
  * 校验不过就抛（生成前必须修好 YAML，而不是写出坏数据）。
  */
 function renderTargets(checkOnly: boolean): GeneratedTarget[] {
@@ -84,13 +78,12 @@ function renderTargets(checkOnly: boolean): GeneratedTarget[] {
     throw new Error('YAML 校验失败（生成前必须修好）：\n  ' + errors.join('\n  '))
   }
   return [
-    { rel: LOCALE_DATA_REL, abs: LEGACY_OUT_PATH, text: renderLocaleData(config, timeValues) + '\n' },
     { rel: WEB_LOCALE_DATA_REL, abs: WEB_OUT_PATH, text: renderWebLocaleData(config, timeValues) + '\n' },
   ]
 }
 
 /**
- * 主流程：--check 同时校验新旧两处生成物；任一漂移即退出码 1（package.json 的 typecheck 脚本靠它看门）。
+ * 主流程：--check 校验原生前端生成物；漂移即退出码 1（typecheck 脚本靠它看门）。
  *
  * 全新检出（任一生成物不在库里）时 --check 会先现场生成缺失项再判过 —— 与另外两个生成器同款，
  * 不让 typecheck 在新机器上永远先红一次。

@@ -4,7 +4,7 @@
 //   1. 进程顶部只创建一份 SidecarAssembly（含启动期 SQLite/Node/Electron 自检）与 7 大应用服务；
 //   2. 同时拉起本机回环内部 IPC 服务（/ipc/v1/*），并将 { pid, instanceId, port, token } 原子写入
 //      ${dataDir}/sidecar-ipc.json 供无状态薄 MCP 代理直连复用；
-//   3. 正常宿主模式下经 sidecar_sdk 的 SidecarApp 挂接右侧面板页面、/api/v1/* 强类型路由与临时兼容桥；
+//   3. 正常宿主模式下经 sidecar_sdk 的 SidecarApp 挂接右侧面板页面与 /api/v1/* 强类型路由；
 //      在 --standalone / MATT_DECK_SIDECAR_STANDALONE=1 模式下支持纯 Node 24 独立运行双通道与打包验证。
 
 import * as fsSync from 'node:fs'
@@ -25,7 +25,6 @@ import {
 import { resolvePluginDataDir } from '../shared/plugin-data-dir.js'
 import { createSidecarAssembly, type SidecarAssembly } from './assembly.js'
 import { startInternalIpcServer, type InternalIpcServer } from './http/ipc-server.js'
-import { createLegacyRpcCompatHandler, registerLegacyRpcCompatRoutes } from './http/legacy-rpc-compat.js'
 import {
   createStaticWebHandler,
   createStaticWebRegistry,
@@ -130,23 +129,6 @@ export function parseSidecarMainArgs(argv: string[]): SidecarMainOptions {
     }
   }
   return opts
-}
-
-function resolveLegacyHtmlPath(pluginRoot: string): string {
-  const candidates = [
-    path.join(pluginRoot, 'sidecars', 'deck_pane', 'index.html'),
-    path.join(__dirname, 'index.html'),
-  ]
-  for (const candidate of candidates) {
-    try {
-      if (fsSync.statSync(candidate).isFile()) {
-        return candidate
-      }
-    } catch {
-      // 继续尝试下一个候选 HTML
-    }
-  }
-  return candidates[0]
 }
 
 function collectIssueLabels(issue: Record<string, unknown>): Set<string> {
@@ -391,19 +373,16 @@ export async function startSidecarDaemon(options: SidecarMainOptions = {}): Prom
     const staticWeb = createStaticWebRegistry({
       pluginRoot,
       ...(options.webDir ? { webDir: options.webDir } : {}),
-      legacyHtmlPath: resolveLegacyHtmlPath(pluginRoot),
     })
 
     if (standalone) {
       const handleWeb = createWebRouteHandler(services, {
         ...(options.webToken ? { webToken: options.webToken } : {}),
       })
-      const handleCompat = createLegacyRpcCompatHandler(services)
       const handleStaticWeb = createStaticWebHandler(staticWeb)
       const standaloneServer = http.createServer(async (req, res) => {
         try {
           if (await handleWeb(req, res)) return
-          if (await handleCompat(req, res)) return
           if (handleStaticWeb(req, res)) return
           res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' })
           res.end(JSON.stringify({ ok: false, error: { code: 'workspace_not_found', message: 'Not Found' } }))
@@ -436,7 +415,6 @@ export async function startSidecarDaemon(options: SidecarMainOptions = {}): Prom
       const app = new sdk.SidecarApp()
       registerStaticWebRoutes(app, staticWeb, { ResponseClass: sdk.Response })
       registerWebRoutes(app, services)
-      registerLegacyRpcCompatRoutes(app, services)
       await app.run()
       const parsedPort = Number(process.env.ANTIGRAVITY_SIDECAR_WEB_PORT || '')
       webPort = Number.isInteger(parsedPort) && parsedPort > 0 ? parsedPort : null

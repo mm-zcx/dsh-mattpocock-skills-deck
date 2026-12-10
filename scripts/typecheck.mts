@@ -120,7 +120,9 @@ function gitFiles(pathspec: string[]): string[] {
         '起不来就不能继续——请先确认当前目录是插件根目录、且这台机器上 git 可用。原始输出：' + r.out.trim(),
     )
   }
-  return r.out.split('\0').filter(Boolean)
+  return r.out
+    .split('\0')
+    .filter((rel) => Boolean(rel) && fs.existsSync(path.join(ROOT, rel)))
 }
 
 /** 一个文件是不是「不算手写」的：派生目录与发布壳都排除，其余按后缀算。 */

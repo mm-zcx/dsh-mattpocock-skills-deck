@@ -1,4 +1,4 @@
-// tests/phase2-t2-static-web-routes.test.mts —— 阶段二票 #02 静态 Web 分包精确路由、mtime+size 热覆盖与 /legacy 回退端到端测试。
+// tests/phase2-t2-static-web-routes.test.mts —— 阶段二票 #02 静态 Web 分包精确路由、mtime+size 热覆盖与零 /legacy 下线端到端测试。
 //
 // 验证要点：
 //   1. 真实启动 startSidecarDaemon({ standalone: true, webDir: tempWebDir, ... })，
@@ -6,9 +6,8 @@
 //   2. 未登记路径（/assets/nonexistent.js）与路径穿越（/../secret.txt、/%2e%2e/plugin.json、/assets/../app.js）一律 404；
 //   3. 运行中不重启 Sidecar 就地覆写磁盘 index.html 与 assets/app.js（热覆盖），立即再次 GET 返回最新字节，零 404；
 //      同时验证未修改命中缓存、被删静态文件返回 404；
-//   4. GET /legacy 返回经典旧壳 HTML，GET /api/v1/health 仍正常工作；
-//      当 web/index.html 尚不存在时，GET / 安全回退服务经典 sidecars/deck_pane/index.html；
-//   5. 校验 SidecarApp 适配器 registerStaticWebRoutes 对 app.page 的精确路径注册行为（含 /、各分包路径与 /legacy）。
+//   4. GET /legacy 返回 404，GET /api/v1/health 正常工作；缺少 web/index.html 时 GET / 也返回 404（不再回退旧壳）；
+//   5. 校验 SidecarApp 适配器 registerStaticWebRoutes 对 app.page 的精确路径注册行为（含 / 与各分包路径，不含 /legacy）。
 
 import * as assert from 'node:assert/strict'
 import * as fsSync from 'node:fs'
@@ -190,15 +189,9 @@ describe('阶段二 #02 Sidecar 静态 Web 分包路由与运行期热覆盖', a
     assert.equal(deletedResp.status, 404, '已被删除的静态资源必须返回 404')
   })
 
-  it('4. GET /legacy 返回经典旧壳 HTML 且 GET /api/v1/health 正常工作；缺少 web/index.html 时 / 安全回退经典壳', async () => {
-    const expectedLegacyHtml = await fsp.readFile(path.join(ROOT, 'sidecars', 'deck_pane', 'index.html'), 'utf8')
-
+  it('4. GET /legacy 返回 404 且 GET /api/v1/health 正常工作；缺少 web/index.html 时 / 返回 404', async () => {
     const legacyResp = await fetch(`${baseUrl}/legacy`)
-    assert.equal(legacyResp.status, 200)
-    assert.equal(legacyResp.headers.get('content-type'), 'text/html; charset=utf-8')
-    assert.equal(legacyResp.headers.get('cache-control'), 'no-cache')
-    const legacyBody = await legacyResp.text()
-    assert.equal(legacyBody, expectedLegacyHtml, '/legacy 应返回经典 sidecars/deck_pane/index.html')
+    assert.equal(legacyResp.status, 404, '阶段四 #05 下线 /legacy 后必须返回 404')
 
     const healthResp = await fetch(`${baseUrl}/api/v1/health`)
     assert.equal(healthResp.status, 200)
@@ -206,7 +199,7 @@ describe('阶段二 #02 Sidecar 静态 Web 分包路由与运行期热覆盖', a
     assert.equal(healthJson.ok, true)
     assert.equal(typeof healthJson.data?.runtime?.sqliteAvailable, 'boolean')
 
-    // 校验当 webDir 尚无 index.html（过渡期 #08 之前）时，/ 回退服务经典 HTML
+    // 校验当 webDir 尚无 index.html 时，/ 直接返回 404（不再回退经典旧壳）
     const emptyWebDir = path.join(tempRoot, 'empty-web')
     const fallbackDataDir = path.join(tempRoot, 'fallback-data')
     await fsp.mkdir(emptyWebDir, { recursive: true })
@@ -226,16 +219,13 @@ describe('阶段二 #02 Sidecar 静态 Web 分包路由与运行期热覆盖', a
     try {
       const fbBaseUrl = `http://127.0.0.1:${fallbackDaemon.webPort}`
       const fbRootResp = await fetch(`${fbBaseUrl}/`)
-      assert.equal(fbRootResp.status, 200)
-      assert.equal(fbRootResp.headers.get('content-type'), 'text/html; charset=utf-8')
-      assert.equal(fbRootResp.headers.get('cache-control'), 'no-cache')
-      assert.equal(await fbRootResp.text(), expectedLegacyHtml, 'web/index.html 缺席时 / 应回退经典旧壳')
+      assert.equal(fbRootResp.status, 404, 'web/index.html 缺席时 / 必须返回 404')
     } finally {
       await fallbackDaemon.close()
     }
   })
 
-  it('5. SidecarApp 适配器精确注册 app.page 路由（含 /、分包路径与 /legacy）及缓存命中/热刷新', async () => {
+  it('5. SidecarApp 适配器精确注册 app.page 路由（含 / 与分包路径，不含 /legacy）及缓存命中/热刷新', async () => {
     const adapterWebDir = path.join(tempRoot, 'adapter-web')
     await fsp.mkdir(path.join(adapterWebDir, 'assets', 'chunks'), { recursive: true })
     await fsp.writeFile(path.join(adapterWebDir, 'index.html'), '<html>adapter-v1</html>', 'utf8')
@@ -273,12 +263,13 @@ describe('阶段二 #02 Sidecar 静态 Web 分包路由与运行期热覆盖', a
       '/assets/app.js',
       '/assets/app.css',
       '/assets/chunks/tab-checks.js',
-      '/legacy',
     ]
     for (const p of expectedRoutes) {
       assert.equal(registeredHandlers.has(p), true, `SidecarApp.page 缺少精确路由注册：${p}`)
       assert.equal(registeredPaths.includes(p), true, `返回值缺少已注册路由：${p}`)
     }
+    assert.equal(registeredHandlers.has('/legacy'), false, '阶段四 #05 不应再注册 /legacy')
+    assert.equal(registry.routes.has('/legacy'), false, 'routes 不应包含 /legacy')
     assert.equal(registeredHandlers.has('/preload.js'), false, '不应抢注 sidecar_sdk 内置 /preload.js')
     assert.equal(registeredHandlers.size, expectedRoutes.length, '路由集合不应含多余通配符或未知路径')
 
@@ -310,18 +301,5 @@ describe('阶段二 #02 Sidecar 静态 Web 分包路由与运行期热覆盖', a
     assert.ok(chunkRes2 instanceof MockSdkResponse)
     assert.equal(chunkRes2.status, 200)
     assert.equal(Buffer.from(chunkRes2.body).toString('utf8'), 'export const c = 2026;')
-
-    // 验证 /legacy handler 返回经典 HTML
-    const legacyHandler = registeredHandlers.get('/legacy')
-    assert.ok(legacyHandler)
-    const legacyRes = await legacyHandler()
-    assert.ok(legacyRes instanceof MockSdkResponse)
-    assert.equal(legacyRes.status, 200)
-    assert.equal(legacyRes.contentType, 'text/html; charset=utf-8')
-    assert.equal(legacyRes.headers?.['Cache-Control'], 'no-cache')
-    assert.equal(
-      Buffer.from(legacyRes.body).toString('utf8'),
-      fsSync.readFileSync(path.join(ROOT, 'sidecars', 'deck_pane', 'index.html'), 'utf8'),
-    )
   })
 })
