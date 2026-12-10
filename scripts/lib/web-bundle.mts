@@ -9,7 +9,7 @@
  *   2. 严格保留「零内容哈希、稳定语义多文件按需分包」架构：
  *      - 主壳与共享运行时：`assets/app.js` + `assets/app.css`（classic IIFE，挂载 `window.__MSD_RUNTIME__` 共享单份 React 实例）；
  *      - 按需懒加载业务页签：`assets/chunks/tab-board.js`、`assets/chunks/tab-map-v2.js`、`assets/chunks/tab-skills.js`、
- *        `assets/chunks/tab-checks.js`、`assets/chunks/tab-settings.js`、`assets/chunks/tab-vc.js`
+ *        `assets/chunks/tab-checks.js`、`assets/chunks/tab-settings.js`
  *        （各自独立打包为 classic IIFE，共享 `window.__MSD_RUNTIME__`，执行后登记至 `window.__MSD_TABS__`）；
  *      - 轻量入口 `index.html`（严格 `< 5 KiB`）：只用经典 `<script src="/preload.js">`、`<link rel="stylesheet" href="/assets/app.css?v=...">`
  *        与经典 `<script src="/assets/app.js?v=...">`，绝不包含 `type="module"`。
@@ -23,7 +23,7 @@ import * as esbuild from 'esbuild'
 const MAX_INDEX_HTML_BYTES = 5 * 1024
 
 interface TabChunkSpec {
-  readonly id: 'board' | 'map-v2' | 'skills' | 'checks' | 'settings' | 'vc'
+  readonly id: 'board' | 'map-v2' | 'skills' | 'checks' | 'settings'
   readonly entryPoint: string
   readonly outRel: string
 }
@@ -53,11 +53,6 @@ const TAB_CHUNK_SPECS: ReadonlyArray<TabChunkSpec> = [
     id: 'settings',
     entryPoint: 'src/web/features/settings/index.tsx',
     outRel: 'assets/chunks/tab-settings.js',
-  },
-  {
-    id: 'vc',
-    entryPoint: 'src/web/features/vc/index.tsx',
-    outRel: 'assets/chunks/tab-vc.js',
   },
 ]
 
@@ -190,7 +185,7 @@ export const tsExtensionResolverPlugin: esbuild.Plugin = {
 
 /**
  * 业务页签经典分包共享运行时插件：
- * 让 tab-board / tab-map-v2 / tab-skills / tab-checks / tab-settings / tab-vc 复用主入口 `window.__MSD_RUNTIME__` 上的同一份
+ * 让 tab-board / tab-map-v2 / tab-skills / tab-checks / tab-settings 复用主入口 `window.__MSD_RUNTIME__` 上的同一份
  * `react` 与 `react/jsx-runtime` 实例，既防止多 React 实例 Hooks 崩溃，又避免重复打包 React 体积。
  */
 const sharedRuntimeExternalsPlugin: esbuild.Plugin = {
@@ -276,7 +271,7 @@ function cleanStaleFilesInOutDir(outDirAbs: string, expectedRelSet: ReadonlySet<
  * 将 `src/web/main.tsx` 及各业务页签打包为零内容哈希、确定性稳定语义文件名的经典多文件资产目录：
  * - `index.html`（`< 5 KiB`，经典 `<script src>`，无 `type="module"`）
  * - `assets/app.js`、`assets/app.css`
- * - `assets/chunks/tab-{board,map-v2,skills,checks,settings,vc}.js`
+ * - `assets/chunks/tab-{board,map-v2,skills,checks,settings}.js`
  */
 export async function buildNativeWebBundle(
   options: BuildNativeWebBundleOptions,
@@ -404,7 +399,6 @@ export async function buildNativeWebBundle(
     'assets/chunks/tab-skills.js',
     'assets/chunks/tab-checks.js',
     'assets/chunks/tab-settings.js',
-    'assets/chunks/tab-vc.js',
   ]) {
     if (!rewrittenBuffers.has(requiredFile)) {
       throw new Error(`[web-bundle] 缺少关键原生前端产出：${requiredFile}`)

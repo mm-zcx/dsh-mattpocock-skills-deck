@@ -14,6 +14,7 @@ import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import {
+  isWriteDeckTool,
   type IpcDeckExecData,
   type IpcDeckExecRequest,
   type IpcPrefsMutateData,
@@ -39,6 +40,7 @@ export interface SidecarMainOptions {
   pluginRoot?: string
   dataDir?: string
   homeDir?: string
+  env?: Record<string, string | undefined>
   standalone?: boolean
   webPort?: number
   webToken?: string
@@ -213,6 +215,23 @@ function buildIpcHandlers(assembly: SidecarAssembly, services: SidecarServices) 
         cwd: req.cwd ?? '',
         sessionId: req.sessionId ?? 'antigravity-session',
       })
+      if (isWriteDeckTool(req.tool) && (res.status === 'ok' || res.status === 'partial')) {
+        const rawCwd = typeof req.cwd === 'string' ? req.cwd.trim() : ''
+        if (rawCwd && typeof assembly.snapshotOps?.handleRefresh === 'function') {
+          try {
+            const cwd = await assembly.canonicalKey(rawCwd).catch(() => rawCwd)
+            if (cwd) {
+              await assembly.snapshotOps.handleRefresh({
+                cwd,
+                force: true,
+                reason: 'write',
+              })
+            }
+          } catch {
+            // 吞掉次生刷新异常，不掩盖已成功执行的写工具回包
+          }
+        }
+      }
       const rawData = (res as { data?: unknown }).data
       const summary = typeof res.text === 'string' ? res.text : ''
       let text = summary
@@ -334,14 +353,15 @@ function buildIpcHandlers(assembly: SidecarAssembly, services: SidecarServices) 
 
 /** 启动 MattSkillsDeck 唯一 Sidecar 守护进程（支持 Antigravity `sidecar_sdk` 模式与 `--standalone` 纯 Node 测试模式）。 */
 export async function startSidecarDaemon(options: SidecarMainOptions = {}): Promise<RunningSidecarDaemon> {
-  const standalone = options.standalone === true || process.env.MATT_DECK_SIDECAR_STANDALONE === '1'
+  const envVars = options.env ?? process.env
+  const standalone = options.standalone === true || envVars.MATT_DECK_SIDECAR_STANDALONE === '1'
   const homeDir = options.homeDir ? path.resolve(options.homeDir) : os.homedir()
   const pluginRoot = resolveSidecarPluginRoot(options.pluginRoot)
   const pluginVersion = resolveSidecarPluginVersion(pluginRoot)
   const dataDir = options.dataDir
     ? path.resolve(options.dataDir)
     : resolvePluginDataDir({
-        env: process.env,
+        env: envVars,
         homeDir,
         platform: process.platform === 'win32' ? 'win32' : 'posix',
       }) || path.join(homeDir, '.mattpocock-skills-deck')
@@ -353,10 +373,12 @@ export async function startSidecarDaemon(options: SidecarMainOptions = {}): Prom
     dataDir,
     homeDir,
     pluginVersion,
-    env: process.env,
+    env: envVars,
     stderrWrite,
   })
-  const services = createSidecarServices(assembly)
+  const services = createSidecarServices(assembly, {
+    ...(options.env ? { shell: { env: envVars } } : {}),
+  })
 
   let ipcServer: InternalIpcServer | null = null
   let closeWebServer: (() => Promise<void>) | null = null

@@ -43,8 +43,6 @@ ttl:
   freshnessYellowMs: 300000
   # 数据超过多久算“红”：30 分钟。
   freshnessRedMs: 1800000
-  # 写票据的有效期：2 分钟。过期未用即作废，重走申请。
-  ticketTtlMs: 120000
   # 工作区探测缓存的有效期：30 秒。
   workspaceStoreTtlMs: 30000
   # 搭检查链便车的单次有效期：30 秒。超了就自己重新求值，不蹭旧结论。
@@ -117,8 +115,6 @@ ttl:
   storeNoticeDismissMs: 2800
   # 回落到本地数据之后多久算过期：1 小时。过期就不再说“这是本地的”，改说“取不到”。
   restFallbackStaleMs: 3600000
-  # 版本控制界面里相对时间的窗口：7 天。超过 7 天就显示绝对日期，不再说“几天前”。
-  vcRelativeWindowMs: 604800000
   # 详情页确认提示的停留时间：3 秒。
   issueDetailConfirmMs: 3000
   # 详情在本地快照库里多久算「还新鲜」：60 秒（#1864）。新鲜就不发取数请求，直接读库；

@@ -27,10 +27,14 @@ import {
   buildTicketPromptPayload,
   cardRowKeyOfRow,
   extractContainersFromBucket,
+  findContainerByDraftKey,
+  isClosedContainerState,
+  partitionContainersByArchiveState,
   readDraftContainerKey,
   resolveSelectedContainerId,
   rowUrlOf,
   scopeForContainer,
+  type MapArchiveViewMode,
   type MapContainerOption,
   type MapFeedErrorInfo,
   type MapFeedLoadStatus,
@@ -100,16 +104,22 @@ export function MapV2Feature({
   const draft = useClientStore(store, (s) => store.getWorkspaceDraft(activeCwd))
 
   const containers = React.useMemo(() => extractContainersFromBucket(bucket), [bucket])
+  const partitioned = React.useMemo(
+    () => partitionContainersByArchiveState(containers),
+    [containers],
+  )
   const colorOf = React.useMemo(() => buildColorMapForModel(bucket), [bucket])
 
   const canonCwd = canonicalizeWorkspaceCwd(activeCwd) || activeCwd
-  const [selectedByCwd, setSelectedByCwd] = React.useState<Record<string, string>>({})
+  const [archiveModeByCwd, setArchiveModeByCwd] = React.useState<Record<string, MapArchiveViewMode>>({})
+  const [selectedByCwdAndMode, setSelectedByCwdAndMode] = React.useState<Record<string, string>>({})
   const [refreshNonce, setRefreshNonce] = React.useState(0)
   const [drawerTarget, setDrawerTarget] = React.useState<DrawerTarget | null>(null)
   const [fetchState, setFetchState] = React.useState<MapDetailFetchState | null>(null)
 
   const loadSeqRef = React.useRef(0)
   const mountedRef = React.useRef(true)
+  const syncedClosedRef = React.useRef<Set<string>>(new Set())
   React.useEffect(() => {
     mountedRef.current = true
     return () => {
@@ -119,16 +129,44 @@ export function MapV2Feature({
     }
   }, [api])
   const draftContainerKey = readDraftContainerKey(draft)
-  const localSelectedId = selectedByCwd[canonCwd] ?? null
+  const draftMatchedContainer = React.useMemo(
+    () => findContainerByDraftKey(containers, draftContainerKey),
+    [containers, draftContainerKey],
+  )
 
-  const selectedContainerId = React.useMemo(
-    () => resolveSelectedContainerId(containers, localSelectedId, draftContainerKey),
-    [containers, localSelectedId, draftContainerKey],
-  )
+  const archiveMode: MapArchiveViewMode = draftMatchedContainer
+    ? (draftMatchedContainer.state === 'closed' ? 'archived' : 'active')
+    : (archiveModeByCwd[canonCwd] ?? 'active')
+
+  const visibleContainers = archiveMode === 'archived' ? partitioned.archived : partitioned.active
+  const selectionScopeKey = `${canonCwd}:${archiveMode}`
+  const localSelectedId = selectedByCwdAndMode[selectionScopeKey] ?? null
+
+  const selectedContainerId = React.useMemo(() => {
+    if (draftMatchedContainer && visibleContainers.some((c) => c.id === draftMatchedContainer.id)) {
+      return draftMatchedContainer.id
+    }
+    return resolveSelectedContainerId(visibleContainers, localSelectedId, draftContainerKey)
+  }, [draftContainerKey, draftMatchedContainer, localSelectedId, visibleContainers])
+
   const selectedContainer: MapContainerOption | null = React.useMemo(
-    () => containers.find((c) => c.id === selectedContainerId) ?? null,
-    [containers, selectedContainerId],
+    () => visibleContainers.find((c) => c.id === selectedContainerId) ?? null,
+    [selectedContainerId, visibleContainers],
   )
+
+  // 从任务板等外部入口通过 draft.selectedContainerKey 直跳时，自动切入对应归档/进行中视图并消费草稿键
+  React.useEffect(() => {
+    if (!activeCwd || !draftMatchedContainer) return
+    const targetMode: MapArchiveViewMode = draftMatchedContainer.state === 'closed' ? 'archived' : 'active'
+    const nextScopeKey = `${canonCwd}:${targetMode}`
+    setArchiveModeByCwd((prev) => (prev[canonCwd] === targetMode ? prev : { ...prev, [canonCwd]: targetMode }))
+    setSelectedByCwdAndMode((prev) => (
+      prev[nextScopeKey] === draftMatchedContainer.id ? prev : { ...prev, [nextScopeKey]: draftMatchedContainer.id }
+    ))
+    if (typeof store.updateWorkspaceDraft === 'function' && readDraftContainerKey(store.getWorkspaceDraft(activeCwd))) {
+      store.updateWorkspaceDraft(activeCwd, { selectedContainerKey: '' })
+    }
+  }, [activeCwd, canonCwd, draftMatchedContainer, store])
 
   // 切仓或切换容器时关闭上一容器打开的详情抽屉
   React.useEffect(() => {
@@ -201,6 +239,16 @@ export function MapV2Feature({
         liveSyncing: false,
         errorInfo: null,
       })
+      const liveMapState = liveRes.data?.map?.state ?? liveRes.data?.map?.status
+      const syncKey = `${targetCwd}:${container.id}`
+      if (container.state === 'open' && isClosedContainerState(liveMapState)) {
+        if (!syncedClosedRef.current.has(syncKey)) {
+          syncedClosedRef.current.add(syncKey)
+          void sync.applyWriteRev(targetCwd)
+        }
+      } else {
+        syncedClosedRef.current.delete(syncKey)
+      }
       return
     }
 
@@ -216,7 +264,7 @@ export function MapV2Feature({
         errorInfo: { code: liveRes.error.code, message: liveRes.error.message },
       }
     })
-  }, [api])
+  }, [api, sync])
 
   React.useEffect(() => {
     if (!activeCwd || !selectedContainer) {
@@ -363,10 +411,14 @@ export function MapV2Feature({
     })
   }, [adapted, locale, renderPrompt, selectedContainer])
 
+  const handleChangeArchiveMode = React.useCallback((nextMode: MapArchiveViewMode) => {
+    setArchiveModeByCwd((prev) => ({ ...prev, [canonCwd]: nextMode }))
+  }, [canonCwd])
+
   const handleSelectContainer = React.useCallback((nextId: string) => {
     if (!nextId) return
-    setSelectedByCwd((prev) => ({ ...prev, [canonCwd]: nextId }))
-  }, [canonCwd])
+    setSelectedByCwdAndMode((prev) => ({ ...prev, [selectionScopeKey]: nextId }))
+  }, [selectionScopeKey])
 
   const handleRefresh = React.useCallback(() => {
     if (!activeCwd) return
@@ -380,6 +432,10 @@ export function MapV2Feature({
 
   const isSnapshotLoading = bucket?.syncState === 'loading'
   const isRefreshing = Boolean(isSnapshotLoading || activeFetchState?.liveSyncing)
+  const isSelectedArchived = Boolean(
+    selectedContainer?.state === 'closed'
+    || isClosedContainerState(activeFetchState?.detailData?.map?.state ?? activeFetchState?.detailData?.map?.status),
+  )
 
   return (
     <section
@@ -389,11 +445,15 @@ export function MapV2Feature({
       style={{ display: 'flex', flexDirection: 'column', gap: '10px', minWidth: 0 }}
     >
       <MapContainerSelector
-        containers={containers}
+        containers={visibleContainers}
+        activeCount={partitioned.active.length}
+        archivedCount={partitioned.archived.length}
+        archiveMode={archiveMode}
         selectedId={selectedContainerId}
         locale={locale}
         tr={tr}
         refreshing={isRefreshing}
+        onChangeArchiveMode={handleChangeArchiveMode}
         onSelectContainer={handleSelectContainer}
         onRefresh={handleRefresh}
       />
@@ -410,6 +470,52 @@ export function MapV2Feature({
               : 'No exploration maps or spec containers in this workspace yet. Create one from the board or via /wayfinder / /to-spec.'}
           </p>
         </div>
+      ) : visibleContainers.length === 0 ? (
+        archiveMode === 'active' ? (
+          <div className="ms-empty-state ms-map-empty-active" data-testid="map-v2-empty-active">
+            <p className="ms-muted-text" style={{ margin: 0 }}>
+              {locale === 'zh'
+                ? '当前工作区暂无进行中的探索地图或规格容器。'
+                : 'No active exploration maps or spec containers in this workspace.'}
+            </p>
+            {partitioned.archived.length > 0 && (
+              <div style={{ marginTop: '8px' }}>
+                <button
+                  type="button"
+                  className="ms-btn is-active"
+                  data-testid="map-v2-goto-archived-btn"
+                  onClick={() => handleChangeArchiveMode('archived')}
+                >
+                  {locale === 'zh'
+                    ? `查看已完成归档 (${partitioned.archived.length})`
+                    : `View Archived (${partitioned.archived.length})`}
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="ms-empty-state ms-map-empty-archived" data-testid="map-v2-empty-archived">
+            <p className="ms-muted-text" style={{ margin: 0 }}>
+              {locale === 'zh'
+                ? '当前工作区暂无已完成归档的探索地图或规格容器。'
+                : 'No archived exploration maps or spec containers in this workspace yet.'}
+            </p>
+            {partitioned.active.length > 0 && (
+              <div style={{ marginTop: '8px' }}>
+                <button
+                  type="button"
+                  className="ms-btn"
+                  data-testid="map-v2-goto-active-btn"
+                  onClick={() => handleChangeArchiveMode('active')}
+                >
+                  {locale === 'zh'
+                    ? `返回进行中 (${partitioned.active.length})`
+                    : `Back to In Progress (${partitioned.active.length})`}
+                </button>
+              </div>
+            )}
+          </div>
+        )
       ) : (
         selectedContainer && adapted && (
           <>
@@ -425,6 +531,7 @@ export function MapV2Feature({
               feedSource={adapted.feedSource}
               containerActionLabel={containerAction?.label || tr('card.execute')}
               hasSourceUrl={Boolean(selectedContainer.url)}
+              archived={isSelectedArchived}
               onRetry={handleRetry}
               onOpenContainerArchive={() => {
                 setDrawerTarget({
@@ -432,9 +539,9 @@ export function MapV2Feature({
                   ticketKey: selectedContainer.key,
                   fallbackTitle: selectedContainer.title,
                   fallbackUrl: selectedContainer.url,
-                  promptText: containerAction?.prompt || '',
+                  promptText: isSelectedArchived ? '' : (containerAction?.prompt || ''),
                   actionLabel: containerAction?.label || tr('card.execute'),
-                  actionDisabled: false,
+                  actionDisabled: isSelectedArchived,
                   scope: scopeForContainer(selectedContainer),
                 })
               }}

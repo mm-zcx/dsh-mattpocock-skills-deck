@@ -885,11 +885,17 @@ describe('阶段二 #05 原生任务板完整闭环验收测试', () => {
     }
 
     const webToken = 'test-web-token-p2-t5'
+    const isolatedEnv: Record<string, string | undefined> = { ...process.env }
+    delete isolatedEnv.ANTIGRAVITY_LS_ADDRESS
+    delete isolatedEnv.ANTIGRAVITY_CSRF_TOKEN
+    delete isolatedEnv.ANTIGRAVITY_PROJECT_ID
+
     const daemon = await startSidecarDaemon({
       standalone: true,
       pluginRoot,
       dataDir,
       homeDir,
+      env: isolatedEnv,
       webPort: 0,
       webToken,
       installSignalHandlers: false,

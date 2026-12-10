@@ -5,8 +5,8 @@
  *   1. 已物理清零的 11 处旧 DSH 壳层路径（src/client、src/refresh/rooms/client、src/host/index.ts、
  *      legacy-rpc-compat.ts、host-log-slot.ts、src/antigravity、scripts/generated 等）永不复燃；
  *   2. 扫描 src/ 下全部 .ts / .tsx 源码，零 DECK_SETTINGS_BUS_SLOT 与零 HOST_LOG_SLOT 全局槽引用；
- *   3. tests/domain-gates-manifest.json 覆盖 >= 430 扇 runnableGates，且清单中全部文件 100% 存在于磁盘、零重复；
- *   4. sidecars/deck_pane/web/ 包含全部 6 个零内容哈希经典 IIFE 页签分包，且 index.html < 5 KiB、零 type="module"。
+ *   3. tests/domain-gates-manifest.json 覆盖 >= 395 扇 runnableGates，且清单中全部文件 100% 存在于磁盘、零重复；
+ *   4. sidecars/deck_pane/web/ 包含全部 5 个零内容哈希经典 IIFE 页签分包（零 tab-vc.js），且 index.html < 5 KiB、零 type="module"。
  */
 
 import * as assert from 'node:assert/strict'
@@ -31,15 +31,19 @@ const RETIRED_LEGACY_PATHS = [
   'sidecars/deck_pane/index.html',
   'tsconfig.client.json',
   'docs/prototype/vc-redesign/tsconfig.json',
+  'src/web/features/vc',
+  'src/server/services/version-control-service.ts',
+  'src/shared/api-contract/vc-routes.ts',
+  'src/host/versionControl.ts',
+  'src/shared/version-control',
 ] as const
 
-const EXPECTED_SIX_TAB_CHUNKS = [
+const EXPECTED_FIVE_TAB_CHUNKS = [
   'assets/chunks/tab-board.js',
   'assets/chunks/tab-map-v2.js',
   'assets/chunks/tab-skills.js',
   'assets/chunks/tab-checks.js',
   'assets/chunks/tab-settings.js',
-  'assets/chunks/tab-vc.js',
 ] as const
 
 function walkFiles(dirAbs: string, predicate: (name: string) => boolean, out: string[] = []): string[] {
@@ -98,7 +102,7 @@ describe('阶段四 #06 零旧壳永久审计门禁', () => {
     )
   })
 
-  it('3. domain-gates-manifest.json 覆盖 >= 430 扇 runnableGates 且磁盘 100% 存在、零重复', () => {
+  it('3. domain-gates-manifest.json 覆盖 >= 395 扇 runnableGates 且磁盘 100% 存在、零重复', () => {
     const manifestPath = path.join(REPO_ROOT, 'tests', 'domain-gates-manifest.json')
     assert.equal(fs.existsSync(manifestPath), true, '缺少 tests/domain-gates-manifest.json')
 
@@ -111,8 +115,8 @@ describe('阶段四 #06 零旧壳永久审计门禁', () => {
     assert.ok(Array.isArray(manifest.runnableGates), 'runnableGates 必须为数组')
     assert.ok(Array.isArray(manifest.supportingModules), 'supportingModules 必须为数组')
     assert.ok(
-      manifest.runnableGates.length >= 430,
-      `runnableGates 数量必须 >= 430，实得 ${manifest.runnableGates.length}`,
+      manifest.runnableGates.length >= 395,
+      `runnableGates 数量必须 >= 395，实得 ${manifest.runnableGates.length}`,
     )
 
     const allEntries = [...manifest.runnableGates, ...(manifest.supportingModules ?? [])]
@@ -137,7 +141,7 @@ describe('阶段四 #06 零旧壳永久审计门禁', () => {
     )
   })
 
-  it('4. sidecars/deck_pane/web/ 含全部 6 个零内容哈希经典 IIFE 页签分包且 index.html < 5 KiB、零 type="module"', () => {
+  it('4. sidecars/deck_pane/web/ 含全部 5 个零内容哈希经典 IIFE 页签分包且零 tab-vc.js、index.html < 5 KiB、零 type="module"', () => {
     const webDir = path.join(REPO_ROOT, 'sidecars', 'deck_pane', 'web')
     const indexHtmlPath = path.join(webDir, 'index.html')
     assert.equal(fs.existsSync(indexHtmlPath), true, '缺少 sidecars/deck_pane/web/index.html（请先执行 npm run build）')
@@ -165,7 +169,9 @@ describe('阶段四 #06 零旧壳永久审计门禁', () => {
     assert.equal(fs.existsSync(path.join(webDir, 'assets', 'app.js')), true, '缺少 assets/app.js')
     assert.equal(fs.existsSync(path.join(webDir, 'assets', 'app.css')), true, '缺少 assets/app.css')
 
-    for (const chunkRel of EXPECTED_SIX_TAB_CHUNKS) {
+    assert.equal(fs.existsSync(path.join(webDir, 'assets', 'chunks', 'tab-vc.js')), false, '禁止残留 tab-vc.js')
+
+    for (const chunkRel of EXPECTED_FIVE_TAB_CHUNKS) {
       const chunkAbs = path.join(webDir, ...chunkRel.split('/'))
       assert.equal(fs.existsSync(chunkAbs), true, `缺少页签经典分包：sidecars/deck_pane/web/${chunkRel}`)
       const code = fs.readFileSync(chunkAbs, 'utf8')

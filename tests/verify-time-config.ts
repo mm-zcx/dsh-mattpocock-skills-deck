@@ -77,43 +77,6 @@ interface RefRow {
 }
 const REFERENCES: RefRow[] = [
   // —— 宿主：静态 import 生成常量（别名只改名，不改值） ——
-  { file: 'src/host/versionControl.ts', access: 'RUN_TIMEOUT_MS', gen: 'VC_RUN_TIMEOUT_MS', key: 'vcRunTimeoutMs' },
-  { file: 'src/host/versionControlCheck.ts', access: 'CHECK_CALL_BUDGET_MS', gen: 'VC_CHECK_CALL_BUDGET_MS', key: 'vcCheckCallBudgetMs' },
-  { file: 'src/host/versionControlCheck.ts', access: 'LSFILES_TIMEOUT_MS', gen: 'VC_LSFILES_TIMEOUT_MS', key: 'vcLsFilesTimeoutMs' },
-  { file: 'src/host/versionControlCheck.ts', access: 'REMOTE_TIMEOUT_MS', gen: 'VC_REMOTE_TIMEOUT_MS', key: 'vcRemoteTimeoutMs' },
-  // #1754 T18 远端与同步页：用户显式点「联网查看」时 git ls-remote 的超时（真走网络，与本地 remote -v 那一档分开）。
-  { file: 'src/host/versionControlRemote.ts', access: 'ONLINE_TIMEOUT_MS', gen: 'VC_REMOTE_ONLINE_TIMEOUT_MS', key: 'vcRemoteOnlineTimeoutMs' },
-  // #1776 M4b 远端四条写动作：预检签票、凭票执行，执行那一步单条命令的时限（本地配置动作，与 vcRemoteTimeoutMs 同一档）。
-  { file: 'src/host/versionControlRemote.ts', access: 'WRITE_TIMEOUT_MS', gen: 'VC_REMOTE_WRITE_TIMEOUT_MS', key: 'vcRemoteWriteTimeoutMs' },
-  { file: 'src/host/versionControlWrite.ts', access: 'ADD_TIMEOUT_MS', gen: 'VC_ADD_TIMEOUT_MS', key: 'vcAddTimeoutMs' },
-  { file: 'src/host/versionControlWrite.ts', access: 'COMMIT_TIMEOUT_MS', gen: 'VC_COMMIT_TIMEOUT_MS', key: 'vcCommitTimeoutMs' },
-  { file: 'src/host/versionControlWrite.ts', access: 'PULL_TIMEOUT_MS', gen: 'VC_PULL_TIMEOUT_MS', key: 'vcPullTimeoutMs' },
-  { file: 'src/host/versionControlWrite.ts', access: 'PUSH_TIMEOUT_MS', gen: 'VC_PUSH_TIMEOUT_MS', key: 'vcPushTimeoutMs' },
-  { file: 'src/host/versionControlWrite.ts', access: 'FETCH_TIMEOUT_MS', gen: 'VC_FETCH_TIMEOUT_MS', key: 'vcFetchTimeoutMs' },
-  // #1742 改动页：预检与只读命令、凭票写命令各一个时限键，叶子直接导入生成常量，不再由装配方传数字。
-  { file: 'src/host/versionControlChanges.ts', access: 'VC_CHANGES_READ_TIMEOUT_MS', gen: 'VC_CHANGES_READ_TIMEOUT_MS', key: 'vcChangesReadTimeoutMs' },
-  { file: 'src/host/versionControlChanges.ts', access: 'VC_CHANGES_WRITE_TIMEOUT_MS', gen: 'VC_CHANGES_WRITE_TIMEOUT_MS', key: 'vcChangesWriteTimeoutMs' },
-  // #1760 配置与钩子页：读取叶子导入预检只读超时，执行叶子导入配置写与手动跑钩子两档超时。
-  { file: 'src/host/versionControlConfig.ts', access: 'READ_TIMEOUT_MS', gen: 'VC_CONFIG_READ_TIMEOUT_MS', key: 'vcConfigReadTimeoutMs' },
-  { file: 'src/host/versionControlConfigWrite.ts', access: 'WRITE_TIMEOUT_MS', gen: 'VC_CONFIG_WRITE_TIMEOUT_MS', key: 'vcConfigWriteTimeoutMs' },
-  { file: 'src/host/versionControlConfigWrite.ts', access: 'HOOK_TIMEOUT_MS', gen: 'VC_HOOK_RUN_TIMEOUT_MS', key: 'vcHookRunTimeoutMs' },
-  // #1757 T21 子模块域：预检只读与凭票执行各一档（叶子直接导入生成常量，别名只改名不改值）。
-  { file: 'src/host/versionControlSubmodulesCheck.ts', access: 'READ_TIMEOUT_MS', gen: 'VC_SUBMODULE_READ_TIMEOUT_MS', key: 'vcSubmoduleReadTimeoutMs' },
-  { file: 'src/host/versionControlSubmodulesWrite.ts', access: 'WRITE_TIMEOUT_MS', gen: 'VC_SUBMODULE_WRITE_TIMEOUT_MS', key: 'vcSubmoduleWriteTimeoutMs' },
-  // #1761 诊断页与替换对象：只读查询与预检读同一条时限，凭票执行读另一条；三条都 direct import 生成常量（别名）。
-  { file: 'src/host/versionControlDiagnosticsRead.ts', access: 'READ_TIMEOUT_MS', gen: 'VC_DIAGNOSTICS_READ_TIMEOUT_MS', key: 'vcDiagnosticsReadTimeoutMs' },
-  { file: 'src/host/versionControlDiagnosticsCheck.ts', access: 'READ_TIMEOUT_MS', gen: 'VC_DIAGNOSTICS_READ_TIMEOUT_MS', key: 'vcDiagnosticsReadTimeoutMs' },
-  { file: 'src/host/versionControlDiagnosticsWrite.ts', access: 'WRITE_TIMEOUT_MS', gen: 'VC_DIAGNOSTICS_WRITE_TIMEOUT_MS', key: 'vcDiagnosticsWriteTimeoutMs' },
-  { file: 'src/host/versionControlConflictScene.ts', access: 'VC_CONFLICT_READ_TIMEOUT_MS', gen: 'VC_CONFLICT_READ_TIMEOUT_MS', key: 'vcConflictReadTimeoutMs' },
-  { file: 'src/host/versionControlConflictWrite.ts', access: 'VC_CONFLICT_WRITE_TIMEOUT_MS', gen: 'VC_CONFLICT_WRITE_TIMEOUT_MS', key: 'vcConflictWriteTimeoutMs' },
-  { file: 'src/host/versionControlRebaseScene.ts', access: 'VC_REBASE_READ_TIMEOUT_MS', gen: 'VC_REBASE_READ_TIMEOUT_MS', key: 'vcRebaseReadTimeoutMs' },
-  { file: 'src/host/versionControlRebaseWrite.ts', access: 'VC_REBASE_WRITE_TIMEOUT_MS', gen: 'VC_REBASE_WRITE_TIMEOUT_MS', key: 'vcRebaseWriteTimeoutMs' },
-  // #1750 维护页整仓重写两片叶子各自直接导入的时间常量。
-  { file: 'src/host/versionControlRewriteScene.ts', access: 'VC_REWRITE_READ_TIMEOUT_MS', gen: 'VC_REWRITE_READ_TIMEOUT_MS', key: 'vcRewriteReadTimeoutMs' },
-  { file: 'src/host/versionControlRewriteWrite.ts', access: 'VC_REWRITE_WRITE_TIMEOUT_MS', gen: 'VC_REWRITE_WRITE_TIMEOUT_MS', key: 'vcRewriteWriteTimeoutMs' },
-  // #1758 维护页两片叶子各自直接导入的时间常量。
-  { file: 'src/host/versionControlMaintenanceRead.ts', access: 'VC_MAINTENANCE_READ_TIMEOUT_MS', gen: 'VC_MAINTENANCE_READ_TIMEOUT_MS', key: 'vcMaintenanceReadTimeoutMs' },
-  { file: 'src/host/versionControlMaintenanceWrite.ts', access: 'VC_MAINTENANCE_WRITE_TIMEOUT_MS', gen: 'VC_MAINTENANCE_WRITE_TIMEOUT_MS', key: 'vcMaintenanceWriteTimeoutMs' },
   { file: 'src/refresh/rooms/host/gh-execution.ts', access: 'CALL_BUDGET_MS', gen: 'GIT_CREDENTIAL_CALL_BUDGET_MS', key: 'gitCredentialCallBudgetMs' },
   { file: 'src/refresh/rooms/host/gh-execution.ts', access: 'MIN_BUDGET_MS', gen: 'GIT_CREDENTIAL_MIN_BUDGET_MS', key: 'gitCredentialMinBudgetMs' },
   { file: 'src/refresh/rooms/host/gh-execution.ts', access: 'MAX_BUDGET_MS', gen: 'GIT_CREDENTIAL_MAX_BUDGET_MS', key: 'gitCredentialMaxBudgetMs' },
@@ -173,7 +136,6 @@ const REFERENCES: RefRow[] = [
   { file: 'src/refresh/rooms/host/chain-backoff.ts', access: 'CHAIN_BACKOFF_MS', gen: 'CHAIN_BACKOFF_MS', key: 'chainBackoffMs' },
   { file: 'src/refresh/rooms/host/chain-backoff.ts', access: 'CHAIN_ALL_GREEN_TTL_MS', gen: 'CHAIN_ALL_GREEN_TTL_MS', key: 'chainAllGreenTtlMs' },
   { file: 'src/refresh/rooms/host/chain-backoff.ts', access: 'PREFLIGHT_TTL_MS', gen: 'PREFLIGHT_TTL_MS', key: 'preflightTtlMs' },
-  { file: 'src/host/versionControlCheck.ts', access: 'TICKET_TTL_MS', gen: 'TICKET_TTL_MS', key: 'ticketTtlMs' },
   // —— 宿主早先已是真引用的（第一轮接入，沿用） ——
   { file: 'src/tracker/kernel/outbound-tiers.ts', access: 'READ_TIMEOUT_MS', gen: 'OUTBOUND_READ_TIMEOUT_MS', key: 'outboundReadMs' },
   { file: 'src/tracker/kernel/outbound-tiers.ts', access: 'WRITE_TIMEOUT_MS', gen: 'OUTBOUND_WRITE_TIMEOUT_MS', key: 'outboundWriteMs' },
@@ -207,11 +169,6 @@ const REFERENCES: RefRow[] = [
   { file: 'src/refresh/kernel/host-budget.ts', access: 'FALLBACK_PROBE_INTERVAL_MS', gen: 'FALLBACK_PROBE_INTERVAL_MS', key: 'fallbackProbeIntervalMs' },
   { file: 'src/refresh/kernel/host-budget.ts', access: 'FALLBACK_CALIBRATION_INTERVAL_MS', gen: 'FALLBACK_CALIBRATION_INTERVAL_MS', key: 'fallbackCalibrationIntervalMs' },
   { file: 'src/refresh/contract/tuning-parameters.ts', access: 'TUNING.deckEnsureTimeoutMs', gen: 'DECK_ENSURE_TIMEOUT_MS', key: 'deckEnsureMs' },
-  { file: 'src/shared/version-control/src/write-ticket.ts', access: 'TICKET_TTL_MS', gen: 'TICKET_TTL_MS', key: 'ticketTtlMs' },
-  // —— #1740 长任务通道（规格 #1586 T05）：查询节奏与软取消宽限、强杀等待都住 timeouts.yaml ——
-  { file: 'src/host/versionControlTask.ts', access: 'VC_TASK_POLL_INTERVAL_MS', gen: 'VC_TASK_POLL_INTERVAL_MS', key: 'vcTaskPollIntervalMs' },
-  { file: 'src/host/versionControlTaskRun.ts', access: 'VC_TASK_CANCEL_GRACE_MS', gen: 'VC_TASK_CANCEL_GRACE_MS', key: 'vcTaskCancelGraceMs' },
-  { file: 'src/host/versionControlTaskRun.ts', access: 'VC_TASK_HARD_KILL_MS', gen: 'VC_TASK_HARD_KILL_MS', key: 'vcTaskHardKillGraceMs' },
   { file: 'src/refresh/kernel/index-window-rules.ts', access: 'MAX_WINDOW_MS', gen: 'TRACKER_INDEX_MAX_WINDOW_MS', key: 'trackerIndexMaxWindowMs' },
   { file: 'src/refresh/kernel/index-window-rules.ts', access: 'SKEW_MS', gen: 'TRACKER_INDEX_SKEW_MS', key: 'trackerIndexSkewMs' },
   { file: 'src/shared/tracker/sync.ts', access: 'SYNC.EVAL_GAP_MS', gen: 'SYNC_EVAL_GAP_MS', key: 'syncEvalGapMs' },
@@ -252,7 +209,6 @@ const REFERENCES: RefRow[] = [
   { file: 'src/web/state/sync-controller.ts', access: 'ATTENTION_HEARTBEAT_MS', gen: 'ATTENTION_HEARTBEAT_MS', key: 'attentionHeartbeatMs' },
   { file: 'src/web/state/sync-controller.ts', access: 'SYNC_POLL_GRID_MS', gen: 'SYNC_POLL_GRID_MS', key: 'syncPollGridMs' },
   { file: 'src/web/state/store.ts', access: 'SNAPSHOT_CHANGES_MAX_ROWS', gen: 'SNAPSHOT_CHANGES_MAX_ROWS', key: 'snapshotChangesMaxRows' },
-  { file: 'src/web/features/vc/useVcController.ts', access: 'VC_TASK_POLL_INTERVAL_MS', gen: 'VC_TASK_POLL_INTERVAL_MS', key: 'vcTaskPollIntervalMs' },
   { file: 'src/web/features/skills/useSkillsController.ts', access: 'SKILL_DETAIL_COPIED_FLASH_MS', gen: 'SKILL_DETAIL_COPIED_FLASH_MS', key: 'skillDetailCopiedFlashMs' },
   // #1862 工作区快照库的单写者租约：心跳与过期两个时长，分别出自 config/intervals.yaml 与 config/ttl.yaml。
   { file: 'src/workspace-snapshot/runtime/lease.ts', access: 'LEASE_HEARTBEAT_MS', gen: 'SNAPSHOT_LEASE_HEARTBEAT_MS', key: 'snapshotLeaseHeartbeatMs' },
@@ -330,8 +286,6 @@ const EXEMPTS: ExemptRow[] = [
   // #1889：库里读出来的「这一组上次由回执写入的时刻」，只是拿去做窗口比较，本身不是可调参数；
   // 真正可调的是窗口长度 SNAPSHOT_RECEIPT_PRIORITY_MS（见 REFERENCES，来自 snapshotReceiptPriorityMs）。
   { file: 'src/workspace-snapshot/runtime/ingest.ts', name: 'receiptMs', reason: '库里读出来的时刻（毫秒时间戳），不是可调时长；窗口长度走 SNAPSHOT_RECEIPT_PRIORITY_MS（已登记）' },
-  { file: 'src/shared/version-control/src/parse-log.ts', name: 'aMs', reason: '测量用局部变量（两次读钟的差），不是可调参数' },
-  { file: 'src/shared/version-control/src/parse-log.ts', name: 'cMs', reason: '测量用局部变量（两次读钟的差），不是可调参数' },
   { file: 'src/tracker/detection/backendDecision.ts', name: 'autoMs', reason: '测量用局部变量，不是可调参数' },
   { file: 'src/tracker/detection/detectionService.ts', name: 'nowMs', reason: '读钟时刻（Date.now），不是可调参数' },
   { file: 'src/tracker/rooms/github/transport/client.ts', name: 'elapsedMs', reason: '测量用局部变量（耗时），不是可调参数' },
@@ -355,26 +309,6 @@ const EXEMPTS: ExemptRow[] = [
   { file: 'src/refresh/rooms/host/check-chain-evaluation.ts', name: 'nowMs', reason: '读钟时刻（Date.now），不是可调参数' },
   { file: 'src/refresh/rooms/host/check-chain-evaluation.ts', name: 'waitMs', reason: '透传 backoff 的 verdict 结论，不是输入参数' },
   { file: 'src/host/platformChannel.ts', name: 'timeoutMs', reason: '透传变量，接注入的 TIMEOUT_MS（调用方按已登记的 stepWaitMs 装进来）' },
-  // #1751 贮藏页执行层：时限与读钟都由父文件按已登记参数注入，叶子不写数字。
-  { file: 'src/host/versionControlStash.ts', name: 'timeoutMs', reason: '注入参数，接父文件 TIMEOUT_MS（即 stepWaitMs，已登记），叶子不自留时限' },
-  { file: 'src/host/versionControlStash.ts', name: 'nowMs', reason: '读钟口（测试注入假钟，生产走 Date.now），不是可调时长' },
-  { file: 'src/host/versionControlNote.ts', name: 'nowMs', reason: '读钟口（测试注入假钟，生产走 Date.now），给备注票签有效期用，不是可调时长（#1903）' },
-  { file: 'src/host/versionControlStashTicket.ts', name: 'timeoutMs', reason: '注入参数，接父文件 TIMEOUT_MS（即 stepWaitMs，已登记）；票据层只把时限递给读现场那一步，不自留数字' },
-  // #1748 历史改写执行层：只读与写两档超时由装配壳按已登记参数注入，恢复点里的时刻由调用方给（本文件不读钟）。
-  { file: 'src/host/versionControlUndoCheck.ts', name: 'readTimeoutMs', reason: '注入字段，接的是 VC_UNDO_READ_TIMEOUT_MS（已登记），不是新参数' },
-  { file: 'src/host/versionControlUndoWrite.ts', name: 'writeTimeoutMs', reason: '注入字段，接的是 VC_UNDO_WRITE_TIMEOUT_MS（已登记），不是新参数' },
-  { file: 'src/shared/version-control/src/recovery-point.ts', name: 'atMs', reason: '恢复点里的时刻，由调用方（宿主时钟）给，本文件不读钟，不是可调参数' },
-  // #1750 维护页整仓重写：备份要记录实际耗时（由调用方用起止时刻相减算出），不是可配时长旋钮。
-  { file: 'src/shared/version-control/src/recovery-point.ts', name: 'elapsedMs', reason: '备份实际耗时字段，调用方用起止时刻算，不是可配时长' },
-  { file: 'src/shared/version-control/src/rewrite-ops.ts', name: 'nowMs', reason: '备份路径时间戳用的当前时刻，由调用方传入，本文件不读钟' },
-  // #1758：维护页三处读数与备份跑器里的时间名，都不是新的可调参数。
-  { file: 'src/host/versionControlBackup.ts', name: 'writeTimeoutMs', reason: '函数内局部变量，接的是注入的 writeTimeoutMs 或 VC_MAINTENANCE_WRITE_TIMEOUT_MS（已登记）' },
-  { file: 'src/host/versionControlBackup.ts', name: 'elapsedMs', reason: '备份实际耗时字段，由起止时刻算出来，不是可配时长' },
-  { file: 'src/host/versionControlMaintenanceRead.ts', name: 'mtimeMs', reason: '松散对象文件的修改时刻（fs.stat 读回来的值），不是可调参数' },
-  { file: 'src/host/versionControlRewriteWrite.ts', name: 'elapsedMs', reason: '备份实际耗时（起止时刻相减的派生值），不是可配时长；备份单条命令的超时另有 vcRewriteWriteTimeoutMs' },
-  // #1762 平台段执行层：读钟口由装配壳注入（生产走 Date.now），叶子不写数字。
-  { file: 'src/host/versionControlPlatform.ts', name: 'nowMs', reason: '读钟口（测试注入假钟，生产走 Date.now），不是可调时长' },
-  { file: 'src/host/versionControlPlatformRead.ts', name: 'nowMs', reason: '读钟口（测试注入假钟，生产走 Date.now），不是可调时长' },
   { file: 'src/refresh/rooms/host/chain-coalescing.ts', name: 'nowMs', reason: '测试注钟口（生产用 Date.now），不是可调参数' },
   { file: 'src/refresh/kernel/attention-model.ts', name: 'lingerMs', reason: '注入字段的本地接住（上游是 ACTIVE_LINGER_MS），不是新参数' },
   { file: 'src/refresh/kernel/attention-model.ts', name: 'expiryMs', reason: '注入字段的本地接住（上游是 ATTENTION_EXPIRY_MS），不是新参数' },
@@ -414,27 +348,11 @@ const EXEMPTS: ExemptRow[] = [
   { file: 'src/shared/snapshot-row-fields.ts', name: 'createdAtMs', reason: '库行里的创建时刻（后端给的原始毫秒），只用于格式化与排序，不是可调参数' },
   { file: 'src/shared/snapshot-row-fields.ts', name: 'updatedAtMs', reason: '库行里的更新时刻（后端给的原始毫秒），只用于格式化与排序，不是可调参数' },
   { file: 'src/shared/snapshot-row-fields.ts', name: 'closedAtMs', reason: '库行里的关闭时刻（后端给的原始毫秒），只用于格式化，不是可调参数' },
-  { file: 'src/host/versionControlFirstScreen.ts', name: 'readAtMs', reason: '读钟时刻（这一趟首屏聚合读取是什么时候开始的），不是可调参数' },
-  { file: 'src/host/versionControlSyncCheck.ts', name: 'readAtMs', reason: '读钟时刻（这一趟同步预检是什么时候读的现场），不是可调参数' },
-  // #1756：克隆预检与执行的回包都带自己那一刻的读钟时刻，用来和票据过期对上，不是可调参数。
-  { file: 'src/host/versionControlClone.ts', name: 'readAtMs', reason: '读钟时刻（这一趟克隆预检是什么时候读的现场），不是可调参数' },
-  { file: 'src/host/versionControlClone.ts', name: 'atMs', reason: '读钟时刻（这次克隆执行是什么时候起手的），不是可调参数' },
-  // #1759：迁移与备份的预检与执行也各自带注入的时钟，用来判票据过期与记回包时刻。
-  { file: 'src/host/versionControlMigrateCheck.ts', name: 'nowMs', reason: '读钟函数（宿主注入的时钟，预检签票与回包读钟时刻都从它取），不是可调参数' },
-  { file: 'src/host/versionControlMigrateWrite.ts', name: 'nowMs', reason: '读钟函数（宿主注入的时钟，凭票执行时判票据过期并记回包时刻），不是可调参数' },
   { file: 'src/refresh/rooms/host/probe-handler.ts', name: 'nowMs', reason: '读钟时刻（Date.now），降级探测与校准的窗口判定用，不是可调参数' },
   { file: 'src/host/skillProbe.ts', name: 'SKILL_CACHE_TTL_MS', reason: '函数内局部变量：接线给了正数就听接线的，没给时取中央常量 SKILL_LIST_CACHE_TTL_MS（已登记为 skillListCacheTtlMs）' },
   { file: 'src/host/tracker/snapshot.ts', name: 'snapshotTtl', reason: '透传参数，缺省接 SNAPSHOT_TTL_MS（已登记为 snapshotTtlMs）' },
   { file: 'src/host/tracker/snapshot.ts', name: 'depsTtl', reason: '同上' },
   { file: 'src/host/tracker/snapshot.ts', name: 'workingSetStartedMs', reason: '测量用局部变量（首屏工作集装配的耗时 = 两次读钟的差，进 snapshot.workingSet 日志），不是可调参数' },
-  { file: 'src/host/versionControl.ts', name: 'timeoutMs', reason: '透传参数，缺省接本文件已登记的 RUN_TIMEOUT_MS' },
-  { file: 'src/host/versionControl.ts', name: 'graceMs', reason: '透传参数，缺省接 PROC_GRACE_MS（已登记为 procGraceMs）' },
-  { file: 'src/host/versionControlStash.ts', name: 'timeoutMs', reason: '透传参数，缺省 30000 只为直接调用兜底；装配层注入的 deps.timeoutMs 来自父文件已登记的 RUN_TIMEOUT_MS' },
-  { file: 'src/host/versionControlStash.ts', name: 'nowMs', reason: '读钟时刻（Date.now），不是可调参数' },
-  { file: 'src/host/versionControlStashTicket.ts', name: 'timeoutMs', reason: '透传参数，缺省接装配层注入的 deps.timeoutMs（父文件已登记 RUN_TIMEOUT_MS），不是本文件新增的可调时长' },
-  // #1743 提交页八条能力：两条新电话里的时间名字都是透传或读钟，不是本票新增的可调时长，沿用上面几行的口径。
-  { file: 'src/host/versionControlCommitForm.ts', name: 'timeoutMs', reason: '透传参数，缺省 20000 只为直接调用兜底；装配层注入的 deps.timeoutMs 来自父文件已登记的 RUN_TIMEOUT_MS' },
-  { file: 'src/host/versionControlConfigWrite.ts', name: 'timeoutMs', reason: '按动作二选一：手动跑钩子取已登记的 HOOK_TIMEOUT_MS，其余写动作取已登记的 WRITE_TIMEOUT_MS，本文件不自留数字' },
   { file: 'src/refresh/kernel/index-window-rules.ts', name: 'sinceMs', reason: '算出来的起点时刻（水位减容差），不是可调参数' },
   // —— 2026-10-16 对抗式自查：时间味判据加宽之后第一次被认出来的名字，逐个定性 ——
   { file: 'src/deck/shell/session-workdir.ts', name: 'sleep', reason: '同上，等待函数名' },
@@ -458,8 +376,6 @@ const EXEMPTS: ExemptRow[] = [
   { file: 'src/deck/registration/suggest-steps-register.ts', name: 'waitMs', reason: '派生变量：调用方可传，缺省取 SUGGEST_REGISTER_WAIT_MS（等于已登记的 REGISTER_RETRY_WAIT_MS），不是新参数' },
   { file: 'src/refresh/kernel/write-event-detection.ts', name: 'waitMs', reason: '计划结论里的等待长度字段：0 表示不用等，其它值来自已登记的窗口 / 间隔（mergeWindowMs、probeIntervalMs），不是新参数' },
   { file: 'src/refresh/rooms/host/refusal-messages.ts', name: 'wait', reason: '拼回话用的文案片段（“多久以后可以再试”那一句），不是时长参数' },
-  // —— 原生前端 VC 状态模型 readAtMs ——
-  { file: 'src/web/features/vc/vc-helpers.ts', name: 'readAtMs', reason: '首屏读数回包里的采集时间戳（asNumber(firstScreen.readAtMs, Date.now())），只作展示时刻，不是可调参数' },
   // 名字里带时间词但不是时长：状态对象与函数名。
   // #1627：配额观察器里的测量值与计数——名字带时间词，但值是现场量出来或数出来的，不是可调时长。
   { file: 'src/refresh/rooms/host/quota-observer-types.ts', name: 'oldestWaitMs', reason: '算出来的等待时长（最老一笔排队等了多久），日志字段，不是输入参数' },
@@ -490,6 +406,7 @@ const EXEMPTS: ExemptRow[] = [
   { file: 'src/server/ports/process-port.ts', name: 'timeout', reason: '探测可执行文件 --version 的固定短超时字段（见 PERMANENT 表）' },
   { file: 'src/server/ports/timer-port.ts', name: 'wait', reason: 'TimerPort 参数归一后的局部等待毫秒数（由调用方 ms 传入），不是可调参数' },
   { file: 'src/server/services/shared.ts', name: 'WINDOWS_RENAME_RETRY_DELAYS_MS', reason: 'Windows NTFS 原子重命名锁冲突短重试间隔数组（同 ipc-server）' },
+  { file: 'src/server/services/shell-service.ts', name: 'WINDOWS_RENAME_RETRY_DELAYS_MS', reason: 'Windows NTFS 原子重命名锁冲突短重试间隔数组（回写 host-workspace.json 缓存，同 ipc-server）' },
   { file: 'src/tracker/rooms/gitea/client.ts', name: 'timeout', reason: '透传参数，缺省接 OUTBOUND_PROBE_TIMEOUT_MS（已登记）' },
   { file: 'src/tracker/rooms/gitea/issues/idempotency.ts', name: 'nowMs', reason: '读钟时刻（Date.now），用于扣减已登记的 IDEMPOTENCY_LOOKBACK_MS，不是可调参数' },
   { file: 'src/web/api/client-helpers.ts', name: 'DEFAULT_HEALTH_BACKOFF_MS', reason: 'Web 前端 Sidecar health 轮询默认指数退避阶梯（协议层固定重连节奏）' },
@@ -650,7 +567,7 @@ async function main(): Promise<void> {
   const timeoutSites = (assemblySrc.match(/\bTIMEOUT_MS:\s*\d+/g) || []).length
   const stepWait = timeMod.STEP_WAIT_MS as number
   const stepWaitLitSites = countOccurrences(assemblySrc, 'TIMEOUT_MS: ' + String(stepWait))
-  check(timeoutSites >= 3 && stepWaitLitSites === timeoutSites, 'src/server/assembly.ts 的 TIMEOUT_MS 都与中央 STEP_WAIT_MS (' + stepWait + ') 一致（共 ' + timeoutSites + ' 处）')
+  check(timeoutSites >= 2 && stepWaitLitSites === timeoutSites, 'src/server/assembly.ts 的 TIMEOUT_MS 都与中央 STEP_WAIT_MS (' + stepWait + ') 一致（共 ' + timeoutSites + ' 处）')
   check(!/\bHOST_TIMEOUT_MS\b|\bhostTimeoutMs\b/.test(assemblySrc), 'src/server/assembly.ts 里不再出现已删的 hostTimeoutMs')
   const timeoutsRaw = fs.readFileSync(path.join(ROOT, 'config/timeouts.yaml'), 'utf8')
   check(countOccurrences(timeoutsRaw, 'stepWaitMs:') === 1, 'config/timeouts.yaml 里一步等待只定义一次（stepWaitMs: 出现 ' + countOccurrences(timeoutsRaw, 'stepWaitMs:') + ' 次）')
@@ -771,7 +688,7 @@ async function main(): Promise<void> {
   const fallbackNumRe = /([A-Za-z_$][A-Za-z0-9_$.]*)\s*(\?\?|\|\|)\s*(\d[\d_]*)\b/g
   const ls4 = spawnSync('git', ['ls-files', 'src'], { cwd: ROOT, encoding: 'utf8' })
   check(ls4.status === 0, 'git ls-files 可用（无字面量扫描的前置条件）')
-  const files4 = String(ls4.stdout || '').split('\n').map((s) => s.trim()).filter((s) => /\.(ts|tsx|js)$/.test(s))
+  const files4 = String(ls4.stdout || '').split('\n').map((s) => s.trim()).filter((s) => /\.(ts|tsx|js)$/.test(s) && fs.existsSync(path.join(ROOT, s)))
   for (const file of files4) {
     if (file === 'src/shared/time-config/src/values.ts') continue
     if (file === 'src/web/generated/locale-data.ts' || file === 'src/web/generated/prompt-data.ts') continue
@@ -875,7 +792,7 @@ async function main(): Promise<void> {
   for (const g of [...allGens]) allGens.add(camelOf(g))
   const declRe = /^[ \t]*(?:export\s+)?const\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*[:=]/gm
   const propRe = /([A-Za-z_$][A-Za-z0-9_$]*)\s*:\s*\d[\d_]*(\s*\*\s*\d[\d_]*)*\s*[,}]/g
-  const files = String(ls4.stdout || '').split('\n').map((s) => s.trim()).filter((s) => /\.(ts|tsx|js)$/.test(s))
+  const files = String(ls4.stdout || '').split('\n').map((s) => s.trim()).filter((s) => /\.(ts|tsx|js)$/.test(s) && fs.existsSync(path.join(ROOT, s)))
   let scanned = 0
   for (const file of files) {
     if (file === 'src/shared/time-config/src/values.ts') continue

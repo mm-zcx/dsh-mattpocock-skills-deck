@@ -7,7 +7,7 @@
  *      与 workspace.attention，恢复非零宽高瞬间立即补刷与补报；
  *   3. 主题亮度探针与三层样式契约：#rgb/#rrggbb 与 rgb()/rgba() 派生 data-theme + MutationObserver 实时同步，
  *      tokens.css 零 !important 且 #root 显式声明主字体；
- *   4. 真实 Sidecar HTTP + 禁用 localStorage + 偏好闭环 + 全 6 页签原生切换 + 断连退避健康探测重同步 + 快捷键礼让 + React.lazy；
+ *   4. 真实 Sidecar HTTP + 禁用 localStorage + 偏好闭环 + 全 5 页签原生切换 + 断连退避健康探测重同步 + 快捷键礼让 + React.lazy；
  *   5. window.sidecar.* 原生宿主桥（900ms 超时竞速、replaceArtifactComment 防堆叠、setTabTitle、首行标题新会话）与 i18n。
  */
 
@@ -1399,7 +1399,7 @@ describe('阶段二 #04 原生模块化 Sidecar 前端底座验收测试', () =>
     assert.equal(/import\s+['"][^'"]+\.css['"]/.test(appShellSrc), false, 'AppShell.tsx 不得直接 import *.css')
   })
 
-  it('4. 真实 Sidecar HTTP + 禁用 localStorage 偏好持久化 + 全 6 页签原生懒加载 + 断连退避重连 + 快捷键礼让 + React.lazy', async (t) => {
+  it('4. 真实 Sidecar HTTP + 禁用 localStorage 偏好持久化 + 全 5 页签原生懒加载 + 断连退避重连 + 快捷键礼让 + React.lazy', async (t) => {
     const tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'msd-p2-t4-http-'))
     const dataDir = path.join(tmpRoot, 'plugin-data')
     const homeDir = path.join(tmpRoot, 'home')
@@ -1537,7 +1537,7 @@ describe('阶段二 #04 原生模块化 Sidecar 前端底座验收测试', () =>
     assert.equal(persistedPrefs[webMod.PREF_KEY_AUTO_INLINE_BAR], 'off')
     assert.ok(rootEl.querySelector('aside.ms-pane-bar.is-top'), '侧栏状态条位置应切换至顶部')
 
-    // 切换页签，验证 MapV2 / Skills / Checks / Settings / VC 全 6 页签原生 React.lazy 懒加载，零 TransitionPanel 与零 /legacy 按钮
+    // 切换页签，验证 MapV2 / Skills / Checks / Settings 全 5 页签原生 React.lazy 懒加载，零 TransitionPanel 与零 /legacy 按钮
     await React.act(async () => {
       rootEl.querySelector('[data-tab-id="map-v2"]')?.click()
       await sleep(30)
@@ -1565,16 +1565,10 @@ describe('阶段二 #04 原生模块化 Sidecar 前端底座验收测试', () =>
       await flushMicrotasks(12)
     })
     assert.ok(rootEl.querySelector('[data-feature-tab="settings"]'), 'React.lazy 应渲染设置页签')
-
-    await React.act(async () => {
-      rootEl.querySelector('[data-tab-id="vc"]')?.click()
-      await sleep(30)
-      await flushMicrotasks(12)
-    })
+    assert.equal(rootEl.querySelector('[data-tab-id="vc"]'), null, '已移除 vc 页签，不应出现在顶栏')
     assert.equal(rootEl.querySelector('[data-transition-tab]'), null, '全壳层不得再出现任何 TransitionPanel 过渡面板')
     assert.equal(rootEl.querySelector('[data-testid="legacy-self-btn"]'), null, '壳层不得再包含 /legacy 跳转按钮')
     assert.equal(rootEl.querySelector('[data-testid="legacy-blank-btn"]'), null, '壳层不得再包含新窗口打开经典版按钮')
-    assert.ok(rootEl.querySelector('[data-testid="vc-feature-root"]'), 'React.lazy 应直接渲染原生版本控制页签 VcFeature')
 
     // 验证快捷键礼让：非输入元素上按 Ctrl+B 不被拦截且冒泡到 window
     const shellRoot = rootEl.querySelector('.ms-shell-root')
@@ -1748,13 +1742,13 @@ describe('阶段二 #04 原生模块化 Sidecar 前端底座验收测试', () =>
       assert.equal(relPaths.includes('assets/chunks/tab-skills.js'), true, '应产出双语技能懒加载分包 assets/chunks/tab-skills.js')
       assert.equal(relPaths.includes('assets/chunks/tab-checks.js'), true, '应产出环境检查懒加载分包 assets/chunks/tab-checks.js')
       assert.equal(relPaths.includes('assets/chunks/tab-settings.js'), true, '应产出设置懒加载分包 assets/chunks/tab-settings.js')
-      assert.equal(relPaths.includes('assets/chunks/tab-vc.js'), true, '应产出版本控制懒加载分包 assets/chunks/tab-vc.js')
+      assert.equal(relPaths.includes('assets/chunks/tab-vc.js'), false, '移除 Git 版本管理后不应产出 tab-vc.js')
       assert.equal(
         relPaths.some((p) => p.includes('__esbuild_')),
         false,
         '产出文件名不得包含 __esbuild_ 临时名或内容哈希',
       )
-      assert.equal(bundleRes.chunks.length, 6, '应拆出全部 6 组业务页签经典懒加载分包')
+      assert.equal(bundleRes.chunks.length, 5, '应拆出全部 5 组业务页签经典懒加载分包')
       const indexHtml = await fsp.readFile(path.join(outDir, 'index.html'), 'utf8')
       assert.ok(indexHtml.includes('<script src="/preload.js"></script>'))
       assert.ok(indexHtml.includes('/assets/app.css?v=p2-t4-test'))

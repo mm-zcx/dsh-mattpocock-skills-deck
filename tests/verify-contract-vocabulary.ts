@@ -73,8 +73,6 @@ const KNOWN_UNPRODUCED: Record<string, string> = {
   'src/shared/tracker/chain-types.ts.ACTION_TYPE.OPEN_URL': 'chain-types.ts.ACTION_TYPE.OPEN_URL / 检查项七种标准动作类型之一（旧渲染门禁已随 #06 退役） / src/shared/tracker/check-catalog-views.ts',
   'src/shared/tracker/chain-types.ts.ACTION_TYPES.OPEN_URL': 'chain-types.ts.ACTION_TYPES.OPEN_URL / ACTION_TYPE 别名导出 / src/shared/tracker/check-catalog-views.ts',
   'src/shared/tracker/chain-validate.ts.ACTION_TYPES.OPEN_URL': 'chain-validate.ts.ACTION_TYPES.OPEN_URL / 从 chain-types 透传的动作类型别名 / tests/tracker-contract/sections/chain.ts',
-  'src/shared/version-control/src/config-rules.ts.CONFIG_HOOK_RUN_MIN_VERSION': 'config-rules.ts.CONFIG_HOOK_RUN_MIN_VERSION / Git 2.36.0 最低版本阈值内部比较常量 / tests/verify-1586-config-hooks.ts',
-  'src/shared/version-control/src/stash-rules.ts.STASH_STAGED_MIN_VERSION': 'stash-rules.ts.STASH_STAGED_MIN_VERSION / Git 2.35.0 最低版本阈值内部比较常量 / tests/verify-1586-stash-page.ts',
 }
 
 /**

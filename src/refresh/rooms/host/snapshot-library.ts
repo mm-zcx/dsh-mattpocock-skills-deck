@@ -21,6 +21,7 @@ import type {
   IssueDetailProjection,
   IssueWrite,
   ListProjection,
+  MissingTicket,
   SnapshotCounts,
   SnapshotDiagnostic,
 } from '../../../workspace-snapshot/contract/types.js'
@@ -94,7 +95,8 @@ function textOf(e: unknown): string {
  */
 export async function recordIssueRows(input: RecordIssueRowsInput): Promise<RecordIssueRowsResult> {
   const writes: IssueWrite[] = issueWritesOf(input.rows || [], input.backend)
-  if (!writes.length) return { ok: true, rows: 0, mergeVersion: null }
+  const hasReconcile = Array.isArray(input.completeOpenKeys)
+  if (!writes.length && !hasReconcile) return { ok: true, rows: 0, mergeVersion: null }
   const handle = await handleOf(input)
   if (!handle) return { ok: false, rows: 0, mergeVersion: null, reason: 'unavailable' }
   // 版本门要的是「读开始那一刻」的版本，不是写这一刻的版本；没传才退回当前版本（见输入类型注释）。
@@ -102,32 +104,54 @@ export async function recordIssueRows(input: RecordIssueRowsInput): Promise<Reco
     ? Math.trunc(input.startMergeVersion)
     : handle.getMergeVersion()
   // 整批一个事务：读者在提交前只看得到旧库（WAL），进程被杀则整批回滚。
+  // 当 rows 为空但带着完整开放集对账清单（如 0 条开放工单）时，同样走单事务路径完成核销。
   // write-failed 有界重试（#1935），仍失败才置「本机库落后」并安排重同步。
-  if (input.atomic === true) {
-    const atomicResult = await ingestWithRetry(() => handle.ingest({ startMergeVersion: startVersion, writes }))
+  if (input.atomic === true || !writes.length) {
+    const atomicResult = await ingestWithRetry(() => handle.ingest({
+      startMergeVersion: startVersion,
+      writes,
+      ...(hasReconcile ? { completeOpenKeys: input.completeOpenKeys } : null),
+    }))
     if (!atomicResult.committed) {
       if (atomicResult.reason === 'write-failed') markLibraryBehind(input, 'write-failed')
       return { ok: false, rows: 0, mergeVersion: null, reason: atomicResult.reason }
     }
-    // 一整批行真的写进库了：本机库已经追上后端，落后的状态到此结束（#1935）。
+    // 一整批行（或完整开放集核销）真的写进库了：本机库已经追上后端，落后的状态到此结束（#1935）。
     clearLibraryBehind(input)
-    return { ok: true, rows: writes.length, mergeVersion: atomicResult.mergeVersion }
+    return {
+      ok: true,
+      rows: writes.length,
+      mergeVersion: atomicResult.mergeVersion,
+      ...(atomicResult.reconciledClosed !== undefined ? { reconciledClosed: atomicResult.reconciledClosed } : null),
+    }
   }
   let written = 0
   let mergeVersion: number | null = null
+  let reconciledClosed: number | undefined
   for (let offset = 0; offset < writes.length; offset += SNAPSHOT_WRITE_CHUNK) {
     const chunk = writes.slice(offset, offset + SNAPSHOT_WRITE_CHUNK)
-    const result = await ingestWithRetry(() => handle.ingest({ startMergeVersion: startVersion, writes: chunk }))
+    const isLastChunk = offset + SNAPSHOT_WRITE_CHUNK >= writes.length
+    const result = await ingestWithRetry(() => handle.ingest({
+      startMergeVersion: startVersion,
+      writes: chunk,
+      ...(hasReconcile && isLastChunk ? { completeOpenKeys: input.completeOpenKeys } : null),
+    }))
     if (!result.committed) {
       if (result.reason === 'write-failed') markLibraryBehind(input, 'write-failed')
       return { ok: false, rows: written, mergeVersion, reason: result.reason }
     }
     written += chunk.length
     mergeVersion = result.mergeVersion
+    if (result.reconciledClosed !== undefined) reconciledClosed = result.reconciledClosed
   }
   // 分批全部提交成功：与整批一个事务同一口径，清掉「本机库落后」。
   clearLibraryBehind(input)
-  return { ok: true, rows: written, mergeVersion }
+  return {
+    ok: true,
+    rows: written,
+    mergeVersion,
+    ...(reconciledClosed !== undefined ? { reconciledClosed } : null),
+  }
 }
 
 function lastKnownAtMsOf(projection: ListProjection): number {
@@ -172,6 +196,11 @@ export interface RecordIssueRowsInput extends SnapshotLibraryKey {
    * 分批评只能保证「每一批原子」，保证不了整轮原子。见 #1869 的 1869-02。
    */
   atomic?: boolean
+  /**
+   * 完整可信的开放工作集身份列表（effortId + key）。传数组（含空数组 `[]`）表示允许在
+   * 写库事务末尾核销已不在开放池里的旧 open 行；不传表示列表不完整（截断或降级），严禁核销。
+   */
+  completeOpenKeys?: readonly MissingTicket[]
 }
 
 export interface RecordIssueRowsResult {
@@ -186,6 +215,8 @@ export interface RecordIssueRowsResult {
    * 界面照常显示这一轮的新数据，只是这一趟不落库。
    */
   reason?: string
+  /** 完整开放集对账中被核销为 closed 的旧 open 行数量（仅在传入 completeOpenKeys 时返回）。 */
+  reconciledClosed?: number
 }
 
 export interface SnapshotReplayInput extends SnapshotLibraryKey {

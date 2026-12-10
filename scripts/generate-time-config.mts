@@ -91,67 +91,10 @@ const KEYS: Array<[string, string, string]> = [
   ['gitlabRepoGitMs', 'GITLAB_REPO_GIT_TIMEOUT_MS', 'timeouts'],
   ['gitlabFallbackMs', 'GITLAB_FALLBACK_TIMEOUT_MS', 'timeouts'],
   ['gitlabCreateProjectMs', 'GITLAB_CREATE_PROJECT_TIMEOUT_MS', 'timeouts'],
-  // —— 宿主直调的 git 命令与凭据助手（2026-10-16 全量收拢补）——
-  ['vcRunTimeoutMs', 'VC_RUN_TIMEOUT_MS', 'timeouts'],
-  ['vcCheckCallBudgetMs', 'VC_CHECK_CALL_BUDGET_MS', 'timeouts'],
-  ['vcLsFilesTimeoutMs', 'VC_LSFILES_TIMEOUT_MS', 'timeouts'],
-  ['vcRemoteTimeoutMs', 'VC_REMOTE_TIMEOUT_MS', 'timeouts'],
-  ['vcAddTimeoutMs', 'VC_ADD_TIMEOUT_MS', 'timeouts'],
-  ['vcCommitTimeoutMs', 'VC_COMMIT_TIMEOUT_MS', 'timeouts'],
-  ['vcPullTimeoutMs', 'VC_PULL_TIMEOUT_MS', 'timeouts'],
-  ['vcPushTimeoutMs', 'VC_PUSH_TIMEOUT_MS', 'timeouts'],
-  ['vcFetchTimeoutMs', 'VC_FETCH_TIMEOUT_MS', 'timeouts'],
-  ['vcReadCmdTimeoutMs', 'VC_READ_CMD_TIMEOUT_MS', 'timeouts'],
-  ['vcHeadCallBudgetMs', 'VC_HEAD_CALL_BUDGET_MS', 'timeouts'],
-  ['vcReadCallBudgetMs', 'VC_READ_CALL_BUDGET_MS', 'timeouts'],
-  ['vcLsFilesCallBudgetMs', 'VC_LSFILES_CALL_BUDGET_MS', 'timeouts'],
-  ['vcRemoteListCallBudgetMs', 'VC_REMOTE_LIST_CALL_BUDGET_MS', 'timeouts'],
-  ['vcPrePushCheckCallBudgetMs', 'VC_PRE_PUSH_CHECK_CALL_BUDGET_MS', 'timeouts'],
-  ['vcWriteCallMarginMs', 'VC_WRITE_CALL_MARGIN_MS', 'timeouts'],
-  // #1752 工作树八条：单条写命令的超时（本地操作，不跟远端协商）。
-  ['vcWorktreeOpTimeoutMs', 'VC_WORKTREE_OP_TIMEOUT_MS', 'timeouts'],
-  // #1754 T18 远端与同步页：用户显式点「联网查看」时 git ls-remote 的超时（真走网络，与本地那档分开）。
-  ['vcRemoteOnlineTimeoutMs', 'VC_REMOTE_ONLINE_TIMEOUT_MS', 'timeouts'],
-  // #1776 M4b 远端四条写动作：预检签票后凭票执行，执行那一步单条命令的超时（本地配置动作）。
-  ['vcRemoteWriteTimeoutMs', 'VC_REMOTE_WRITE_TIMEOUT_MS', 'timeouts'],
-  // #1740 长任务通道：进度轮询节奏、软取消宽限、强杀后等待。
-  ['vcTaskPollIntervalMs', 'VC_TASK_POLL_INTERVAL_MS', 'timeouts'],
-  ['vcTaskCancelGraceMs', 'VC_TASK_CANCEL_GRACE_MS', 'timeouts'],
-  ['vcTaskHardKillGraceMs', 'VC_TASK_HARD_KILL_MS', 'timeouts'],
-  // #1742 改动页：预检只读命令与写命令各自的单条超时。
-  ['vcChangesReadTimeoutMs', 'VC_CHANGES_READ_TIMEOUT_MS', 'timeouts'],
-  ['vcChangesWriteTimeoutMs', 'VC_CHANGES_WRITE_TIMEOUT_MS', 'timeouts'],
-  // #1746 分支与标签域：预检只读与凭票执行各一档，都是本地动作。
-  ['vcBranchReadTimeoutMs', 'VC_BRANCH_READ_TIMEOUT_MS', 'timeouts'],
-  ['vcBranchWriteTimeoutMs', 'VC_BRANCH_WRITE_TIMEOUT_MS', 'timeouts'],
-  // #1760 配置与钩子域：预检只读、配置写、手动跑钩子（钩子可能跑分钟级）各一档。
-  ['vcConfigReadTimeoutMs', 'VC_CONFIG_READ_TIMEOUT_MS', 'timeouts'],
-  ['vcConfigWriteTimeoutMs', 'VC_CONFIG_WRITE_TIMEOUT_MS', 'timeouts'],
-  ['vcHookRunTimeoutMs', 'VC_HOOK_RUN_TIMEOUT_MS', 'timeouts'],
-  // #1761 诊断页与替换对象：预检只读与凭票执行各一档，都是本地动作。
-  ['vcDiagnosticsReadTimeoutMs', 'VC_DIAGNOSTICS_READ_TIMEOUT_MS', 'timeouts'],
-  ['vcDiagnosticsWriteTimeoutMs', 'VC_DIAGNOSTICS_WRITE_TIMEOUT_MS', 'timeouts'],
-  // #1756 T20 克隆向导：预检只读与清理各一档；克隆本体走长任务通道，不在这里给超时。
-  ['vcCloneReadTimeoutMs', 'VC_CLONE_READ_TIMEOUT_MS', 'timeouts'],
-  ['vcCloneWriteTimeoutMs', 'VC_CLONE_WRITE_TIMEOUT_MS', 'timeouts'],
-  // #1748 撤销、重置与拣选：预检只读与凭票执行各一档，都是本地动作。
-  ['vcUndoReadTimeoutMs', 'VC_UNDO_READ_TIMEOUT_MS', 'timeouts'],
-  ['vcUndoWriteTimeoutMs', 'VC_UNDO_WRITE_TIMEOUT_MS', 'timeouts'],
-  // #1757 T21 子模块域：预检只读与凭票执行各一档，都是本地动作。
-  ['vcSubmoduleReadTimeoutMs', 'VC_SUBMODULE_READ_TIMEOUT_MS', 'timeouts'],
-  ['vcSubmoduleWriteTimeoutMs', 'VC_SUBMODULE_WRITE_TIMEOUT_MS', 'timeouts'],
-  // #1747 冲突向导：预检只读与凭票执行各一档，都是本地动作。
-  ['vcConflictReadTimeoutMs', 'VC_CONFLICT_READ_TIMEOUT_MS', 'timeouts'],
-  ['vcConflictWriteTimeoutMs', 'VC_CONFLICT_WRITE_TIMEOUT_MS', 'timeouts'],
-  // #1749 变基待办页：预检只读与变基执行各一档。
-  ['vcRebaseReadTimeoutMs', 'VC_REBASE_READ_TIMEOUT_MS', 'timeouts'],
-  ['vcRebaseWriteTimeoutMs', 'VC_REBASE_WRITE_TIMEOUT_MS', 'timeouts'],
-  // #1750 维护页整仓重写：预检只读与前置整仓备份两条命令超时。
-  ['vcRewriteReadTimeoutMs', 'VC_REWRITE_READ_TIMEOUT_MS', 'timeouts'],
-  ['vcRewriteWriteTimeoutMs', 'VC_REWRITE_WRITE_TIMEOUT_MS', 'timeouts'],
-  // #1758 维护页：读数与维护动作各一档（维护动作那一档要盖住整仓备份）。
-  ['vcMaintenanceReadTimeoutMs', 'VC_MAINTENANCE_READ_TIMEOUT_MS', 'timeouts'],
-  ['vcMaintenanceWriteTimeoutMs', 'VC_MAINTENANCE_WRITE_TIMEOUT_MS', 'timeouts'],
+  // —— 追踪器开仓初始化本地 git 提交与推送超时 ——
+  ['gitCommitTimeoutMs', 'GIT_COMMIT_TIMEOUT_MS', 'timeouts'],
+  ['gitPushTimeoutMs', 'GIT_PUSH_TIMEOUT_MS', 'timeouts'],
+  // —— git 凭据安全包装预算（gh-execution.ts 共用）——
   ['gitCredentialCallBudgetMs', 'GIT_CREDENTIAL_CALL_BUDGET_MS', 'timeouts'],
   ['gitCredentialMinBudgetMs', 'GIT_CREDENTIAL_MIN_BUDGET_MS', 'timeouts'],
   ['gitCredentialMaxBudgetMs', 'GIT_CREDENTIAL_MAX_BUDGET_MS', 'timeouts'],
@@ -288,7 +231,6 @@ const KEYS: Array<[string, string, string]> = [
   ['patchMergeWindowMs', 'PATCH_MERGE_WINDOW_MS', 'ttl'],
   ['freshnessYellowMs', 'FRESHNESS_YELLOW_MS', 'ttl'],
   ['freshnessRedMs', 'FRESHNESS_RED_MS', 'ttl'],
-  ['ticketTtlMs', 'TICKET_TTL_MS', 'ttl'],
   ['workspaceStoreTtlMs', 'WORKSPACE_STORE_TTL_MS', 'ttl'],
   ['chainRideMaxAgeMs', 'CHAIN_RIDE_MAX_AGE_MS', 'ttl'],
   ['snapshotTtlMs', 'SNAPSHOT_TTL_MS', 'ttl'],
@@ -324,7 +266,6 @@ const KEYS: Array<[string, string, string]> = [
   ['snapshotProbeMs', 'SNAPSHOT_PROBE_MS', 'ttl'],
   ['storeNoticeDismissMs', 'STORE_NOTICE_DISMISS_MS', 'ttl'],
   ['restFallbackStaleMs', 'REST_FALLBACK_STALE_MS', 'ttl'],
-  ['vcRelativeWindowMs', 'VC_RELATIVE_WINDOW_MS', 'ttl'],
   ['issueDetailConfirmMs', 'ISSUE_DETAIL_CONFIRM_MS', 'ttl'],
   ['issueDetailLocalTtlMs', 'ISSUE_DETAIL_LOCAL_TTL_MS', 'ttl'],
   ['commentResultFlashMs', 'COMMENT_RESULT_FLASH_MS', 'ttl'],

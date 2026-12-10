@@ -24,6 +24,7 @@ export interface MapProfileHeaderProps {
   readonly feedSource: string
   readonly containerActionLabel: string
   readonly hasSourceUrl: boolean
+  readonly archived?: boolean
   readonly onRetry: () => void
   readonly onOpenContainerArchive: () => void
   readonly onOpenContainerSource: () => void
@@ -49,6 +50,7 @@ export function MapProfileHeader({
   feedSource,
   containerActionLabel,
   hasSourceUrl,
+  archived = false,
   onRetry,
   onOpenContainerArchive,
   onOpenContainerSource,
@@ -68,11 +70,12 @@ export function MapProfileHeader({
 
   return (
     <section
-      className={`ms-pixel-card ms-map-header ${isSpec ? 'is-spec' : 'is-map'}`}
+      className={`ms-pixel-card ms-map-header ${isSpec ? 'is-spec' : 'is-map'}${archived ? ' is-archived' : ''}`}
       data-testid="map-v2-profile-header"
       data-container-kind={profile.kind}
+      data-archived={archived ? '1' : '0'}
       style={{
-        borderColor: accentColor,
+        borderColor: archived ? 'var(--ms-border)' : accentColor,
         gap: '8px',
       }}
     >
@@ -91,20 +94,27 @@ export function MapProfileHeader({
               {badgeText}
             </span>
           )}
+          {archived && (
+            <span className="ms-pixel-badge is-archived" data-testid="map-v2-archived-badge">
+              {locale === 'zh' ? '已归档' : 'Archived'}
+            </span>
+          )}
         </div>
 
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
+          {!archived && (
+            <button
+              type="button"
+              className="ms-btn is-active"
+              data-testid="map-v2-container-action-btn"
+              onClick={onTriggerContainerAction}
+            >
+              {containerActionLabel}
+            </button>
+          )}
           <button
             type="button"
-            className="ms-btn is-active"
-            data-testid="map-v2-container-action-btn"
-            onClick={onTriggerContainerAction}
-          >
-            {containerActionLabel}
-          </button>
-          <button
-            type="button"
-            className="ms-btn"
+            className={`ms-btn${archived ? ' is-active' : ''}`}
             data-testid="map-v2-container-archive-btn"
             onClick={onOpenContainerArchive}
           >

@@ -27,12 +27,12 @@ import { normalizeActor } from '../model/normalize.js'
 import { learnGiteaOrigin, looksLikeRepoPath, parseGiteaRepo } from '../repo/identity.js'
 import { requestCreateOrgRepo, requestCreateUserRepo, requestCurrentUser } from '../requests.js'
 import {
+  GIT_COMMIT_TIMEOUT_MS,
   GIT_PROBE_TIMEOUT_MS,
+  GIT_PUSH_TIMEOUT_MS,
   OUTBOUND_READ_TIMEOUT_MS,
   OUTBOUND_WRITE_TIMEOUT_MS,
   PER_OP_TIMEOUT_MS,
-  VC_COMMIT_TIMEOUT_MS,
-  VC_PUSH_TIMEOUT_MS,
 } from '../../../../shared/time-config/src/values.js'
 
 interface ProcResult {
@@ -215,14 +215,14 @@ export async function initProject(
     return failGitea(addRes, 'initProject: git add 执行失败', addRes, apiCtx)
   }
 
-  let commitRes = await git(['commit', '-m', 'initial commit', '--allow-empty'], VC_COMMIT_TIMEOUT_MS)
+  let commitRes = await git(['commit', '-m', 'initial commit', '--allow-empty'], GIT_COMMIT_TIMEOUT_MS)
   if (commitRes.code !== 0) {
     const low = (commitRes.stderr + '\n' + commitRes.stdout).toLowerCase()
     if (/please tell me who you are|user\.name|user\.email|author identity unknown|unable to auto-detect email/.test(low)) {
       // 仅在当前仓库写入局部身份，绝不改写用户全局 git 配置。
       await git(['config', 'user.email', 'dsh@local'], GIT_PROBE_TIMEOUT_MS)
       await git(['config', 'user.name', 'DSH User'], GIT_PROBE_TIMEOUT_MS)
-      commitRes = await git(['commit', '-m', 'initial commit', '--allow-empty'], VC_COMMIT_TIMEOUT_MS)
+      commitRes = await git(['commit', '-m', 'initial commit', '--allow-empty'], GIT_COMMIT_TIMEOUT_MS)
     }
     if (commitRes.code !== 0) {
       return failGitea(commitRes, 'initProject: git commit 执行失败', commitRes, apiCtx)
@@ -300,7 +300,7 @@ export async function initProject(
     )
   }
 
-  const pushRes = await git(['push', '-u', 'origin', 'HEAD'], VC_PUSH_TIMEOUT_MS)
+  const pushRes = await git(['push', '-u', 'origin', 'HEAD'], GIT_PUSH_TIMEOUT_MS)
   if (pushRes.code !== 0) {
     return failGitea(
       pushRes,

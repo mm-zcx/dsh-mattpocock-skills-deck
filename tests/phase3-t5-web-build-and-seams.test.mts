@@ -14,7 +14,7 @@
  *        `Cache-Control: no-cache` + `application/javascript; charset=utf-8`；
  *      - 不重启 Sidecar 就地热覆盖 `tab-map-v2.js` 与 `tab-skills.js`，立即返回新内容且全程零 404。
  *   3. 真实 `AppShell` + 真实 Sidecar 服务端端到端集成：
- *      - 6 页签均直接懒加载原生组件，壳层零 `TransitionPanel` 与零 `/legacy` 跳转入口；
+ *      - 5 页签均直接懒加载原生组件，壳层零 `TransitionPanel` 与零 `/legacy` 跳转入口；
  *      - 从任务板点击第二个探索地图/规格卡片的 `[data-testid="open-map-v2-btn"]`，自动将 `selectedContainerKey` 写入草稿并直跳 `map-v2` 选中对应容器。
  */
 
@@ -40,7 +40,6 @@ const EXPECTED_TAB_CHUNKS = [
   { id: 'skills', file: 'assets/chunks/tab-skills.js' },
   { id: 'checks', file: 'assets/chunks/tab-checks.js' },
   { id: 'settings', file: 'assets/chunks/tab-settings.js' },
-  { id: 'vc', file: 'assets/chunks/tab-vc.js' },
 ] as const
 
 // 注册测试内 .tsx 即时转译钩子，使 Node 24 可直接动态加载 AppShell.tsx 与 React.lazy 业务页签
@@ -859,7 +858,7 @@ const { createSidecarServices } = await import('../src/server/services/index.js'
 const { createWebRouteHandler } = await import('../src/server/http/web-routes.js')
 
 describe('阶段三 #05 壳层接线、任务板直跳地图与经典脚本 5 页签分包终验', () => {
-  it('1. 6 页签经典 IIFE 分包构建校验：零哈希、零 ESM import、注册 __MSD_TABS__ 与零全局强制覆盖样式', async (t) => {
+  it('1. 5 页签经典 IIFE 分包构建校验：零哈希、零 ESM import、注册 __MSD_TABS__ 与零全局强制覆盖样式', async (t) => {
     const webDir = path.join(REPO_ROOT, 'sidecars', 'deck_pane', 'web')
     const webFiles = await listRelFiles(webDir)
 
@@ -913,7 +912,7 @@ describe('阶段三 #05 壳层接线、任务板直跳地图与经典脚本 5 �
       )
     }
 
-    // 验证 buildNativeWebBundle 隔离构建同样输出全部 6 个经典分包
+    // 验证 buildNativeWebBundle 隔离构建同样输出全部 5 个经典分包
     const tempOut = await fsp.mkdtemp(path.join(os.tmpdir(), 'msd-p3-t5-bundle-'))
     t.after(async () => {
       await fsp.rm(tempOut, { recursive: true, force: true }).catch(() => {})
@@ -921,10 +920,10 @@ describe('阶段三 #05 壳层接线、任务板直跳地图与经典脚本 5 �
     const bundleRes = await buildNativeWebBundle({
       rootDir: REPO_ROOT,
       outDir: tempOut,
-      buildId: 'p3-t5-6chunks',
+      buildId: 'p3-t5-5chunks',
       minify: true,
     })
-    assert.equal(bundleRes.chunks.length, 6, 'buildNativeWebBundle 必须精确产出 6 个业务页签分包')
+    assert.equal(bundleRes.chunks.length, 5, 'buildNativeWebBundle 必须精确产出 5 个业务页签分包')
     assert.deepEqual(
       bundleRes.chunks.map((c) => c.path).sort(),
       EXPECTED_TAB_CHUNKS.map((c) => c.file).sort(),
@@ -950,7 +949,7 @@ describe('阶段三 #05 壳层接线、任务板直跳地图与经典脚本 5 �
     }
   })
 
-  it('2. 隔离安装与运行态 6 页签路由、Cache-Control: no-cache 及 tab-map-v2/tab-skills 就地热覆盖零 404', async (t) => {
+  it('2. 隔离安装与运行态 5 页签路由、Cache-Control: no-cache 及 tab-map-v2/tab-skills 就地热覆盖零 404', async (t) => {
     const tempRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'msd-p3-t5-install-'))
     const installTarget = path.join(tempRoot, 'installed-plugin')
     const dataDir = path.join(tempRoot, 'plugin-data')
@@ -968,7 +967,7 @@ describe('阶段三 #05 壳层接线、任务板直跳地图与经典脚本 5 �
       { cwd: REPO_ROOT, encoding: 'utf8', windowsHide: true },
     )
     assert.equal(installRun.status, 0, `install-plugin.mts 失败：${installRun.stdout}\n${installRun.stderr}`)
-    assert.ok(installRun.stdout.includes('6 chunks:'), `安装输出应列出 6 个分包：${installRun.stdout}`)
+    assert.ok(installRun.stdout.includes('5 chunks:'), `安装输出应列出 5 个分包：${installRun.stdout}`)
 
     const installedWebDir = path.join(installTarget, 'sidecars', 'deck_pane', 'web')
     for (const chunk of EXPECTED_TAB_CHUNKS) {
@@ -1022,7 +1021,7 @@ describe('阶段三 #05 壳层接线、任务板直跳地图与经典脚本 5 �
     assert.equal(await skillsHotResp.text(), hotSkillsJs)
   })
 
-  it('3. 真实 AppShell：map-v2/skills/vc 全原生渲染、零 TransitionPanel/零 /legacy 与任务板直跳指定容器', async (t) => {
+  it('3. 真实 AppShell：map-v2/skills 全原生渲染、零 TransitionPanel/零 /legacy 与任务板直跳指定容器', async (t) => {
     const tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'msd-p3-t5-shell-'))
     const dataDir = path.join(tmpRoot, 'plugin-data')
     const homeDir = path.join(tmpRoot, 'home')
@@ -1185,21 +1184,39 @@ describe('阶段三 #05 壳层接线、任务板直跳地图与经典脚本 5 �
     const openMapBtn = betaCard.querySelector('[data-testid="open-map-v2-btn"]')
     assert.ok(openMapBtn, '规格容器卡片上必须提供 data-testid="open-map-v2-btn" 按钮')
 
+    let sawJumpContainerKey = ''
+    const unsubDraft = store.subscribe(() => {
+      const k = store.getWorkspaceDraft(wsDir).selectedContainerKey ?? ''
+      if (k) sawJumpContainerKey = k
+    })
+
     await React.act(async () => {
       openMapBtn.click()
       await sleep(80)
       await flushMicrotasks(16)
     })
+    unsubDraft()
 
     assert.equal(store.getState().view.activeTab, 'map-v2', '点击卡片墙按钮后应切换至 map-v2 页签')
     assert.equal(
-      store.getWorkspaceDraft(wsDir).selectedContainerKey,
+      sawJumpContainerKey,
       `beta-spec:${betaKey}`,
-      '直跳时应将精确容器键写入当前工作区草稿 selectedContainerKey',
+      '直跳时应先将精确容器键写入当前工作区草稿 selectedContainerKey（随后由 map-v2 消费选中）',
     )
     assert.equal(rootEl.querySelector('[data-transition-tab="map-v2"]'), null, 'map-v2 不得再出现过渡面板')
     const mapRoot = rootEl.querySelector('[data-feature-tab="map-v2"]')
     assert.ok(mapRoot, 'map-v2 应直接挂载原生 MapV2Feature 组件')
+    const waitDeadline = Date.now() + 3000
+    while (
+      (!mapRoot.querySelector(`[data-testid="map-v2-card-${betaChildKey}"]`)
+        || !(mapRoot.querySelector('[data-testid="map-v2-profile-title"]')?.textContent ?? '').includes('Beta Spec'))
+      && Date.now() < waitDeadline
+    ) {
+      await React.act(async () => {
+        await sleep(30)
+        await flushMicrotasks(8)
+      })
+    }
     const profileTitle = mapRoot.querySelector('[data-testid="map-v2-profile-title"]')?.textContent ?? ''
     assert.ok(profileTitle.includes('Beta Spec'), `直跳应直接选中 Beta 容器，实际标题：${profileTitle}`)
     assert.ok(
@@ -1218,16 +1235,10 @@ describe('阶段三 #05 壳层接线、任务板直跳地图与经典脚本 5 �
     assert.ok(skillsRoot, 'skills 应直接挂载原生 SkillsFeature 组件')
     assert.equal(skillsRoot.querySelectorAll('[data-skill-name]').length, 27, '原生技能页签应列出全部 27 个技能')
 
-    // 3. 验证 vc 页签已 100% 原生化加载 VcFeature，壳层零 TransitionPanel 与零 /legacy 跳转按钮
-    await React.act(async () => {
-      rootEl.querySelector('[data-tab-id="vc"]')?.click()
-      await sleep(60)
-      await flushMicrotasks(16)
-    })
-    assert.equal(rootEl.querySelector('[data-transition-tab="vc"]'), null, 'vc 不得再出现过渡面板')
+    // 3. 验证全壳层零 vc 页签、零 TransitionPanel 与零 /legacy 跳转按钮
+    assert.equal(rootEl.querySelector('[data-tab-id="vc"]'), null, 'vc 页签应已移除')
     assert.equal(rootEl.querySelector('[data-transition-tab]'), null, '壳层不得保留任何 TransitionPanel')
     assert.equal(rootEl.querySelector('[data-testid="legacy-self-btn"]'), null, '壳层不得出现 /legacy 按钮')
     assert.equal(rootEl.querySelector('[data-testid="legacy-blank-btn"]'), null, '壳层不得出现新窗口打开经典版按钮')
-    assert.ok(rootEl.querySelector('[data-testid="vc-feature-root"]'), 'vc 应直接挂载原生 VcFeature 组件')
   })
 })

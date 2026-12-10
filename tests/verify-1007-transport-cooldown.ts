@@ -236,8 +236,6 @@ async function main(): Promise<void> {
     const gitExecSrc = fs.readFileSync(path.join(ROOT, 'src/refresh/rooms/host/git-execution.ts'), 'utf8')
     check(/service:\s*xpIsGh\s*\?\s*'github'\s*:\s*\(xpIsGlab\s*\?\s*'gitlab'\s*:\s*'gitea'\)/.test(gitExecSrc), '五、自建操作上下文的 execProc 按 gh / glab / tea 分别报服务名（GitHub 冷却不挡 glab/tea）', '')
     check(/waitMs:\s*xpIsGh\s*\?\s*queueTimeoutForTier/.test(gitExecSrc), '五、execProc 把 gh 的排队预算递给闸（glab 不设上限）', '')
-    const vcSrc = fs.readFileSync(path.join(ROOT, 'src/host/versionControl.ts'), 'utf8')
-    check(/withGhLane\(\{[^}]*service:\s*'git'/.test(vcSrc), '五、本地 git 命令拿名额时报 service=git（GitHub 冷却不挡 git）', '')
     const ctlSrc = fs.readFileSync(path.join(ROOT, 'src/refresh/rooms/host/outbound-control.ts'), 'utf8')
     check((ctlSrc.match(/service/g) || []).length >= 3, '五、出站控制面把调用方报的服务名原样转给准入闸', '')
   }

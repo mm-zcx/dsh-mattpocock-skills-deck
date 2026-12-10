@@ -28,7 +28,6 @@
 // 门禁归属: src/tracker/rooms/github/transport/client.ts
 // 门禁归属: src/refresh/rooms/host/gh-execution.ts
 // 门禁归属: src/host/platformChannel.ts
-// 门禁归属: src/host/versionControl.ts
 //
 // 跑法：node --import ./scripts/ts-hook.mts tests/verify-1607-gh-unc-cwd.ts
 import fs from 'node:fs'
@@ -101,11 +100,10 @@ for (const [label, snippet] of MUST_NOT_FLAG) {
   check(findShellLaunch(snippet).length === 0, '一、扫描器不冤枉干净写法：' + label, findShellLaunch(snippet).join('、'))
 }
 
-// 起 gh / git 进程的四处源码（四处都必须走 argv 数组，且不接 shell）。
+// 起 gh 进程的三处源码（三处都必须走 argv 数组，且不接 shell）。
 const SOURCE_FILES: Record<string, string> = {
   ghExecution: 'src/refresh/rooms/host/gh-execution.ts',
   platformChannel: 'src/host/platformChannel.ts',
-  versionControl: 'src/host/versionControl.ts',
   ghClient: 'src/tracker/rooms/github/transport/client.ts',
 }
 const sources: Record<string, string> = {}
@@ -118,7 +116,7 @@ for (const key of Object.keys(SOURCE_FILES)) {
   }
 }
 
-console.log('== 一、四个起进程点：都不经 shell / cmd / powershell，当前目录原样传下去 ==')
+console.log('== 一、三个起进程点：都不经 shell / cmd / powershell，当前目录原样传下去 ==')
 for (const key of Object.keys(sources)) {
   const windows = spawnWindows(sources[key])
   const hits: string[] = []
@@ -131,9 +129,6 @@ check(ghExecWindows.some((w) => /cwd\s*:\s*cwd\b/.test(w)), '一、gh-execution 
 const platformWindows = spawnWindows(sources.platformChannel || '')
 check(platformWindows.some((w) => /argv\s*:/.test(w)), '一、platformChannel 起进程用 argv 数组')
 check(platformWindows.some((w) => /cwd\s*:\s*c\b/.test(w)), '一、platformChannel 把调用方给的当前目录原样传下去（cwd: c）')
-const vcWindows = spawnWindows(sources.versionControl || '')
-check(vcWindows.some((w) => /argv\s*:/.test(w)), '一、versionControl 起 git 用 argv 数组')
-check(vcWindows.some((w) => /cwd\s*:\s*dir\b/.test(w)), '一、versionControl 把 runGit 收到的目录原样传下去（cwd: dir）')
 check(/exec\(\s*'gh'\s*,\s*args\s*,\s*\{\s*cwd\b/.test(sources.ghClient || ''), "一、gh 客户端把当前目录原样交给执行器（exec('gh', args, { cwd, … })）")
 check(!/\bshell\s*:/.test(sources.ghClient || ''), '一、gh 客户端没有给执行器加 shell 选项')
 

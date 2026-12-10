@@ -6,28 +6,39 @@ import * as React from 'react'
 
 import type { LocaleCode } from '../../inline/shared-prefs.js'
 import type { TranslateFn } from '../../shell/i18n.js'
-import type { MapContainerOption } from './map-v2-controller.js'
+import type { MapArchiveViewMode, MapContainerOption } from './map-v2-controller.js'
 
 export interface MapContainerSelectorProps {
   readonly containers: readonly MapContainerOption[]
+  readonly activeCount: number
+  readonly archivedCount: number
+  readonly archiveMode: MapArchiveViewMode
   readonly selectedId: string | null
   readonly locale: LocaleCode
   readonly tr: TranslateFn
   readonly refreshing: boolean
+  readonly onChangeArchiveMode: (mode: MapArchiveViewMode) => void
   readonly onSelectContainer: (id: string) => void
   readonly onRefresh: () => void
 }
 
 export function MapContainerSelector({
   containers,
+  activeCount,
+  archivedCount,
+  archiveMode,
   selectedId,
   locale,
   tr,
   refreshing,
+  onChangeArchiveMode,
   onSelectContainer,
   onRefresh,
 }: MapContainerSelectorProps) {
   const activeContainer = containers.find((c) => c.id === selectedId) ?? containers[0] ?? null
+  const emptyOptionText = archiveMode === 'archived'
+    ? (locale === 'zh' ? '暂无已归档的地图/规格' : 'No archived maps or specs')
+    : (locale === 'zh' ? '暂无进行中的地图/规格' : 'No active maps or specs')
 
   return (
     <div
@@ -35,6 +46,33 @@ export function MapContainerSelector({
       data-testid="map-v2-selector-bar"
       style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}
     >
+      <div
+        className="ms-map-archive-tabs"
+        data-testid="map-v2-archive-tabs"
+        role="group"
+        aria-label={locale === 'zh' ? '容器归档视图切换' : 'Container archive view'}
+        style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+      >
+        <button
+          type="button"
+          className={`ms-btn ${archiveMode === 'active' ? 'is-active' : ''}`}
+          data-testid="map-v2-tab-active"
+          aria-pressed={archiveMode === 'active'}
+          onClick={() => onChangeArchiveMode('active')}
+        >
+          {locale === 'zh' ? `进行中 (${activeCount})` : `In Progress (${activeCount})`}
+        </button>
+        <button
+          type="button"
+          className={`ms-btn ${archiveMode === 'archived' ? 'is-active' : ''}`}
+          data-testid="map-v2-tab-archived"
+          aria-pressed={archiveMode === 'archived'}
+          onClick={() => onChangeArchiveMode('archived')}
+        >
+          {locale === 'zh' ? `已完成归档 (${archivedCount})` : `Archived (${archivedCount})`}
+        </button>
+      </div>
+
       <select
         className="ms-ws-select ms-map-selector"
         data-testid="map-v2-selector"
@@ -43,15 +81,24 @@ export function MapContainerSelector({
         disabled={containers.length === 0}
         onChange={(e) => onSelectContainer(e.target.value)}
       >
-        {containers.map((c) => {
-          const kindLabel = tr(c.kind === 'spec' ? 'type.spec' : 'type.map')
-          const refTag = c.effortId ? `#${c.effortId}/${c.key}` : `#${c.key}`
-          return (
-            <option key={c.id} value={c.id} data-container-kind={c.kind}>
-              {`[${kindLabel}] ${refTag} ${c.title}`}
-            </option>
-          )
-        })}
+        {containers.length === 0 ? (
+          <option value="">{emptyOptionText}</option>
+        ) : (
+          containers.map((c) => {
+            const kindLabel = tr(c.kind === 'spec' ? 'type.spec' : 'type.map')
+            const refTag = c.effortId ? `#${c.effortId}/${c.key}` : `#${c.key}`
+            return (
+              <option
+                key={c.id}
+                value={c.id}
+                data-container-kind={c.kind}
+                data-container-state={c.state}
+              >
+                {`[${kindLabel}] ${refTag} ${c.title}`}
+              </option>
+            )
+          })
+        )}
       </select>
 
       <span className="ms-pixel-num" data-testid="map-v2-container-count">

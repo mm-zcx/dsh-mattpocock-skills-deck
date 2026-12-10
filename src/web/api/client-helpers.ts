@@ -31,6 +31,8 @@ export interface WebApiRequestOptions {
   readonly abortPreviousInDomain?: boolean
   /** 是否附带 X-Sidecar-Background-Poll: 1。 */
   readonly backgroundPoll?: boolean
+  /** 业务动作（如外部会话服务缺省）返回 5xx/runtime_unavailable 时不误判为 Sidecar 断连。 */
+  readonly skipReconnectProbe?: boolean
   readonly headers?: Record<string, string>
   readonly signal?: AbortSignal
 }

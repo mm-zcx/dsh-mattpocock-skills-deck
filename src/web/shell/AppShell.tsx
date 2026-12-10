@@ -32,14 +32,17 @@ import {
   TabErrorBoundary,
   isEditableElement,
 } from './shell-parts.js'
-import type { PromptDeliveryOutcome, SidecarHostBridge } from './sidecar-host.js'
+import {
+  formatConversationPromptWithTitle,
+  type PromptDeliveryOutcome,
+  type SidecarHostBridge,
+} from './sidecar-host.js'
 import {
   LazyBoardFeature,
   LazyChecksFeature,
   LazyMapV2Feature,
   LazySettingsFeature,
   LazySkillsFeature,
-  LazyVcFeature,
 } from './tab-loader.js'
 
 export interface AppShellFeatureOverrides {
@@ -48,7 +51,6 @@ export interface AppShellFeatureOverrides {
   readonly skills?: React.ComponentType<FeatureTabProps>
   readonly checks?: React.ComponentType<FeatureTabProps>
   readonly settings?: React.ComponentType<FeatureTabProps>
-  readonly vc?: React.ComponentType<FeatureTabProps>
 }
 
 export interface AppShellProps {
@@ -110,9 +112,49 @@ export function AppShell({
     async (text: string, opts: DeliverPromptOptions = {}): Promise<PromptDeliveryOutcome> => {
       const targetMode = opts.mode && opts.mode !== 'auto' ? opts.mode : view.prefs.sendMode
       if (targetMode === 'new-session') {
-        const res = await host.startConversation(text, opts.title || opts.label)
-        if (res.ok) flashToast(tr(locale, 'toast.newSessionOpened'))
-        return res
+        const cleanText = String(text || '').trim()
+        if (!cleanText) return { ok: false, via: 'empty' }
+        const targetCwd = (opts.cwd || activeCwd || '').trim()
+        const cleanTitle = (opts.title || opts.label || '').trim() || 'MattSkillsDeck'
+        if (targetCwd) {
+          const res = await api.call(
+            '/api/v1/shell.startConversation',
+            { cwd: targetCwd, message: cleanText, title: cleanTitle },
+            { workspaceScoped: false, domain: 'start-conversation', skipReconnectProbe: true },
+          )
+          if (res.ok) {
+            if (res.data.conversationId) {
+              host.openConversation?.(res.data.conversationId)
+            }
+            flashToast(tr(locale, 'toast.newSessionOpened'))
+            return { ok: true, via: 'new-session', id: res.data.conversationId }
+          }
+
+          const hostCanon = view.hostCwd ? canonicalizeWorkspaceCwd(view.hostCwd) : ''
+          const targetCanon = canonicalizeWorkspaceCwd(targetCwd)
+          const isCrossProjectBlocked =
+            res.error.detail?.reason === 'project_id_not_found'
+            || (Boolean(hostCanon) && hostCanon !== targetCanon)
+
+          if (isCrossProjectBlocked) {
+            const payloadToCopy = formatConversationPromptWithTitle(cleanText, cleanTitle)
+            const copied = host.copyText ? await host.copyText(payloadToCopy) : false
+            flashToast(
+              locale === 'zh'
+                ? (copied
+                    ? '未找到目标项目的会话映射，已复制提示词，避免串台到其他项目'
+                    : '未找到目标项目的会话映射，且复制提示词失败，避免串台到其他项目')
+                : (copied
+                    ? 'Target project conversation mapping not found; prompt copied to avoid cross-project mix-up'
+                    : 'Target project conversation mapping not found; failed to copy prompt'),
+            )
+            return { ok: copied, via: copied ? 'clipboard' : 'failed', error: res.error.message }
+          }
+        }
+
+        const fallback = await host.startConversation(cleanText, cleanTitle)
+        if (fallback.ok) flashToast(tr(locale, 'toast.newSessionOpened'))
+        return fallback
       }
       if (targetMode === 'context') {
         const res = await host.replaceOrAddContext(text, { label: opts.label, cwd: opts.cwd || activeCwd, commentId: opts.commentId })
@@ -123,7 +165,7 @@ export function AppShell({
       if (res.ok) flashToast(res.via === 'clipboard' ? tr(locale, 'toast.copiedFallback') : tr(locale, 'toast.injected'))
       return res
     },
-    [activeCwd, flashToast, host, locale, view.prefs.sendMode],
+    [activeCwd, api, flashToast, host, locale, view.hostCwd, view.prefs.sendMode],
   )
 
   const handleToggleSendMode = async () => {
@@ -210,7 +252,6 @@ export function AppShell({
   const SkillsComp = featureOverrides?.skills ?? LazySkillsFeature
   const ChecksComp = featureOverrides?.checks ?? LazyChecksFeature
   const SettingsComp = featureOverrides?.settings ?? LazySettingsFeature
-  const VcComp = featureOverrides?.vc ?? LazyVcFeature
 
   const tabs: ReadonlyArray<{ readonly id: AppTabId; readonly label: string }> = [
     { id: 'board', label: tr(locale, 'panel.tabList') },
@@ -218,7 +259,6 @@ export function AppShell({
     { id: 'skills', label: tr(locale, 'panel.tabSkills') },
     { id: 'checks', label: tr(locale, 'panel.tabChecks') },
     { id: 'settings', label: tr(locale, 'cfg.status') },
-    { id: 'vc', label: tr(locale, 'panel.tabVersionControl') },
   ]
 
   return (
@@ -308,7 +348,6 @@ export function AppShell({
               {view.activeTab === 'skills' && <SkillsComp {...featureProps} />}
               {view.activeTab === 'checks' && <ChecksComp {...featureProps} />}
               {view.activeTab === 'settings' && <SettingsComp {...featureProps} />}
-              {view.activeTab === 'vc' && <VcComp {...featureProps} />}
             </React.Suspense>
           </TabErrorBoundary>
         )}

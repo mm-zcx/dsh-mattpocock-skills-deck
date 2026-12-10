@@ -46,7 +46,7 @@ type UiDescription = ReturnType<typeof projectUiDescription>
  * #1774：previousSnapshot 是上一趟已知的快照（房间内存缓存里那份），来源不完整时交给编排层
  * 补回上次的容器与子票。为什么由这里传：编排器是每次请求新建的实例，它自己的进程内缓存永远是空的。
  */
-type ComposerOpts = { ifNoneMatch?: string; force?: boolean; previousSnapshot?: unknown; onRows?: (rows: unknown[]) => void }
+type ComposerOpts = { ifNoneMatch?: string; force?: boolean; previousSnapshot?: unknown; onRows?: (rows: unknown[], meta?: { completeOpenKeys?: ReadonlyArray<{ effortId: string; key: string }> }) => void }
 // 编排回包：snapshot 是后端原始快照（交给 upcaseSnapStates 收形）；error.message 是给人看的那句话。
 type Composed = { ok: boolean; error?: { message?: string } | null; snapshot?: unknown; fail?: unknown; notModified?: unknown; status?: unknown; version?: unknown; cached?: unknown }
 type Composer = { composeSnapshot(id: string, repo: RepoRef, ctx: unknown, o: ComposerOpts): Promise<Composed> }
@@ -142,20 +142,16 @@ export function createSessionRefresh(deps: RefreshDeps) {
       // #1893：这一轮取到了几行（回包的 snapshotFetch 进度）；写库那一步会把 refreshRows 清空，
       // 所以条数在收集时单独记，不靠数组长度后算。
       let refreshRowCount = 0
-      const collectRows = function (rows: unknown): void { if (Array.isArray(rows)) { refreshRowCount += rows.length; for (let i = 0; i < rows.length; i += 1) refreshRows.push(rows[i]) } }
+      let refreshOpenKeys: ReadonlyArray<{ effortId: string; key: string }> | undefined
+      const collectRows = function (rows: unknown, meta?: { completeOpenKeys?: ReadonlyArray<{ effortId: string; key: string }> }): void { if (meta && Array.isArray(meta.completeOpenKeys)) refreshOpenKeys = meta.completeOpenKeys.slice(); if (Array.isArray(rows)) { refreshRowCount += rows.length; for (let i = 0; i < rows.length; i += 1) refreshRows.push(rows[i]) } }
       const persistRefreshRows = async function (persistCwd: string, persistBackend: string, persistRepo: RepoRef, startMergeVersion?: number): Promise<void> {
-        if (!refreshRows.length || typeof getSnapshotLibrary !== 'function') return
+        const completeOpenKeys = refreshOpenKeys; refreshOpenKeys = undefined
+        if ((!refreshRows.length && completeOpenKeys === undefined) || typeof getSnapshotLibrary !== 'function') return
         const rows = refreshRows.splice(0, refreshRows.length)
         let lib: any = null
         try { lib = await Promise.resolve(getSnapshotLibrary()) } catch (e) { lib = null }
         if (!lib || typeof lib.recordIssueRows !== 'function') return
-        const result: any = await lib.recordIssueRows(Object.assign({
-          workspaceRoot: persistCwd,
-          backend: String(persistBackend),
-          repoIdentity: String((persistRepo && persistRepo.refId) || ''),
-          rows: rows,
-          atomic: true,
-        }, startMergeVersion === undefined ? null : { startMergeVersion: startMergeVersion }))
+        const result: any = await lib.recordIssueRows(Object.assign({ workspaceRoot: persistCwd, backend: String(persistBackend), repoIdentity: String((persistRepo && persistRepo.refId) || ''), rows: rows, atomic: true }, startMergeVersion === undefined ? null : { startMergeVersion: startMergeVersion }, completeOpenKeys === undefined ? null : { completeOpenKeys: completeOpenKeys }))
         if (result && result.ok === true) return
         const reason = String((result && result.reason) || 'unknown')
         // 只读、开不出库、旧租约挡住本地写，这三种都是这一侧已知的降级，不是「写了一半」：
@@ -379,7 +375,6 @@ export function createSessionRefresh(deps: RefreshDeps) {
         }
         const repo0b = await getRepoKey(cwd)
         // #366 fix: wf.refresh must bypass disk cache short-circuit (force rebuild with fresh generatedMs)
-        void 0;
         const ctx2b = { cwd, platform: await getPlatform(), fs: ctx.get('fs'), exec: function (c: string, a: unknown[], o?: unknown) { if (typeof send !== 'function') return detectionExec(c, a, o, 'refresh'); const isGql = String((a && a[0]) || '') === 'api' && String((a && a[1]) || '').indexOf('graphql') >= 0; return send({ source: 'panel.refresh', kind: 'detail', bucket: isGql ? 'graphql' : 'rest', workspaceKey: cwd }, function () { return detectionExec(c, a, o, 'refresh') }).then(function (r) { return r.result }) } }
         const { createSnapshotComposer: createComposer2 } = await import('../../../host/tracker/snapshot.js')
         // #1446：回退路径也把额度读数带上，否则面板在回退那一趟看不到后端额度状态（主路径见上方的 composerOpts）。

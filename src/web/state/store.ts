@@ -34,7 +34,7 @@ export { canonicalizeWorkspaceCwd, summarizeWorkspaceCounts, type WorkspaceStatu
 
 export type SyncState = 'idle' | 'loading' | 'degraded' | 'reconnecting'
 export type WorkspaceFollowMode = 'follow' | 'pinned'
-export type AppTabId = 'board' | 'map-v2' | 'skills' | 'checks' | 'settings' | 'vc'
+export type AppTabId = 'board' | 'map-v2' | 'skills' | 'checks' | 'settings'
 export type TicketFilterState = 'open' | 'closed' | 'all'
 export type QuickFilterKind = 'all' | 'ready' | 'bug' | 'triage'
 export type ThemeMode = 'light' | 'dark'
@@ -82,6 +82,7 @@ export interface ViewPrivateState {
   readonly byWorkspaceDrafts: Record<string, WorkspaceDraftState>
   readonly connectionStatus: ConnectionStatus
   readonly isPaneVisible: boolean
+  readonly windowFocused: boolean
   readonly theme: ThemeMode
 }
 
@@ -149,6 +150,7 @@ export interface WebClientStore {
   updateWorkspaceDraft(cwd: string, patch: Partial<WorkspaceDraftState>): void
   setConnectionStatus(status: ConnectionStatus): void
   setPaneVisible(visible: boolean): void
+  setWindowFocused(focused: boolean): void
   setTheme(theme: ThemeMode): void
 }
 
@@ -168,6 +170,7 @@ export function createClientStore(options: WebClientStoreOptions = {}): WebClien
       byWorkspaceDrafts: {},
       connectionStatus: 'connected',
       isPaneVisible: options.initialVisible ?? true,
+      windowFocused: true,
       theme: options.initialTheme ?? 'light',
     },
   }
@@ -265,6 +268,16 @@ export function createClientStore(options: WebClientStoreOptions = {}): WebClien
         }))
         return { needsFullRead: false }
       }
+      const hasDeltaItems = Boolean(
+        deltaObj && (
+          (Array.isArray(deltaObj.changed) && deltaObj.changed.length > 0)
+          || (Array.isArray(deltaObj.missing) && deltaObj.missing.length > 0)
+        ),
+      )
+      if (data.changed === true && !hasDeltaItems) {
+        updateBucket(targetCwd, (cur) => ({ ...cur, etag: data.etag ?? cur.etag, syncState: 'loading' }))
+        return { needsFullRead: true }
+      }
       const changedCount = deltaObj && Array.isArray(deltaObj.changed) ? deltaObj.changed.length : 0
       if (!prev || !prev.snapshot || changedCount > SNAPSHOT_CHANGES_MAX_ROWS) {
         updateBucket(targetCwd, (cur) => ({ ...cur, etag: data.etag ?? cur.etag, syncState: 'loading' }))
@@ -323,6 +336,7 @@ export function createClientStore(options: WebClientStoreOptions = {}): WebClien
     },
     setConnectionStatus(connectionStatus) { if (state.view.connectionStatus !== connectionStatus) updateView({ connectionStatus }) },
     setPaneVisible(isPaneVisible) { if (state.view.isPaneVisible !== isPaneVisible) updateView({ isPaneVisible }) },
+    setWindowFocused(windowFocused) { if (state.view.windowFocused !== windowFocused) updateView({ windowFocused }) },
     setTheme(theme) { if (state.view.theme !== theme) updateView({ theme }) },
   }
 }

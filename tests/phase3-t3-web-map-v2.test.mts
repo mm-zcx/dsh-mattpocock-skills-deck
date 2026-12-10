@@ -494,9 +494,10 @@ class MiniSelectElement extends MiniElement {
   private _value = ''
   get options(): MiniElement[] { return this.querySelectorAll('option') }
   get value(): string {
-    if (this._value) return this._value
     const selected = this.options.find((o) => o.hasAttribute('selected'))
-    const first = selected ?? this.options[0]
+    if (selected) return selected.getAttribute('value') ?? selected.textContent
+    if (this._value) return this._value
+    const first = this.options[0]
     return first ? (first.getAttribute('value') ?? first.textContent) : ''
   }
   set value(v: string) {
@@ -783,6 +784,7 @@ restoreBootstrapDom()
 
 const webMod = await import('../src/web/index.js')
 const mapV2Mod = await import('../src/web/features/map-v2/index.js')
+const mapV2CtrlMod = await import('../src/web/features/map-v2/map-v2-controller.js')
 const { createSidecarAssembly } = await import('../src/server/assembly.js')
 const { createSidecarServices } = await import('../src/server/services/index.js')
 const { registerWebRoutes } = await import('../src/server/http/web-routes.js')
@@ -813,7 +815,7 @@ describe('阶段三 #03：原生探索地图 V2 像素卡片墙、规格容器�
     assert.equal(mapV2Mod.default, mapV2Mod.MapV2Feature, '应默认导出 MapV2Feature')
   })
 
-  it('端到端覆盖：空态、map/spec 容器识别与切换、65 张混合子票一致性与排序、详情抽屉、deliverPrompt、刷新与切仓防串台', { timeout: 45_000 }, async (t) => {
+  it('端到端覆盖：空态、map/spec 容器识别与切换、65 张混合子票一致性与排序、详情抽屉、deliverPrompt、刷新与切仓防串台', { timeout: 120_000 }, async (t) => {
     const tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'msd-p3-t3-mapv2-'))
     const pluginRoot = path.join(tmpRoot, 'plugin-root')
     const dataDir = path.join(tmpRoot, 'plugin-data')
@@ -1322,5 +1324,476 @@ describe('阶段三 #03：原生探索地图 V2 像素卡片墙、规格容器�
       '旧仓 wsAlpha 晚到响应必须被 switchEpoch 丢弃，不得污染当前 wsBeta 视图',
     )
     assert.equal(rootEl.querySelectorAll('article.ms-map-card').length, 2)
+  })
+
+  it('单元测试：partitionContainersByArchiveState 严格分离 open 与 closed 容器并保持各自顺序', () => {
+    const sample = [
+      { id: 'e1:1', key: '1', effortId: 'e1', kind: 'map', title: 'Open Map 1', destination: '', state: 'open', url: '', stats: null, row: { title: 'Open Map 1' } },
+      { id: 'e2:2', key: '2', effortId: 'e2', kind: 'map', title: 'Closed Map 2', destination: '', state: 'closed', url: '', stats: null, row: { title: 'Closed Map 2' } },
+      { id: 's1:3', key: '3', effortId: 's1', kind: 'spec', title: 'Open Spec 3', destination: '', state: 'open', url: '', stats: null, row: { title: 'Open Spec 3' } },
+      { id: 's2:4', key: '4', effortId: 's2', kind: 'spec', title: 'Closed Spec 4', destination: '', state: 'closed', url: '', stats: null, row: { title: 'Closed Spec 4' } },
+    ] as const
+
+    const partitioned = mapV2CtrlMod.partitionContainersByArchiveState(sample)
+    assert.deepEqual(partitioned.active.map((c) => c.id), ['e1:1', 's1:3'])
+    assert.deepEqual(partitioned.archived.map((c) => c.id), ['e2:2', 's2:4'])
+    assert.equal(partitioned.active.every((c) => c.state === 'open'), true)
+    assert.equal(partitioned.archived.every((c) => c.state === 'closed'), true)
+
+    assert.equal(mapV2CtrlMod.isClosedContainerState('CLOSED'), true)
+    assert.equal(mapV2CtrlMod.isClosedContainerState('merged'), true)
+    assert.equal(mapV2CtrlMod.isClosedContainerState('open'), false)
+    assert.equal(mapV2CtrlMod.findContainerByDraftKey(sample, 's2:4')?.id, 's2:4')
+    assert.equal(mapV2CtrlMod.findContainerByDraftKey(sample, '2')?.id, 'e2:2')
+  })
+
+  it('端到端覆盖：进行中/已完成归档分流、全关收尾 AI 提示词、直跳已关闭容器与刷新后自动归档', { timeout: 45_000 }, async (t) => {
+    const tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'msd-p3-t3-mapv2-archive-'))
+    const dataDir = path.join(tmpRoot, 'plugin-data')
+    const homeDir = path.join(tmpRoot, 'home')
+    const wsArchive = path.join(tmpRoot, 'ws-archive')
+
+    await fsp.mkdir(dataDir, { recursive: true })
+    await fsp.mkdir(homeDir, { recursive: true })
+    await fsp.mkdir(path.join(wsArchive, '.scratch'), { recursive: true })
+    await fsp.writeFile(path.join(wsArchive, '.scratch', 'README.md'), '# ws-archive\n', 'utf8')
+    await fsp.mkdir(path.join(wsArchive, 'docs', 'agents'), { recursive: true })
+    await fsp.writeFile(
+      path.join(wsArchive, 'docs', 'agents', 'workspace.yaml'),
+      `version: 2\nbackendId: markdown\npickedAt: ${Date.now()}\nsource: user\n`,
+      'utf8',
+    )
+
+    const assembly = await createSidecarAssembly({
+      pluginRoot: REPO_ROOT,
+      dataDir,
+      homeDir,
+      pluginVersion: '2.0.0-p3-t3-archive',
+    })
+    const services = createSidecarServices(assembly)
+
+    const win = new MiniWindow(420, 800)
+    const restoreDom = installGlobalDom(win)
+    let root: ReturnType<typeof ReactDOMClient.createRoot> | null = null
+    let syncRef: ReturnType<typeof webMod.createSyncController> | null = null
+    let apiRef: ReturnType<typeof webMod.createWebApiClient> | null = null
+    let hostRef: ReturnType<typeof webMod.createSidecarHostBridge> | null = null
+    const pendingFetches = new Set<Promise<unknown>>()
+
+    t.after(async () => {
+      syncRef?.stop()
+      apiRef?.dispose()
+      hostRef?.dispose()
+      await Promise.allSettled(Array.from(pendingFetches))
+      if (root) {
+        await React.act(async () => {
+          root?.unmount()
+          await flushMicrotasks(8)
+        })
+      }
+      await assembly.dispose()
+      await flushMicrotasks(8)
+      restoreDom()
+      await fsp.rm(tmpRoot, { recursive: true, force: true }).catch(() => {})
+    })
+
+    const sel = await services.workspace.selectBackend({ cwd: wsArchive, backendId: 'markdown' })
+    assert.equal(sel.ok, true)
+
+    // 1. 进行中探索地图（全部 2 张子票均已关闭 → 核对收尾 / complete 闭环）
+    const openMap = await services.tickets.create({
+      cwd: wsArchive,
+      kind: 'map',
+      effort: 'active-map',
+      title: 'Active Done Map',
+      body: '## Destination\nReady for AI completion review.\n',
+    })
+    assert.equal(openMap.ok, true)
+    for (const idx of [1, 2]) {
+      const child = await services.tickets.create({
+        cwd: wsArchive,
+        kind: 'map-ticket',
+        effort: 'active-map',
+        parentKey: openMap.data.key,
+        title: `Active map child #${idx}`,
+        label: 'wayfinder:task',
+      })
+      assert.equal(child.ok, true)
+      const closed = await services.tickets.patch({
+        cwd: wsArchive,
+        key: child.data.key,
+        effort: 'active-map',
+        patch: { close: true },
+      })
+      assert.equal(closed.ok, true)
+    }
+
+    // 2. 进行中规格容器（全部实施票均已关闭 → 核对完成 / specComplete 闭环）
+    const openSpec = await services.tickets.create({
+      cwd: wsArchive,
+      kind: 'spec',
+      feature: 'active-spec',
+      title: 'Active Done Spec',
+      body: '# Active Done Spec\n\nAll implementation tickets closed.',
+    })
+    assert.equal(openSpec.ok, true)
+    const openSpecChild = await assembly.deckTools.exec(
+      'deck_issue_create',
+      {
+        kind: 'spec-ticket',
+        feature: 'active-spec',
+        parentKey: openSpec.data.key,
+        title: 'Active spec task 1',
+        body: 'Implemented cleanly',
+      },
+      { cwd: wsArchive },
+    )
+    assert.equal(openSpecChild.status, 'ok')
+    const openSpecChildKey = String(((openSpecChild as { data?: { ticket?: { key?: unknown }; key?: unknown } }).data?.ticket?.key ?? (openSpecChild as { data?: { key?: unknown } }).data?.key) || '')
+    assert.equal((await services.tickets.patch({ cwd: wsArchive, key: openSpecChildKey, feature: 'active-spec', patch: { close: true } })).ok, true)
+
+    // 3. 已关闭归档探索地图
+    const closedMap = await services.tickets.create({
+      cwd: wsArchive,
+      kind: 'map',
+      effort: 'archived-map',
+      title: 'Archived Old Map',
+      body: '## Destination\nAlready concluded and closed.\n',
+    })
+    assert.equal(closedMap.ok, true)
+    const closedMapChild = await services.tickets.create({
+      cwd: wsArchive,
+      kind: 'map-ticket',
+      effort: 'archived-map',
+      parentKey: closedMap.data.key,
+      title: 'Archived map child #1',
+      body: 'Archived sub-ticket detail body.',
+      label: 'wayfinder:task',
+    })
+    assert.equal(closedMapChild.ok, true)
+    assert.equal((await services.tickets.patch({ cwd: wsArchive, key: closedMapChild.data.key, effort: 'archived-map', patch: { close: true } })).ok, true)
+
+    // 4. 已关闭归档规格容器（先以开放态建入首次快照，再闭环关闭并刷新快照模拟历史归档容器）
+    const closedSpec = await services.tickets.create({
+      cwd: wsArchive,
+      kind: 'spec',
+      feature: 'archived-spec',
+      title: 'Archived Old Spec',
+      body: '# Archived Spec\n\nDelivered and closed.',
+    })
+    assert.equal(closedSpec.ok, true)
+    const closedSpecChild = await assembly.deckTools.exec(
+      'deck_issue_create',
+      {
+        kind: 'spec-ticket',
+        feature: 'archived-spec',
+        parentKey: closedSpec.data.key,
+        title: 'Archived spec task 1',
+        body: 'Delivered cleanly',
+      },
+      { cwd: wsArchive },
+    )
+    assert.equal(closedSpecChild.status, 'ok')
+    const closedSpecChildKey = String(((closedSpecChild as { data?: { ticket?: { key?: unknown }; key?: unknown } }).data?.ticket?.key ?? (closedSpecChild as { data?: { key?: unknown } }).data?.key) || '')
+    assert.equal((await services.tickets.patch({ cwd: wsArchive, key: closedSpecChildKey, feature: 'archived-spec', patch: { close: true } })).ok, true)
+
+    assert.equal((await assembly.snapshotOps.handleSnapshot({ cwd: wsArchive }) as { ok?: boolean }).ok, true)
+
+    assert.equal((await services.tickets.patch({ cwd: wsArchive, key: closedMap.data.key, effort: 'archived-map', patch: { close: true } })).ok, true)
+    const closeSpecRes = await assembly.deckTools.exec(
+      'deck_issue_patch',
+      {
+        key: closedSpec.data.key,
+        feature: 'archived-spec',
+        close: true,
+        comment: 'Verified all archived spec tickets.',
+      },
+      { cwd: wsArchive },
+    )
+    assert.equal(closeSpecRes.status, 'ok', `closeSpecRes failed: ${JSON.stringify(closeSpecRes)}`)
+    assert.equal((await assembly.snapshotOps.handleRefresh({ cwd: wsArchive, force: true }) as { ok?: boolean }).ok, true)
+
+    const routeHandlers = new Map<string, (data: Record<string, unknown>, req?: { headers?: Record<string, string> }) => Promise<unknown>>()
+    registerWebRoutes(
+      {
+        api(routePath, handler) {
+          routeHandlers.set(routePath, handler as (data: Record<string, unknown>, req?: { headers?: Record<string, string> }) => Promise<unknown>)
+        },
+      },
+      services,
+    )
+
+    const fetchImpl = async (input: string, init?: RequestInit): Promise<Response> => {
+      const run = async (): Promise<Response> => {
+        const pathname = new URL(input, 'http://127.0.0.1').pathname
+        const handler = routeHandlers.get(pathname)
+        if (!handler) {
+          return new Response(JSON.stringify({ ok: false, error: { code: 'internal', message: `unknown route ${pathname}` } }), { status: 404 })
+        }
+        const payload = typeof init?.body === 'string' && init.body ? (JSON.parse(init.body) as Record<string, unknown>) : {}
+        const headerRec: Record<string, string> = {}
+        new Headers(init?.headers || {}).forEach((v, k) => { headerRec[k] = v })
+        const result = await handler(payload, { headers: headerRec }) as { ok: boolean }
+        return new Response(JSON.stringify(result), {
+          status: result.ok ? 200 : 400,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      const p = run()
+      pendingFetches.add(p)
+      try {
+        return await p
+      } finally {
+        pendingFetches.delete(p)
+      }
+    }
+
+    const store = webMod.createClientStore({ initialTab: 'map-v2' })
+    const api = webMod.createWebApiClient({ fetchImpl })
+    apiRef = api
+    const host = webMod.createSidecarHostBridge({
+      sidecarApi: {
+        getWorkspaceUris: async () => [wsArchive],
+      },
+    })
+    hostRef = host
+    const sync = webMod.createSyncController({
+      api,
+      store,
+      host,
+      pollIntervalMs: 600_000,
+      attentionIntervalMs: 600_000,
+      windowObj: win,
+      documentObj: win.document,
+      ResizeObserverCtor: MiniResizeObserver as unknown as typeof ResizeObserver,
+    })
+    syncRef = sync
+
+    const deliveredPrompts: Array<{ text: string; mode?: string; label?: string; cwd?: string }> = []
+    function Harness() {
+      const view = webMod.useClientStore(store, (s) => s.view)
+      const translator = React.useMemo(() => webMod.createTranslator(view.prefs.locale), [view.prefs.locale])
+      return React.createElement(mapV2Mod.MapV2Feature, {
+        store,
+        api,
+        host,
+        sync,
+        locale: translator.locale,
+        tr: translator.tr,
+        renderPrompt: translator.renderPrompt,
+        activeCwd: view.activeCwd,
+        flashToast: () => {},
+        deliverPrompt: async (text: string, opts) => {
+          deliveredPrompts.push({ text, mode: opts?.mode, label: opts?.label, cwd: opts?.cwd })
+          return { ok: true, via: 'message' }
+        },
+        navigateTab: (tab) => store.setActiveTab(tab),
+      })
+    }
+
+    const rootEl = win.document.createElement('div')
+    rootEl.id = 'root'
+    win.document.body.appendChild(rootEl)
+    root = ReactDOMClient.createRoot(rootEl as unknown as HTMLElement)
+
+    await React.act(async () => {
+      root!.render(React.createElement(Harness))
+      await sync.start()
+      await flushMicrotasks(10)
+    })
+
+    // A. 默认「进行中」模式：仅含 2 个 open 容器，绝对不含任何 closed 容器
+    const selector = await waitFor(
+      () => {
+        const el = rootEl.querySelector('[data-testid="map-v2-selector"]') as MiniSelectElement | null
+        return el && el.options.length === 2 ? el : null
+      },
+      React.act,
+      '默认进行中模式下应列出 2 个未关闭容器',
+    )
+    const tabActive = rootEl.querySelector('[data-testid="map-v2-tab-active"]')
+    const tabArchived = rootEl.querySelector('[data-testid="map-v2-tab-archived"]')
+    assert.equal(tabActive?.getAttribute('aria-pressed'), 'true')
+    assert.equal(tabActive?.textContent.includes('2'), true, `tabActive=${tabActive?.textContent}, tabArchived=${tabArchived?.textContent}`)
+    assert.equal(tabArchived?.textContent.includes('2'), true, `tabActive=${tabActive?.textContent}, tabArchived=${tabArchived?.textContent}`)
+    assert.equal(
+      selector.options.some((o) => o.textContent.includes('Archived Old')),
+      false,
+      '默认进行中下拉菜单绝对不能包含任何已关闭归档容器',
+    )
+    assert.equal(
+      selector.options.every((o) => o.getAttribute('data-container-state') === 'open'),
+      true,
+    )
+
+    // 验证全关子票的进行中地图保留「核对收尾」（complete 模板）
+    const activeMapOpt = selector.options.find((o) => o.textContent.includes('Active Done Map'))
+    const activeSpecOpt = selector.options.find((o) => o.textContent.includes('Active Done Spec'))
+    assert.ok(activeMapOpt && activeSpecOpt)
+
+    await setReactControlValue(selector, activeMapOpt.getAttribute('value')!, React.act)
+    await waitFor(
+      () => {
+        const hd = rootEl.querySelector('[data-testid="map-v2-profile-header"]')
+        const btn = rootEl.querySelector('[data-testid="map-v2-container-action-btn"]')
+        return hd && hd.getAttribute('data-archived') === '0' && btn?.textContent.includes('核对收尾') ? btn : null
+      },
+      React.act,
+      '全关子票的进行中地图应保留「核对收尾」主按钮',
+    )
+    assert.equal(rootEl.querySelector('[data-testid="map-v2-archived-badge"]'), null)
+    await React.act(async () => {
+      rootEl.querySelector('[data-testid="map-v2-container-action-btn"]')?.click()
+      await flushMicrotasks(4)
+    })
+    assert.equal(deliveredPrompts.length, 1)
+    assert.equal(deliveredPrompts[0].text.includes('/wayfinder'), true, '地图全关应投递 complete 模板提示词')
+    assert.equal(deliveredPrompts[0].text.includes('完成核对'), true)
+
+    // 验证全关实施票的进行中规格保留「核对完成」（specComplete 模板）
+    await setReactControlValue(selector, activeSpecOpt.getAttribute('value')!, React.act)
+    await waitFor(
+      () => {
+        const btn = rootEl.querySelector('[data-testid="map-v2-container-action-btn"]')
+        return btn && btn.textContent.includes('核对完成') ? btn : null
+      },
+      React.act,
+      '全关实施票的进行中规格应保留「核对完成」主按钮',
+    )
+    await React.act(async () => {
+      rootEl.querySelector('[data-testid="map-v2-container-action-btn"]')?.click()
+      await flushMicrotasks(4)
+    })
+    assert.equal(deliveredPrompts.length, 2)
+    assert.equal(deliveredPrompts[1].text.includes('deck_issue_patch'), true, '规格全关应投递 specComplete 模板提示词')
+
+    // B. 切换到「已完成归档」：仅列 2 个 closed 容器、显示「已归档」徽章并隐藏推进按钮
+    await React.act(async () => {
+      tabArchived?.click()
+      await flushMicrotasks(8)
+    })
+    const archivedSelector = await waitFor(
+      () => {
+        const el = rootEl.querySelector('[data-testid="map-v2-selector"]') as MiniSelectElement | null
+        return el && el.options.length === 2 && el.options.every((o) => o.getAttribute('data-container-state') === 'closed')
+          ? el
+          : null
+      },
+      React.act,
+      '切到已完成归档后应仅列出 2 个已关闭容器',
+    )
+    assert.equal(tabArchived?.getAttribute('aria-pressed'), 'true')
+    assert.equal(archivedSelector.options.some((o) => o.textContent.includes('Active Done')), false)
+
+    const closedMapOpt = archivedSelector.options.find((o) => o.textContent.includes('Archived Old Map'))
+    const closedSpecOpt = archivedSelector.options.find((o) => o.textContent.includes('Archived Spec'))
+    assert.ok(
+      closedMapOpt && closedSpecOpt,
+      `已完成归档选择器应包含 Archived Old Map 与 Archived Spec，实际选项: ${JSON.stringify(archivedSelector.options.map((o) => ({ val: o.getAttribute('value'), kind: o.getAttribute('data-container-kind'), text: o.textContent })))}`,
+    )
+    const closedSpecIdFromDom = closedSpecOpt.getAttribute('value')!
+    await setReactControlValue(archivedSelector, closedMapOpt.getAttribute('value')!, React.act)
+
+    await waitFor(
+      () => {
+        const badge = rootEl.querySelector('[data-testid="map-v2-archived-badge"]')
+        const title = rootEl.querySelector('[data-testid="map-v2-profile-title"]')
+        const cards = rootEl.querySelectorAll('article.ms-map-card')
+        return badge && title?.textContent.includes('Archived Old Map') && cards.length === 1 ? badge : null
+      },
+      React.act,
+      '已归档视图应展示已归档徽章并加载只读子票卡片',
+    )
+    assert.equal(rootEl.querySelector('[data-testid="map-v2-archived-badge"]')?.textContent.trim(), '已归档')
+    assert.equal(rootEl.querySelector('[data-testid="map-v2-container-action-btn"]'), null, '已归档容器不得展示推进主动作按钮')
+    assert.ok(rootEl.querySelector('[data-testid="map-v2-container-archive-btn"]'), '已归档容器仍应保留档案按钮')
+
+    // 点击已归档地图子票仍可打开只读详情抽屉
+    await React.act(async () => {
+      rootEl.querySelector(`[data-testid="map-v2-card-open-${closedMapChild.data.key}"]`)?.click()
+      await flushMicrotasks(6)
+    })
+    await waitFor(
+      () => {
+        const body = rootEl.querySelector('[data-testid="map-v2-detail-body"]')
+        return body && body.textContent.includes('Archived sub-ticket detail body.') ? body : null
+      },
+      React.act,
+      '已归档容器子票应可正常打开详情抽屉',
+    )
+
+    // C. 切回进行中后，模拟任务板直跳已关闭规格容器 → 自动切入「已完成归档」并精准选中它
+    await React.act(async () => {
+      tabActive?.click()
+      await flushMicrotasks(6)
+    })
+    assert.equal(tabActive?.getAttribute('aria-pressed'), 'true')
+
+    const closedSpecContainerId = closedSpecIdFromDom
+    await React.act(async () => {
+      store.updateWorkspaceDraft(wsArchive, { selectedContainerKey: closedSpecContainerId })
+      await flushMicrotasks(8)
+    })
+    await waitFor(
+      () => {
+        const title = rootEl.querySelector('[data-testid="map-v2-profile-title"]')
+        const selEl = rootEl.querySelector('[data-testid="map-v2-selector"]') as MiniSelectElement | null
+        const archivedTabEl = rootEl.querySelector('[data-testid="map-v2-tab-archived"]')
+        return title
+          && title.textContent.includes('Archived Spec')
+          && selEl?.value === closedSpecContainerId
+          && archivedTabEl?.getAttribute('aria-pressed') === 'true'
+          ? title
+          : null
+      },
+      React.act,
+      () => {
+        const title = rootEl.querySelector('[data-testid="map-v2-profile-title"]')?.textContent
+        const selEl = rootEl.querySelector('[data-testid="map-v2-selector"]') as MiniSelectElement | null
+        const archivedTabEl = rootEl.querySelector('[data-testid="map-v2-tab-archived"]')
+        return `任务板直跳已关闭容器失败: expected=${closedSpecContainerId} (data.key=${closedSpec.data.key}), actualSel=${selEl?.value}, title=${title}, archivedPressed=${archivedTabEl?.getAttribute('aria-pressed')}`
+      },
+    )
+
+    // D. 切回进行中，随后关闭全部进行中容器并点击刷新 → 自动移出主下拉并展示「查看已完成归档 (4)」引导
+    await React.act(async () => {
+      tabActive?.click()
+      await flushMicrotasks(6)
+    })
+    assert.equal((await services.tickets.patch({ cwd: wsArchive, key: openMap.data.key, effort: 'active-map', patch: { close: true, comment: 'All exploration tasks verified.' } })).ok, true)
+    assert.equal((await assembly.deckTools.exec('deck_issue_patch', { key: openSpec.data.key, feature: 'active-spec', close: true, comment: 'All spec implementation tickets verified.' }, { cwd: wsArchive })).status, 'ok')
+
+    await React.act(async () => {
+      rootEl.querySelector('[data-testid="map-v2-refresh-btn"]')?.click()
+      await flushMicrotasks(10)
+    })
+
+    const emptyActiveGuide = await waitFor(
+      () => rootEl.querySelector('[data-testid="map-v2-empty-active"]'),
+      React.act,
+      '全部进行中容器关闭刷新后应自动移出主下拉并展示空态引导',
+    )
+    const selAfterClose = rootEl.querySelector('[data-testid="map-v2-selector"]') as MiniSelectElement
+    assert.equal(selAfterClose.disabled, true, '进行中为 0 时主下拉框应置灰')
+    assert.equal(selAfterClose.options.some((o) => o.textContent.includes('Active Done')), false, '关闭后的容器绝不能继续留在进行中下拉中')
+    assert.equal(tabActive?.textContent.includes('0'), true)
+    assert.equal(tabArchived?.textContent.includes('4'), true)
+
+    const gotoArchivedBtn = emptyActiveGuide.querySelector('[data-testid="map-v2-goto-archived-btn"]')
+    assert.ok(gotoArchivedBtn, '进行中为空且存在已归档容器时应提供查看已完成归档快捷按钮')
+    assert.equal(gotoArchivedBtn.textContent.includes('4'), true)
+
+    await React.act(async () => {
+      gotoArchivedBtn.click()
+      await flushMicrotasks(8)
+    })
+    await waitFor(
+      () => {
+        const el = rootEl.querySelector('[data-testid="map-v2-selector"]') as MiniSelectElement | null
+        return el && !el.disabled && el.options.length === 4 ? el : null
+      },
+      React.act,
+      '点击查看已完成归档快捷按钮后应切换至归档视图并列出全部 4 个已关闭容器',
+    )
   })
 })

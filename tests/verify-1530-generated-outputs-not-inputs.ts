@@ -4,7 +4,6 @@
 // 门禁归属: scripts/generate-prompt-config.mts
 // 门禁归属: scripts/generate-locale-config.mts
 // 门禁归属: scripts/generate-md-format-config.mts
-// 门禁归属: scripts/generate-1586-capability-ledger.mts
 //
 // 要守的事（票 #1530 的根因）：构建中段会调用生成器现场写出几份「生成源码」到 src/ 之下。
 // 若生成物缺少派生标记，工具链与人手容易把它当普通输入源码改写，导致下次构建覆盖或摘要漂移。
@@ -57,9 +56,7 @@ const BUILD_PRODUCERS: Producer[] = [
   { script: 'scripts/generate-time-config.mts', files: ['src/shared/time-config/src/values.ts', 'src/shared/time-config/values.d.ts'] },
   { script: 'scripts/generate-md-format-config.mts', files: ['src/tracker/rooms/markdown/format/generated.ts'] },
 ]
-const STANDALONE_PRODUCERS: Producer[] = [
-  { script: 'scripts/generate-1586-capability-ledger.mts', files: ['src/shared/version-control/src/capability-ledger.ts'] },
-]
+const STANDALONE_PRODUCERS: Producer[] = []
 const PRODUCERS: Producer[] = [...BUILD_PRODUCERS, ...STANDALONE_PRODUCERS]
 const GENERATED_FILES: string[] = PRODUCERS.flatMap((p: Producer) => p.files)
 

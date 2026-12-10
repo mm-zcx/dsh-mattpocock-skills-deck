@@ -60,11 +60,10 @@ const GENERATED_FILE: string = path.join(ROOT, WEB_LOCALE_DATA_REL)
 /** 生成器脚本：G 段 spawn 它跑 --check，证明生成物与 YAML 一致。 */
 const GENERATOR_REL: string = 'scripts/generate-locale-config.mts'
 /**
- * 每门语言的词条数下限（棘轮）。今天的实际值是 1030；只许增不许减。
- * 旧门禁的门槛是「value-form 出现次数 > 600」（约 300 条键），随词表增长已经明显偏松，
- * 这里按今天的实际条数钉住，删词条必须显式改这个数字并在提交信息里说清理由。
+ * 每门语言的词条数下限（棘轮）。Wave 2 Track D 移除 Git 版本管理模块及对应 VC 词族/panel.yaml 中的 vc.* 键后，
+ * 实际剩余词条数为 1021；继续按棘轮只许增不许减守住 1020。
  */
-const MIN_KEYS_PER_LANGUAGE: number = 1030
+const MIN_KEYS_PER_LANGUAGE: number = 1020
 /** 生成物里每族段头的形状（生成器与 tests/lib/locale-data.ts 都认这一行，改格式要三处一起改）。 */
 const FAMILY_MARK_RE: RegExp = /^\/\/ ===== family: ([a-z][a-z0-9-]*) \(config\/copy\/([a-z][a-z0-9-]*)\.yaml\) =====$/m
 

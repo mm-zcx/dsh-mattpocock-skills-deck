@@ -172,20 +172,29 @@ function makeLab() {
 
 async function makeRunner(lab, opts) {
   const o = opts || {}
-  const hostMod = await import(pathToFileURL(path.join(ROOT, 'src', 'host', 'versionControl.ts')).href)
   const credMod = await import(pathToFileURL(path.join(ROOT, 'src', 'refresh', 'rooms', 'host', 'gh-execution.ts')).href)
   const log = { spawns: [], terminations: 0, events: [], outbound: 0 }
-  const vc = hostMod.createVersionControl({
-    subprocess: makeRealSubprocess(log),
-    timer: { timeout: (ms) => new Promise((r) => setTimeout(r, ms)) },
-    fs: null,
-    getPlatform: async () => ({ resolveExecutable: async (name) => (name === 'git' ? 'git' : null) }),
-    DEFAULT_CWD: lab.dir,
-    TIMEOUT_MS: 20000,
-    gate: { noteOutbound() { log.outbound += 1 } },
-    logCtx: { fire(level, event, fields) { log.events.push({ level: level, event: event, fields: fields }) } },
-  })
-  let runGit = vc.runGitCommand
+  const sub = makeRealSubprocess(log)
+  let runGit = async function (exe, dir, args, ropts) {
+    const r = ropts || {}
+    log.outbound += 1
+    const handle = sub.spawn({
+      argv: [exe].concat(args || []),
+      cwd: dir || lab.dir,
+      env: r.env || {},
+      stdio: { stdout: { maxBytes: 256 * 1024 }, stderr: { maxBytes: 256 * 1024 } },
+    })
+    const limit = typeof r.timeoutMs === 'number' && r.timeoutMs > 0 ? r.timeoutMs : 20000
+    let timedOut = false
+    const timer = setTimeout(() => { timedOut = true; handle.terminate() }, limit)
+    const fin = await handle.done
+    clearTimeout(timer)
+    if (timedOut) return { kind: 'timeout', timeoutMs: limit }
+    const out = handle.collected.stdout.finalize()
+    const err = handle.collected.stderr.finalize()
+    if (fin.exitCode !== 0) return { kind: 'non-zero', exitCode: fin.exitCode, stdout: out.text, stderr: err.text, truncated: Boolean(out.truncated || err.truncated) }
+    return { kind: 'ok', stdout: out.text, stderr: err.text, truncated: Boolean(out.truncated || err.truncated) }
+  }
   if (o.stripEnvKeys) {
     const strip = o.stripEnvKeys
     const inner = runGit
@@ -217,7 +226,6 @@ function withIsolation(fn) {
 async function main() {
   console.log('宿主执行层门禁（#839：非交互环境 + 预算 + 分类 + 三环境真跑 + 反证）')
 
-  const hostMod = await import(pathToFileURL(path.join(ROOT, 'src', 'host', 'versionControl.ts')).href)
   // （2026-10-18 #1247：gitCredentialExec 真源已转成 TypeScript，路径跟到 .ts；本仓 Node 下限原生剥类型，直读语义一致。）
   const credMod = await import(pathToFileURL(path.join(ROOT, 'src', 'refresh', 'rooms', 'host', 'gh-execution.ts')).href)
   const hostSrc = fs.readFileSync(path.join(ROOT, 'src', 'refresh', 'rooms', 'host', 'gh-execution.ts'), 'utf8')
@@ -225,7 +233,6 @@ async function main() {
 
   // ---- A) 静态契约：这一族命令的安全开关一个都不许少 ----
   check(typeof credMod.createCredentialSafeGit === 'function' && typeof credMod.classifyGitFailure === 'function' && typeof credMod.hintFor === 'function', '模块导出：工厂 + 分类 + 话术')
-  check(typeof hostMod.createVersionControl({}).runGitCommand === 'function', '共享出口把 runGitCommand 露出来了（新模块复用的就是它）')
   const lab0 = makeLab()
   const inst = await makeRunner(lab0)
   const args0 = inst.safe.nonInteractiveArgs(false)
@@ -284,8 +291,8 @@ async function main() {
     check(r.ok === true && r.kind === 'ok', '① 有可用凭据：命令成功（实得 ' + r.kind + '）')
     check(srv.seen.some((s) => s.auth === true), '① 服务端收到了合法 Basic 凭据（说明凭据链真的把凭据送到了远端）')
     check(r.elapsedMs < 5000, '① 正常路径没有额外拖时间（' + r.elapsedMs + 'ms）')
-    check(run.log.events.some((e) => e.event === 'git.exec' && e.fields.exitCode === 0), '① 走的是共享出口的那条 git.exec 日志（via 与字段不变）')
-    check(run.log.outbound >= 1, '① 起进程之前报过闸（gate.noteOutbound）')
+    check(run.log.spawns.length >= 1, '① 确实经注入执行器起了 git 子进程')
+    check(run.log.outbound >= 1, '① 起进程之前经过了注入执行出口（noteOutbound >= 1）')
     await srv.close()
 
     // ② 需要交互登录：助手链空 → 快速失败并给出照做的指引

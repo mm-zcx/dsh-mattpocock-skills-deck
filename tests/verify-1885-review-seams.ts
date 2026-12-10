@@ -64,8 +64,8 @@ function codeOnly(source: string): string {
   const featurePropsRaw = sourceOf('src/web/shell/feature-props.ts')
   const unionLine = /export type AppTabId = ([^\n]+)/.exec(storeRaw)
   const names = unionLine ? (unionLine[1].match(/'[^']+'/g) || []).map((item: string) => item.replace(/'/g, '')) : []
-  check(unionLine !== null && ['board', 'map-v2', 'skills', 'checks', 'settings', 'vc'].every((t) => names.indexOf(t) >= 0),
-    'A1 AppTabId 定义在 src/web/state/store.ts，覆盖全部 6 个原生页签', names)
+  check(unionLine !== null && ['board', 'map-v2', 'skills', 'checks', 'settings'].every((t) => names.indexOf(t) >= 0) && !names.includes('vc'),
+    'A1 AppTabId 定义在 src/web/state/store.ts，覆盖全部 5 个原生页签且无 vc', names)
   check(appShellRaw.indexOf('type AppTabId') >= 0 && shellPartsRaw.indexOf('AppTabId') >= 0 && featurePropsRaw.indexOf('AppTabId') >= 0,
     'A2 壳层组件从 store.ts 导入 AppTabId（不再手写第二份页签联合）')
   check(

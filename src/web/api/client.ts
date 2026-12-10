@@ -191,7 +191,7 @@ export function createWebApiClient(options: WebApiClientOptions = {}): WebApiCli
       }
 
       if (response.status >= 500) {
-        if (!skipReconnectTrigger) scheduleHealthProbe(`http-${response.status}`)
+        if (!skipReconnectTrigger && !reqOpts.skipReconnectProbe) scheduleHealthProbe(`http-${response.status}`)
         return { ok: false, error: normalizeServerError(parsed, response.status) }
       }
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -209,7 +209,7 @@ export function createWebApiClient(options: WebApiClientOptions = {}): WebApiCli
       }
 
       const err = normalizeServerError(env, response.status)
-      if (!skipReconnectTrigger && err.code === 'runtime_unavailable') {
+      if (!skipReconnectTrigger && !reqOpts.skipReconnectProbe && err.code === 'runtime_unavailable') {
         scheduleHealthProbe('runtime-unavailable')
       }
       return { ok: false, error: err }

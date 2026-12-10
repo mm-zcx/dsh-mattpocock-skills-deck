@@ -21,7 +21,7 @@
 // 版本门（按组）、回执优先窗口、行组时间与身份，方便一眼看清「一批要么全进、要么全不进」以及
 // 「哪些组会因为过期被单独跳过」。
 import type { DatabaseSync } from 'node:sqlite'
-import type { IssueWrite, SyncBookkeeping, SyncBookkeepingWrite } from '../contract/types.js'
+import type { IssueWrite, MissingTicket, SyncBookkeeping, SyncBookkeepingWrite } from '../contract/types.js'
 import { SNAPSHOT_RECEIPT_PRIORITY_MS } from '../../shared/time-config/src/values.js'
 import { normalizeReceiptWindowMs, shouldDeferReadGroup } from '../merge/receipt-priority.js'
 import type { ReceiptCompleteness, ReceiptGroupName } from '../merge/receipt-priority.js'
@@ -67,6 +67,8 @@ export interface IngestWritesResult {
    * 供排查解释一次「看起来没变的更新」：后端的更新时间精度有限，同一毫秒里两次写只能按到达顺序判。
    */
   sameSecondTie?: boolean
+  /** 本次完整开放工作集对账中核销为 closed 的旧 open 行数（仅在传入 completeOpenKeys 时提供）。 */
+  reconciledClosed?: number
 }
 
 /**
@@ -75,8 +77,10 @@ export interface IngestWritesResult {
  * kind 缺省是 'read'：读结果要过回执优先窗口。写回执传 'receipt'，它自己就是回执，
  * 不受窗口约束，提交时给每一组盖 receipt_ms（窗口从这个时刻重新算）。
  *
- * 空批（没有任何组表达）直接返回当前版本，不开事务：没有东西可写，bump 版本只会让
- * 别人的 startMergeVersion 提前过期。
+ * 空批（没有任何组表达、没带同步簿记、也没有完整开放集对账）直接返回当前版本，不开事务：
+ * 没有东西可写，bump 版本只会让别人的 startMergeVersion 提前过期。
+ * 若传入了 completeOpenKeys（哪怕本身是空数组 `[]` 且 writes 为空），仍需开事务核销库里已不在
+ * 开放池中的旧 open 行。
  */
 export function ingestWrites(
   db: DatabaseSync,
@@ -85,12 +89,14 @@ export function ingestWrites(
   nowMs: number,
   syncWrite?: SyncBookkeepingWrite | null,
   kind: IngestBatchKind = 'read',
+  completeOpenKeys?: readonly MissingTicket[],
 ): IngestWritesResult {
   const startMergeVersion = normalizeStartMergeVersion(rawStartMergeVersion)
   const expressed = collectExpressedGroups(writes)
-  // 空批：没有行要写、也没有簿记要写，直接回当前版本。什么都不开事务 —— 白占一次写锁不说，
-  // 还会让别人的 startMergeVersion 误以为「有人提交过」。
-  if (expressed.length === 0 && !syncWrite) {
+  const hasReconcile = Array.isArray(completeOpenKeys)
+  // 空批：没有行要写、没有簿记要写、也没有完整开放集对账，直接回当前版本。什么都不开事务 ——
+  // 白占一次写锁不说，还会让别人的 startMergeVersion 误以为「有人提交过」。
+  if (expressed.length === 0 && !syncWrite && !hasReconcile) {
     return { committed: true, mergeVersion: readMergeVersion(db) }
   }
 
@@ -194,31 +200,61 @@ export function ingestWrites(
       }
     }
 
-    // 版本号只由「真的写了行」推进：只写簿记的那一趟不动 merge_version，否则每一拍探测都会让
-    // 别人手里的 startMergeVersion 提前过期。全部组都被窗口挡下时也不动版本：什么都没写。
+    // 版本号只由「真的写了行或核销了已关闭行」推进：只写簿记的那一趟不动 merge_version，
+    // 否则每一拍探测都会让别人手里的 startMergeVersion 提前过期。全部被门挡下时也不动版本。
     const anyApplicable = expressed.some((item) => !isBlocked(blocked, item))
+    const reconcileIds = hasReconcile
+      ? selectReconcileClosedIds(db, writes, blocked, completeOpenKeys, startMergeVersion, nowMs, windowMs, isReceipt, (kindSkipped) => {
+          if (kindSkipped === 'version') skippedGroups += 1
+          else deferredGroups += 1
+        })
+      : []
     let nextVersion = readMergeVersion(db)
     const commentPositions: number[] = []
-    if (expressed.length > 0 && anyApplicable) {
+    if ((expressed.length > 0 && anyApplicable) || reconcileIds.length > 0) {
       nextVersion += 1
-      const bumpChangeVersion = db.prepare('UPDATE issue SET last_change_version = ? WHERE effort_id = ? AND key = ?')
-      const clearTombstone = db.prepare('DELETE FROM issue_tombstone WHERE issue_id = (SELECT issue_id FROM issue WHERE effort_id = ? AND key = ?)')
-      for (const write of writes) {
-        const applied = applyIssueWrite(db, write, nowMs, nextVersion, {
-          isReceipt,
-          blocked: blocked.get(write) || null,
-        })
-        if (applied.receiptPosition !== null) commentPositions.push(applied.receiptPosition)
-        // 一组都没写进去的票不算「变过」：别推它的变化版本，也别清它的墓碑。
-        if (applied.appliedGroups === 0) continue
-        // 这一批写过哪张票，就把它的「最后变化版本」推到这个版本：变化集靠它回答「v12 之后变了哪几行」。
-        bumpChangeVersion.run(nextVersion, write.effortId, write.key)
-        // 重新出现的票把墓碑清掉——墓碑只表达「这一版里它不在」，不是永久判决。
-        // #1885 评审修复：这一笔本身就是「确认不存在」时不能清（刚写进去的墓碑会被自己抹掉）。
-        const expressesRemoval = write.groups.row !== undefined
-          && write.groups.row.completeness === 'complete'
-          && (write.groups.row.value === null || write.groups.row.value === undefined)
-        if (!expressesRemoval) clearTombstone.run(write.effortId, write.key)
+      if (expressed.length > 0 && anyApplicable) {
+        const bumpChangeVersion = db.prepare('UPDATE issue SET last_change_version = ? WHERE effort_id = ? AND key = ?')
+        const clearTombstone = db.prepare('DELETE FROM issue_tombstone WHERE issue_id = (SELECT issue_id FROM issue WHERE effort_id = ? AND key = ?)')
+        for (const write of writes) {
+          const applied = applyIssueWrite(db, write, nowMs, nextVersion, {
+            isReceipt,
+            blocked: blocked.get(write) || null,
+          })
+          if (applied.receiptPosition !== null) commentPositions.push(applied.receiptPosition)
+          // 一组都没写进去的票不算「变过」：别推它的变化版本，也别清它的墓碑。
+          if (applied.appliedGroups === 0) continue
+          // 这一批写过哪张票，就把它的「最后变化版本」推到这个版本：变化集靠它回答「v12 之后变了哪几行」。
+          bumpChangeVersion.run(nextVersion, write.effortId, write.key)
+          // 重新出现的票把墓碑清掉——墓碑只表达「这一版里它不在」，不是永久判决。
+          // #1885 评审修复：这一笔本身就是「确认不存在」时不能清（刚写进去的墓碑会被自己抹掉）。
+          const expressesRemoval = write.groups.row !== undefined
+            && write.groups.row.completeness === 'complete'
+            && (write.groups.row.value === null || write.groups.row.value === undefined)
+          if (!expressesRemoval) clearTombstone.run(write.effortId, write.key)
+        }
+      }
+      if (reconcileIds.length > 0) {
+        // 开放集闭环核销：仅把状态收口为 closed 并推进 row 组章与变化版本，完整保留原行与标签/父子关系，不写墓碑。
+        const closeReconcileRow = db.prepare(
+          `UPDATE issue
+              SET state = 'closed',
+                  updated_at_ms = ?,
+                  closed_at_ms = COALESCE(closed_at_ms, ?),
+                  last_seen_ms = ?,
+                  last_change_version = ?
+            WHERE issue_id = ?`,
+        )
+        const stampReconcileGroup = db.prepare(
+          `UPDATE issue_group
+              SET written_version = ?,
+                  last_queried_ms = ?
+            WHERE issue_id = ? AND group_name = 'row'`,
+        )
+        for (const issueId of reconcileIds) {
+          closeReconcileRow.run(nowMs, nowMs, nowMs, nextVersion, issueId)
+          stampReconcileGroup.run(nextVersion, nowMs, issueId)
+        }
       }
       db.prepare('UPDATE meta SET merge_version = ?, last_write_ms = ? WHERE id = 1')
         .run(nextVersion, nowMs)
@@ -238,6 +274,7 @@ export function ingestWrites(
       ...(deferredGroups > 0 ? { deferredGroups } : null),
       ...(skippedGroups > 0 ? { skippedGroups } : null),
       ...(sameSecondTie ? { sameSecondTie: true } : null),
+      ...(hasReconcile ? { reconciledClosed: reconcileIds.length } : null),
     }
   } catch (error) {
     try { db.exec('ROLLBACK') } catch { /* 事务可能已因约束错误自动回滚 */ }
@@ -312,6 +349,89 @@ function completenessOf(write: IssueWrite, group: IngestGroupName): ReceiptCompl
   }
   const value = (write.groups as Record<string, { completeness?: ReceiptCompleteness } | undefined>)[group]
   return value && value.completeness ? value.completeness : 'complete'
+}
+
+/**
+ * 从当前库里挑出「未墓碑、仍标为 open、但不在本次完整开放工作集里」的 issue_id。
+ *
+ * 必须守住三道边界：
+ *   1. 若本批 writes 里已经要把该行的 row 组直接写成 closed 或墓碑，交由 applyIssueWrite 保留远端时间，不重复覆盖；
+ *   2. 尊重版本门：startMergeVersion 比库里 row.written_version 旧时跳过（避免并发刚重开的票被旧快照核销）；
+ *   3. 尊重回执优先窗口：若该行 row 组刚在窗口内由写回执写入，非回执读批次绝不把它核销回 closed。
+ */
+function selectReconcileClosedIds(
+  db: DatabaseSync,
+  writes: readonly IssueWrite[],
+  blocked: Map<IssueWrite, Set<IngestGroupName>>,
+  completeOpenKeys: readonly MissingTicket[],
+  startMergeVersion: number,
+  nowMs: number,
+  windowMs: number,
+  isReceipt: boolean,
+  onSkip: (kind: 'version' | 'receipt') => void,
+): number[] {
+  const openKeySet = new Set<string>()
+  for (const item of completeOpenKeys) {
+    if (!item || typeof item.key !== 'string' || !item.key) continue
+    openKeySet.add(`${String(item.effortId ?? '')}\u0000${item.key}`)
+  }
+  const expressedRowKeys = new Set<string>()
+  const appliedNonOpenRowKeys = new Set<string>()
+  for (const write of writes) {
+    const writeRow = write.groups.row
+    if (!writeRow) continue
+    const compositeKey = `${write.effortId}\u0000${write.key}`
+    expressedRowKeys.add(compositeKey)
+    if (!isBlocked(blocked, { write, group: 'row' })) {
+      const decision = decideRowMerge(null, writeRow)
+      if (decision.kind === 'remove' || (decision.kind !== 'keep' && String(writeRow.value?.state ?? '').toLowerCase() === 'closed')) {
+        appliedNonOpenRowKeys.add(compositeKey)
+      }
+    }
+  }
+  const openRows = db.prepare(
+    `SELECT i.issue_id AS issue_id, i.effort_id AS effort_id, i.key AS key,
+            g.written_version AS written_version, g.receipt_ms AS receipt_ms
+       FROM issue i
+       JOIN issue_group g ON g.issue_id = i.issue_id AND g.group_name = 'row'
+       LEFT JOIN issue_tombstone t ON t.issue_id = i.issue_id
+      WHERE t.issue_id IS NULL
+        AND LOWER(COALESCE(i.state, '')) = 'open'`,
+  ).all() as Array<{
+    issue_id: number
+    effort_id: string
+    key: string
+    written_version: number | null
+    receipt_ms: number | null
+  }>
+  const out: number[] = []
+  for (const row of openRows) {
+    const compositeKey = `${row.effort_id}\u0000${row.key}`
+    if (openKeySet.has(compositeKey)) continue
+    if (appliedNonOpenRowKeys.has(compositeKey)) continue
+    const writtenVersion = row.written_version === null || row.written_version === undefined
+      ? null
+      : Number(row.written_version)
+    if (isGroupStale(startMergeVersion, writtenVersion)) {
+      if (!expressedRowKeys.has(compositeKey)) onSkip('version')
+      continue
+    }
+    if (!isReceipt) {
+      const receiptAt = row.receipt_ms === null || row.receipt_ms === undefined ? null : Number(row.receipt_ms)
+      if (shouldDeferReadGroup({
+        receiptMs: receiptAt,
+        nowMs,
+        windowMs,
+        group: 'row',
+        completeness: 'complete',
+      })) {
+        if (!expressedRowKeys.has(compositeKey)) onSkip('receipt')
+        continue
+      }
+    }
+    out.push(Number(row.issue_id))
+  }
+  return out
 }
 
 /** 给上层与门禁用：一张票一组都没表达时算空批。 */

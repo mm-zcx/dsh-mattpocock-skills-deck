@@ -83,6 +83,8 @@ export interface SidecarHostBridge {
   setTabTitle(projectName: string | null): void
   openFile(uriOrPath: string): boolean
   openExternal(url: string): boolean
+  openConversation(conversationId: string): boolean
+  copyText?(text: string): Promise<boolean>
   sendMessage(text: string): Promise<PromptDeliveryOutcome>
   replaceOrAddContext(text: string, opts?: ContextCommentOptions): Promise<PromptDeliveryOutcome>
   startConversation(text: string, title?: string): Promise<PromptDeliveryOutcome>
@@ -195,6 +197,21 @@ export function createSidecarHostBridge(options: SidecarHostBridgeOptions = {}):
       } catch {
         return false
       }
+    },
+    openConversation(conversationId) {
+      const clean = String(conversationId || '').trim()
+      if (disposed || !clean || typeof sidecar.ui?.toggleConversation !== 'function') return false
+      try {
+        sidecar.ui.toggleConversation(clean)
+        return true
+      } catch {
+        return false
+      }
+    },
+    async copyText(text) {
+      const clean = String(text || '')
+      if (!clean.trim()) return false
+      return writeClipboard(clean)
     },
     async sendMessage(text) {
       const clean = String(text || '').trim()

@@ -248,6 +248,13 @@ export interface WriteBatch {
    * 给了 expectedGeneration 时，库里世代号对不上就整批丢弃（回 stale），行与簿记都不动。
    */
   sync?: SyncBookkeepingWrite
+  /**
+   * 完整可信的开放工作集身份集合（effortId + key）。
+   * 传数组（包括空数组 `[]`）表示本次列表完整未截断且未降级，允许将库里未墓碑、当前仍为 open
+   * 但不在该集合中的旧行核销为 closed（保留原行与标签/父子关系，不写墓碑），同时受版本门与
+   * 回执优先窗口保护；不传或传 undefined 表示列表不完整（截断或降级），严禁执行开放集核销。
+   */
+  completeOpenKeys?: readonly MissingTicket[]
 }
 
 export interface IngestSuccess {
@@ -268,6 +275,8 @@ export interface IngestSuccess {
    * 全部组都被跳过时这一批仍然 committed:true、版本不前进 —— 因为什么都没写，没有「变化」可言。
    */
   skippedGroups?: number
+  /** 本次完整开放工作集对账中被核销为 closed 的旧 open 行数量（仅在执行了核销且大于 0 或传入完整集合时提供）。 */
+  reconciledClosed?: number
   /**
    * 这一批写回执里，有哪一张票的更新时间与库里持平（#1931）。只表示「按到达序写了」这一件事，
    * 供排查解释一次看起来没变的更新：后端的更新时间精度有限，同一毫秒里两次写只能按到达顺序判。

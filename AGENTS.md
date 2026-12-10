@@ -57,7 +57,7 @@ Single-context layout — root `GLOSSARY.md` plus `docs/adr/`. See `docs/agents/
 
 本仓库手写源码已全面完成 TypeScript 化，核心架构由**新三树**（`src/server/`、`src/mcp/`、`src/web/`）、**四棵领域内核树**（`src/tracker/`、`src/workspace-snapshot/`、`src/refresh/`、`src/deck/`）、**共享契约与纯计算层**（`src/shared/`，含 `src/shared/api-contract/`）以及去壳后的原生宿主业务与 Git 层（`src/host/`）组成。
 
-1. 新增手写代码一律写 `.ts` / `.tsx` / `.mts`，不再新增手写 `.js`；同步确保文件落在对应 `tsconfig` 覆盖范围内（全仓 19 份 `tsconfig`，由 `npm run typecheck` 核验 100% 覆盖与手写 JS 基线零增长）。
+1. 新增手写代码一律写 `.ts` / `.tsx` / `.mts`，不再新增手写 `.js`；同步确保文件落在对应 `tsconfig` 覆盖范围内（全仓 18 份 `tsconfig`，由 `npm run typecheck` 核验 100% 覆盖与手写 JS 基线零增长）。
 2. 严守 `.dependency-cruiser.ts` 22 条架构铁律（由 `npm run verify:deps` 守护）：`src/mcp/` 禁引领域内核与后端服务，`src/web/` 禁引后端/领域与 `node:*`，`src/server/assembly.ts` 为唯一装配点，四后端房间物理隔离且禁引第三方包。
 3. 公开函数、类型、关键分支用中文完整句写清为什么、什么约定不能改、什么反例，不要复述类型名。样板看 `src/shared/label-color/src/colors.ts` 开头。
 4. 涉及进程、持久化或时间边界的新增逻辑，遵守下一节「日志埋点纪律」。
@@ -66,19 +66,19 @@ Single-context layout — root `GLOSSARY.md` plus `docs/adr/`. See `docs/agents/
 
 本地验证必须使用 **Node 24.15 及以上版本**（内置 `node:sqlite`、同步 `module.registerHooks()` 与原生 TypeScript 类型剥离）。日常开发与提交前按两级验证链执行：
 
-- **构建与本地安装**：`npm run build`（纯 5 步 esbuild 管线：中央 YAML 配置生成 → 无状态薄 MCP 代理 `dist/mcp-server.mjs` → 2 个对话内联 MCP App → 唯一 Sidecar 守护进程 `sidecars/deck_pane/main.mjs` → 6 页签零内容哈希经典 IIFE 前端分包 `sidecars/deck_pane/web/`）；`npm run install:local` 安装到 `~/.gemini/config/plugins/mattpocock-skills-deck`。纯前端改动构建安装后直接刷新右侧面板即热更新生效，零 404；如改动了 `main.mjs` 或新增静态路由，需重新启用插件或重启一次 Antigravity。
+- **构建与本地安装**：`npm run build`（纯 5 步 esbuild 管线：中央 YAML 配置生成 → 无状态薄 MCP 代理 `dist/mcp-server.mjs` → 2 个对话内联 MCP App → 唯一 Sidecar 守护进程 `sidecars/deck_pane/main.mjs` → 5 页签零内容哈希经典 IIFE 前端分包 `sidecars/deck_pane/web/`）；`npm run install:local` 安装到 `~/.gemini/config/plugins/mattpocock-skills-deck`。纯前端改动构建安装后直接刷新右侧面板即热更新生效，零 404；如改动了 `main.mjs` 或新增静态路由，需重新启用插件或重启一次 Antigravity。
 - **快链开发档**：`npm test`（运行 `tests/antigravity-mcp.test.mts`、Gitea 四套单测、阶段一至四全部端到端测试及 `phase4-t6-zero-legacy-audit.test.mts` 零旧壳审计）。单扇抽查可直跑 `node --import ./scripts/ts-hook.mts tests/你的测试.ts`。
 - **核心领域全量档（提交与合并前必跑）**：
-  - `npm run typecheck`（19 份 `tsconfig` 严格类型与覆盖率检查）；
+  - `npm run typecheck`（18 份 `tsconfig` 严格类型与覆盖率检查）；
   - `npm run verify:deps`（22 条架构依赖图铁律检查）；
-  - `npm run verify:domain`（8 路并发运行 `tests/domain-gates-manifest.json` 登记的全部 430 扇核心领域门禁 + 38 份支撑模块，附 `GATE-RESULT` 校验与并发争抢串行复核，要求 0 失败）。
+  - `npm run verify:domain`（8 路并发运行 `tests/domain-gates-manifest.json` 登记的全部 396 扇核心领域门禁 + 34 份支撑模块，附 `GATE-RESULT` 校验与并发争抢串行复核，要求 0 失败）。
 
 ### 测试直载 `.ts` 与可剥离 TypeScript 约定
 
 1. `scripts/ts-hook.mts` 通过同步 `module.registerHooks()` 将源码与测试中的相对 `.js` 说明符自动解析至同目录 `.ts` / `.tsx` / `.mts`（同名源码不存在时原样交还 Node）。`npm test` 与 `npm run verify:domain` 会自动挂载该钩子。
 2. **装包守卫分两处**：npm 靠 `.npmrc` 的 `engine-strict=true`，pnpm 靠 `pnpm-workspace.yaml` 的 `engineStrict: true`，对应根 `package.json` 的 `engines.node`（`"^22.22.2 || ^24.15.0 || >=26.0.0"`）；本地跑验证链统一要求 Node 24.15+。
 3. **测试侧只能写可剥离的 TypeScript**：禁止在源码与测试中使用 `enum` 或构造函数参数属性（`constructor(private x: T)`），否则 Node 类型剥离模式会报 `ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX`。
-4. **桌面端 `plugin://` 协议经典脚本铁律**：Antigravity 桌面端将 Sidecar 面板托管在 Electron 自定义协议 `plugin://` 下，Chromium 会拦截 `<script type="module">` 与 ESM `import`。因此 `sidecars/deck_pane/web/` 必须始终保持零 `type="module"`、零内容哈希的经典 IIFE 6 页签懒加载分包（主入口 `assets/app.js` 在 `window.__MSD_RUNTIME__` 暴露单例 React，各页签分包 `assets/chunks/tab-{board,map-v2,skills,checks,settings,vc}.js` 按需 `<script src>` 注入并注册至 `window.__MSD_TABS__`）。
+4. **桌面端 `plugin://` 协议经典脚本铁律**：Antigravity 桌面端将 Sidecar 面板托管在 Electron 自定义协议 `plugin://` 下，Chromium 会拦截 `<script type="module">` 与 ESM `import`。因此 `sidecars/deck_pane/web/` 必须始终保持零 `type="module"`、零内容哈希的经典 IIFE 5 页签懒加载分包（主入口 `assets/app.js` 在 `window.__MSD_RUNTIME__` 暴露单例 React，各页签分包 `assets/chunks/tab-{board,map-v2,skills,checks,settings}.js` 按需 `<script src>` 注入并注册至 `window.__MSD_TABS__`）。
 
 ### 日志埋点纪律（先读总纲票 #502：日志体系采用总纲与查阅入口）
 

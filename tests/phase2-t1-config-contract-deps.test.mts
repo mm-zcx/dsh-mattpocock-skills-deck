@@ -189,7 +189,7 @@ describe('阶段二 #01 双轨配置生成、契约增补与依赖图加严验�
       LOCALE_COPY: Record<string, Record<string, string>>
     }
     assert.ok(webLocale.LOCALE_LANGS.includes('zh') && webLocale.LOCALE_LANGS.includes('en'))
-    assert.ok(Object.keys(webLocale.LOCALE_COPY.zh || {}).length >= 1030)
+    assert.ok(Object.keys(webLocale.LOCALE_COPY.zh || {}).length >= 1020)
 
     const webPrompt = (await import(pathToFileURL(path.join(REPO_ROOT, WEB_PROMPT_DATA_REL)).href)) as {
       PROMPT_TEMPLATE_DATA: Record<string, { version: number; placeholders: ReadonlyArray<string>; zh: string; en: string }>
@@ -461,7 +461,7 @@ describe('阶段二 #01 双轨配置生成、契约增补与依赖图加严验�
     assert.notEqual(afterWriteChanges.data.data.etag, firstEtag)
     assert.notEqual(afterWriteChanges.data.data.snapshot, undefined)
 
-    // 2f. 验证 SidecarAppLike 模式挂载同样包含全部 37 条精确路由且识别 X-Sidecar-Background-Poll
+    // 2f. 验证 SidecarAppLike 模式挂载同样包含全部精确路由且识别 X-Sidecar-Background-Poll
     const registered = new Map<
       string,
       {

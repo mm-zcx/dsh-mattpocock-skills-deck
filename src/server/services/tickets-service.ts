@@ -251,6 +251,23 @@ export function createTicketsService(assembly: SidecarAssembly): TicketsService 
     return { ok: true, ticket, bodyDigest }
   }
 
+  /**
+   * 写操作成功落盘后立即强制刷新对应工作区快照，使 SQLite 开放集核销与 merge_version
+   * 同步收敛；吞掉次生刷新异常，绝不掩盖已经成功提交的业务写操作回包。
+   */
+  async function refreshSnapshotAfterWrite(canonicalRoot: string): Promise<void> {
+    if (typeof assembly.snapshotOps?.handleRefresh !== 'function') return
+    try {
+      await assembly.snapshotOps.handleRefresh({
+        cwd: canonicalRoot,
+        force: true,
+        reason: 'write',
+      })
+    } catch {
+      // 次生刷新失败不影响写操作本身的成功语义
+    }
+  }
+
   return {
     async detail(req: TicketsDetailRequest): Promise<ApiResult<TicketsDetailData>> {
       if (!isPlainObject(req)) {
@@ -362,6 +379,7 @@ export function createTicketsService(assembly: SidecarAssembly): TicketsService 
         }
 
         assembly.checks.markChainWrite()
+        await refreshSnapshotAfterWrite(cwdRes.canonicalRoot)
         const createRawData = (execRes as { data?: unknown }).data
         const data = isPlainObject(createRawData) ? createRawData : {}
         const ticket = isPlainObject(data.ticket) ? data.ticket : data
@@ -406,6 +424,7 @@ export function createTicketsService(assembly: SidecarAssembly): TicketsService 
         : (typeof patch.state === 'string' ? patch.state.toLowerCase() : '')
 
       try {
+        let mutated = false
         // Web 端人类用户显式重开：直通可写会话 reopen，不走 AI 禁止重开限制
         if (rawStatus === 'open' || patch.close === false) {
           const opened = await assembly.hostAccess.openSession(cwdRes.canonicalRoot, {
@@ -436,6 +455,7 @@ export function createTicketsService(assembly: SidecarAssembly): TicketsService 
             return mapHostErrorToApiErr(reopenRes, '重开工单失败')
           }
           assembly.checks.markChainWrite()
+          mutated = true
         }
 
         const deckArgs: Record<string, unknown> = {
@@ -482,9 +502,11 @@ export function createTicketsService(assembly: SidecarAssembly): TicketsService 
             cwd: cwdRes.canonicalRoot,
           })
           if (patchRes.status !== 'ok' && patchRes.status !== 'partial') {
+            if (mutated) await refreshSnapshotAfterWrite(cwdRes.canonicalRoot)
             return mapHostErrorToApiErr(patchRes, '修改工单失败')
           }
           assembly.checks.markChainWrite()
+          await refreshSnapshotAfterWrite(cwdRes.canonicalRoot)
 
           const patchRawData = (patchRes as { data?: unknown }).data
           const data = isPlainObject(patchRawData) ? patchRawData : {}
@@ -494,6 +516,8 @@ export function createTicketsService(assembly: SidecarAssembly): TicketsService 
               ticket: normalizeTicketFromDeckData(data),
             })
           }
+        } else if (mutated) {
+          await refreshSnapshotAfterWrite(cwdRes.canonicalRoot)
         }
 
         const refreshed = await readFullTicketViaDeck(cwdRes.canonicalRoot, keyCheck.value, effortId, true)
@@ -562,6 +586,7 @@ export function createTicketsService(assembly: SidecarAssembly): TicketsService 
             }
             assembly.checks.markChainWrite()
           }
+          await refreshSnapshotAfterWrite(cwdRes.canonicalRoot)
         }
 
         if (/^\d+$/.test(keyCheck.value)) {

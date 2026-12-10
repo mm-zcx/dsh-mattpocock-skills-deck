@@ -175,8 +175,10 @@ interface ComposeOpts {
   /**
    * #1863：这一趟列表工作集（开放池 + 开放容器的子票，含已关闭子票）刚取齐时回调一次，
    * 宿主用它把整池写进快照库。回调同步返回、自己吞错，不许挡快照回包。
+   * 当且仅当本次 list({ state: 'open' }) 未截断且未降级时，第二参附带完整的开放工作集
+   * 身份列表（空数组表示确认 0 条开放），供快照库对账核销已关闭旧行。
    */
-  onRows?: (rows: Issue[]) => void
+  onRows?: (rows: Issue[], meta?: { completeOpenKeys?: Array<{ effortId: string; key: string }> }) => void
 }
 
 // 创建宿主编排器。
@@ -272,6 +274,7 @@ export function createSnapshotComposer(registry: SnapshotComposerRegistry, opts:
       //   它同时供补回与计数沿用两处使用，只在这两处生效：缓存命中 / 304 / TTL 的语义一个字不动（仍然只看 snapCache）。
       const passedPrev: any = previousSnapshotFor(o && o.previousSnapshot, backendId, ref)
       const prevSnapshot: any = passedPrev || (cachedEntry && cachedEntry.snapshot) || null
+      if (o.force) snapCache.delete(sk)
       if (!o.force && fresh(cachedEntry, snapshotTtl)) {
         try { if (fire && snapLogCtx.isEnabled('debug') && ((++snapHitSampleN % 100) === 0)) fire('debug', 'snapshot.cache.hit', { kind: 'snapshot-lru', ageMs: Date.now() - cachedEntry.at }) } catch (eL) {}
         touchSnapLRU(sk, cachedEntry) // 命中刷新 LRU 顺序（同上；否则退化成先进先出）
@@ -338,7 +341,31 @@ export function createSnapshotComposer(registry: SnapshotComposerRegistry, opts:
         }
       } catch (eL) {}
       // #1863：整池（含已关闭子票）在这里交给宿主写库；放工作集之后、组装之前，拿到的是未装饰的原始行。
-      try { if (typeof o.onRows === 'function') o.onRows(workingSet.rows) } catch (eRows) {}
+      // 仅当本次开放池列表未截断且未降级时，传递完整开放工作集身份集合（空数组明确代表 0 条开放），
+      // 注意：子票拉取失败（subIssuesFailed/subIssuesIncomplete）只影响地图子票完整度，不代表开放池不完整。
+      const openPoolComplete = !listTruncated && !listFallback
+      let completeOpenKeys: Array<{ effortId: string; key: string }> | undefined
+      if (openPoolComplete) {
+        completeOpenKeys = []
+        const seenOpenKeys = new Set<string>()
+        for (const item of pool) {
+          if (!item || item.key === null || item.key === undefined) continue
+          const keyText = String(item.key).trim()
+          if (!keyText) continue
+          if (String(item.state ?? '').toLowerCase() === 'closed') continue
+          const effortId = typeof item.effortId === 'string' ? item.effortId : ''
+          const seenId = `${effortId}\u0000${keyText}`
+          if (seenOpenKeys.has(seenId)) continue
+          seenOpenKeys.add(seenId)
+          completeOpenKeys.push({ effortId, key: keyText })
+        }
+      }
+      try {
+        if (typeof o.onRows === 'function') {
+          if (completeOpenKeys !== undefined) o.onRows(workingSet.rows, { completeOpenKeys })
+          else o.onRows(workingSet.rows)
+        }
+      } catch (eRows) {}
       const sourceComplete: boolean = !listFallback && !listTruncated && workingSet.subIssuesFailed === 0 && workingSet.subIssuesIncomplete === 0
 
       // #1696：组装出来的 map.tickets 是后端原始行，客户端首帧画不出关系与计数；这里统一归一化，

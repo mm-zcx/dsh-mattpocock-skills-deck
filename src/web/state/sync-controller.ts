@@ -1,5 +1,5 @@
 /**
- * src/web/state/sync-controller.ts —— 零宽高隐藏保护与防串台增量同步控制器
+ * src/web/state/sync-controller.ts —— 零宽高隐藏保护、焦点感知与改动即时增量同步控制器
  */
 
 import type { WorkspaceSummaryItem } from '../../shared/api-contract/index.js'
@@ -14,12 +14,13 @@ import {
 import {
   createVisibilityWatcher,
   isPaneVisible,
+  isWindowFocused,
   type VisibilityDocumentLike,
   type VisibilityWatchHandle,
   type VisibilityWindowLike,
 } from './visibility.js'
 
-export { isPaneVisible, type VisibilityDocumentLike, type VisibilityWindowLike }
+export { isPaneVisible, isWindowFocused, type VisibilityDocumentLike, type VisibilityWindowLike }
 
 function projectNameFromCwd(cwd: string): string | null {
   const clean = String(cwd || '').trim().replace(/[\\/]+$/, '')
@@ -54,6 +55,8 @@ export interface SyncController {
   start(): Promise<void>
   stop(): void
   isVisible(): boolean
+  isFocused(): boolean
+  isFocusedOnActiveProject(): boolean
   recheckVisibility(): boolean
   setContainerElement(el: Element | null): void
   switchWorkspace(cwd: string, explicitMode?: WorkspaceFollowMode): Promise<void>
@@ -78,11 +81,14 @@ export function createSyncController(options: SyncControllerOptions): SyncContro
   let started = false
   let stopped = false
   let visible = isPaneVisible(win, doc)
+  let focused = isWindowFocused(win, doc)
   let pollTimer: ReturnType<typeof setInterval> | null = null
   let attentionTimer: ReturnType<typeof setInterval> | null = null
   let watcher: VisibilityWatchHandle | null = null
   let latestHostUris: string[] = []
   let pollInFlight = false
+  let refreshInFlight = false
+  let refreshEpochInFlight = 0
   let prefWriteQueue: Promise<unknown> = Promise.resolve()
   const pendingPrefs: Record<string, string> = {}
 
@@ -95,8 +101,18 @@ export function createSyncController(options: SyncControllerOptions): SyncContro
     if (attentionTimer !== null) { clearInt(attentionTimer); attentionTimer = null }
   }
 
+  const isFocusedOnActiveProject = (): boolean => {
+    if (!visible || !focused) return false
+    const view = store.getState().view
+    if (!view.activeCwd) return false
+    if (view.hostCwd) {
+      return canonicalizeWorkspaceCwd(view.hostCwd) === canonicalizeWorkspaceCwd(view.activeCwd)
+    }
+    return true
+  }
+
   const reportAttention = async (): Promise<void> => {
-    if (stopped || !visible) return
+    if (stopped || !isFocusedOnActiveProject()) return
     await api.call(
       '/api/v1/workspace.attention',
       { windowId, cwd: store.getState().view.activeCwd || null, visible: true },
@@ -124,8 +140,27 @@ export function createSyncController(options: SyncControllerOptions): SyncContro
     if (colorsRes.ok && !isStaleOrAbortedResult(colorsRes)) store.applyLabelColors(cwd, colorsRes.data.rows)
   }
 
+  const refreshCurrent = async (force = true): Promise<void> => {
+    const activeCwd = store.getState().view.activeCwd
+    if (!activeCwd || stopped) return
+    const epoch = api.getSwitchEpoch()
+    if (refreshInFlight && refreshEpochInFlight === epoch) return
+    refreshInFlight = true
+    refreshEpochInFlight = epoch
+    try {
+      store.setWorkspaceSyncState(activeCwd, 'loading')
+      await api.call('/api/v1/snapshot.refresh', { cwd: activeCwd, reason: 'manual', force }, { epoch, workspaceScoped: true, domain: 'snapshot-refresh', abortPreviousInDomain: true })
+      if (stopped || epoch !== api.getSwitchEpoch()) return
+      await readFullWorkspace(activeCwd, epoch)
+    } finally {
+      if (refreshEpochInFlight === epoch) {
+        refreshInFlight = false
+      }
+    }
+  }
+
   const pollOnce = async (): Promise<void> => {
-    if (stopped || !visible || pollInFlight) return
+    if (stopped || !isFocusedOnActiveProject() || pollInFlight) return
     const activeCwd = store.getState().view.activeCwd
     if (!activeCwd) return
     const epoch = api.getSwitchEpoch()
@@ -155,10 +190,17 @@ export function createSyncController(options: SyncControllerOptions): SyncContro
     }
   }
 
-  const startTimersIfVisible = (): void => {
-    if (stopped || !visible) return
-    if (pollTimer === null) pollTimer = setInt(() => { void pollOnce() }, pollIntervalMs)
-    if (attentionTimer === null) attentionTimer = setInt(() => { void reportAttention() }, attentionIntervalMs)
+  const reconcileSyncTimers = (): void => {
+    if (stopped || !isFocusedOnActiveProject()) {
+      stopTimers()
+      return
+    }
+    if (pollTimer === null) {
+      pollTimer = setInt(() => { void pollOnce() }, pollIntervalMs)
+    }
+    if (attentionTimer === null) {
+      attentionTimer = setInt(() => { void reportAttention() }, attentionIntervalMs)
+    }
   }
 
   const switchWorkspace = async (cwd: string, explicitMode?: WorkspaceFollowMode): Promise<void> => {
@@ -170,6 +212,7 @@ export function createSyncController(options: SyncControllerOptions): SyncContro
     const nextEpoch = api.advanceSwitchEpoch()
     store.setActiveWorkspace(clean, nextMode, nextEpoch)
     host.setTabTitle(projectNameFromCwd(clean))
+    reconcileSyncTimers()
     if (!visible) return
     void reportAttention()
     await readFullWorkspace(clean, nextEpoch)
@@ -185,31 +228,45 @@ export function createSyncController(options: SyncControllerOptions): SyncContro
       { workspaceScoped: false, domain: 'workspace-list', abortPreviousInDomain: true },
     )
     if (stopped || !listRes.ok) return
+
+    const prevFocusedOnActive = isFocusedOnActiveProject()
     const hostResolved = listRes.data.resolvedCwd || ''
     store.setWorkspaces(listRes.data.workspaces, hostResolved)
 
     const view = store.getState().view
+    let switched = false
     if (hostResolved && ((adoptIfFollow && view.mode === 'follow') || !view.activeCwd)) {
       const same = view.activeCwd && canonicalizeWorkspaceCwd(view.activeCwd) === canonicalizeWorkspaceCwd(hostResolved)
-      if (!same) await switchWorkspace(hostResolved, 'follow')
+      if (!same) {
+        switched = true
+        await switchWorkspace(hostResolved, 'follow')
+      }
+    }
+    if (started && !stopped) {
+      reconcileSyncTimers()
+      const nextFocusedOnActive = isFocusedOnActiveProject()
+      if (!switched && !prevFocusedOnActive && nextFocusedOnActive) {
+        void reportAttention()
+        void pollOnce()
+      }
     }
   }
 
   const handleVisibilityChange = (): boolean => {
+    const prevFocusedOnActive = isFocusedOnActiveProject()
     const nextVisible = isPaneVisible(win, doc)
-    const prevVisible = visible
+    const nextFocused = watcher ? watcher.isFocused() : isWindowFocused(win, doc)
     visible = nextVisible
+    focused = nextFocused
     store.setPaneVisible(nextVisible)
-    if (!nextVisible) {
-      stopTimers()
-      return false
-    }
-    if (!prevVisible && nextVisible && started && !stopped) {
-      startTimersIfVisible()
+    store.setWindowFocused(nextFocused)
+    reconcileSyncTimers()
+    const nextFocusedOnActive = isFocusedOnActiveProject()
+    if (started && !stopped && !prevFocusedOnActive && nextFocusedOnActive) {
       void reportAttention()
       void pollOnce()
     }
-    return true
+    return nextVisible
   }
 
   return {
@@ -217,12 +274,14 @@ export function createSyncController(options: SyncControllerOptions): SyncContro
       if (started || stopped) return
       started = true
       visible = isPaneVisible(win, doc)
+      focused = isWindowFocused(win, doc)
       store.setPaneVisible(visible)
+      store.setWindowFocused(focused)
       watcher = createVisibilityWatcher({ win, doc, ResizeObserverCtor: options.ResizeObserverCtor, onChange: () => { handleVisibilityChange() } })
       offApiConn = api.subscribeConnection((status) => store.setConnectionStatus(status))
       offApiRecovered = api.subscribeRecovered(() => {
         const activeCwd = store.getState().view.activeCwd
-        if (visible && activeCwd && !stopped) {
+        if (isFocusedOnActiveProject() && activeCwd && !stopped) {
           void reportAttention()
           void readFullWorkspace(activeCwd, api.getSwitchEpoch())
         }
@@ -237,9 +296,9 @@ export function createSyncController(options: SyncControllerOptions): SyncContro
       const initialPaths = await host.initWorkspaces()
       await resolveHostWorkspaces(initialPaths.length > 0 ? initialPaths : latestHostUris, true)
 
-      if (visible && !stopped) {
-        startTimersIfVisible()
-        if (store.getState().view.activeCwd) void reportAttention()
+      if (!stopped) {
+        reconcileSyncTimers()
+        if (isFocusedOnActiveProject()) void reportAttention()
       }
     },
     stop() {
@@ -252,6 +311,8 @@ export function createSyncController(options: SyncControllerOptions): SyncContro
       offApiRecovered()
     },
     isVisible: () => visible,
+    isFocused: () => focused,
+    isFocusedOnActiveProject,
     recheckVisibility: handleVisibilityChange,
     setContainerElement: (el) => { watcher?.setElement(el) },
     switchWorkspace,
@@ -260,14 +321,7 @@ export function createSyncController(options: SyncControllerOptions): SyncContro
       const hostCwd = store.getState().view.hostCwd
       if (hostCwd) await switchWorkspace(hostCwd, 'follow')
     },
-    async refreshCurrent(force = true) {
-      const activeCwd = store.getState().view.activeCwd
-      if (!activeCwd || stopped) return
-      const epoch = api.getSwitchEpoch()
-      store.setWorkspaceSyncState(activeCwd, 'loading')
-      await api.call('/api/v1/snapshot.refresh', { cwd: activeCwd, reason: 'manual', force }, { epoch, workspaceScoped: true, domain: 'snapshot-refresh', abortPreviousInDomain: true })
-      await readFullWorkspace(activeCwd, epoch)
-    },
+    refreshCurrent,
     async applyWriteRev(cwd) {
       const targetCwd = cwd || store.getState().view.activeCwd
       if (!targetCwd || stopped) return

@@ -1,21 +1,21 @@
 /**
  * tests/phase4-t4-six-tabs-bundle.test.mts
  *
- * 阶段四波次三票 #04《应用壳层全 6 页签原生接线、经典脚本 tab-vc.js 分包构建与端到端实测》终验测试：
- *   1. 全 6 页签经典 IIFE 分包构建校验：
- *      - 校验 `sidecars/deck_pane/web/` 产出全部 6 个零内容哈希经典 IIFE 分包
- *        （`tab-board.js`、`tab-map-v2.js`、`tab-skills.js`、`tab-checks.js`、`tab-settings.js`、`tab-vc.js`）；
+ * Wave 2 Track D 收敛校验（保留历史文件名以兼容测试清单）：应用壳层收敛回全 5 页签、彻底移除 Git 版本管理模块：
+ *   1. 全 5 页签经典 IIFE 分包构建校验：
+ *      - 校验 `sidecars/deck_pane/web/` 产出全部 5 个零内容哈希经典 IIFE 分包
+ *        （`tab-board.js`、`tab-map-v2.js`、`tab-skills.js`、`tab-checks.js`、`tab-settings.js`），且绝不存在 `tab-vc.js`；
  *      - `index.html < 5 KiB`、零 `type="module"`、零 `/legacy` 回退按钮、零 `__esbuild_` 残留、零 ESM `import` 泄漏；
- *      - 挂载 `window.__MSD_RUNTIME__` 后在独立 `vm` 上下文真实执行全部 6 个分包，确认均注册至 `window.__MSD_TABS__`；
- *      - 校验 `src/web/styles/pixel-cards.css` 零 `!important` 且补齐 `ms-vc-*` 窄侧栏（浅/深色主题 + `@container ms-vc-pane`）样式；
- *      - 校验 `AppShell.tsx`、`shell-parts.tsx`、`main.tsx` 彻底清零 `TransitionPanel` 与 `/legacy` 跳转逻辑。
- *   2. 隔离安装与运行态 6 页签路由、Cache-Control: no-cache 及 `tab-vc.js` 就地热覆盖零 404：
- *      - 隔离目录运行 `scripts/install-plugin.mts --target=...` 并启动安装态 `sidecars/deck_pane/main.mjs --standalone`；
- *      - 验证全部 6 个页签分包路由返回 200 + `Cache-Control: no-cache` + `application/javascript; charset=utf-8`；
- *      - 不重启 Sidecar 就地热覆盖 `tab-vc.js`，立即返回新内容且全程零 404。
- *   3. 真实 `AppShell` + 真实 Sidecar 服务端 + 真实 Git 仓库端到端集成：
- *      - 在真实 `AppShell` 中依次切换全 6 个页签，切到 `vc` 时直接懒加载原生 `VcFeature`、展示真实分支与仓库状态，
- *        且全壳层零 `TransitionPanel`、零 `/legacy` 按钮。
+ *      - 挂载 `window.__MSD_RUNTIME__` 后在独立 `vm` 上下文真实执行全部 5 个分包，确认均注册至 `window.__MSD_TABS__`；
+ *      - 校验 `src/web/styles/pixel-cards.css` 零 `!important` 且零 `.ms-vc-*` 残留；
+ *      - 校验 `AppShell.tsx`、`shell-parts.tsx`、`main.tsx` 彻底清零 `TransitionPanel`、`/legacy` 跳转逻辑与 `vc` 引用。
+ *   2. 隔离安装与运行态 5 页签路由、Cache-Control: no-cache、清理过时 `tab-vc.js` 及静态热覆盖零 404：
+ *      - 预埋残留 `tab-vc.js` 后运行 `scripts/install-plugin.mts --target=...`，确认旧 `tab-vc.js` 被清理；
+ *      - 启动安装态 `sidecars/deck_pane/main.mjs --standalone`，验证全部 5 个页签分包路由返回 200 且 `/assets/chunks/tab-vc.js` 返回 404；
+ *      - 不重启 Sidecar 就地热覆盖 `tab-settings.js`，立即返回新内容且全程零 404。
+ *   3. 真实 `AppShell` + 真实 Sidecar 服务端端到端集成：
+ *      - 在真实 `AppShell` 中依次切换全 5 个页签，确认零 `vc` 页签；
+ *      - 对真实 Web 路由处理器发起 `POST /api/v1/vc.firstScreen`，严格返回 HTTP 404。
  */
 
 import * as assert from 'node:assert/strict'
@@ -35,16 +35,15 @@ import { buildNativeWebBundle, hasContentHashOrTempChunkName } from '../scripts/
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const MAX_INDEX_HTML_BYTES = 5 * 1024
-const EXPECTED_SIX_TAB_CHUNKS = [
+const EXPECTED_FIVE_TAB_CHUNKS = [
   { id: 'board', file: 'assets/chunks/tab-board.js' },
   { id: 'map-v2', file: 'assets/chunks/tab-map-v2.js' },
   { id: 'skills', file: 'assets/chunks/tab-skills.js' },
   { id: 'checks', file: 'assets/chunks/tab-checks.js' },
   { id: 'settings', file: 'assets/chunks/tab-settings.js' },
-  { id: 'vc', file: 'assets/chunks/tab-vc.js' },
 ] as const
 
-// 注册测试内 .tsx 即时转译钩子，使 Node 24 可直接动态加载 AppShell.tsx 与全部 6 个业务页签
+// 注册测试内 .tsx 即时转译钩子，使 Node 24 可直接动态加载 AppShell.tsx 与全部 5 个业务页签
 let tsxHookRegistered = false
 if (!tsxHookRegistered) {
   tsxHookRegistered = true
@@ -861,14 +860,15 @@ const { createSidecarAssembly } = await import('../src/server/assembly.js')
 const { createSidecarServices } = await import('../src/server/services/index.js')
 const { createWebRouteHandler } = await import('../src/server/http/web-routes.js')
 
-describe('阶段四 #04 全 6 页签原生接线、tab-vc.js 分包构建与浏览器端到端实测', () => {
-  it('1. 6 页签经典 IIFE 分包构建校验：零哈希、零 type="module"、零 ESM import、注册 __MSD_TABS__ 与 ms-vc-* 样式', async (t) => {
+describe('应用壳层全 5 页签原生接线与零 tab-vc.js 分包构建及端到端实测', () => {
+  it('1. 5 页签经典 IIFE 分包构建校验：零哈希、零 type="module"、零 tab-vc.js、注册 __MSD_TABS__ 与零 ms-vc-* 样式', async (t) => {
     const webDir = path.join(REPO_ROOT, 'sidecars', 'deck_pane', 'web')
     const webFiles = await listRelFiles(webDir)
 
-    for (const reqFile of ['index.html', 'assets/app.js', 'assets/app.css', ...EXPECTED_SIX_TAB_CHUNKS.map((c) => c.file)]) {
+    for (const reqFile of ['index.html', 'assets/app.js', 'assets/app.css', ...EXPECTED_FIVE_TAB_CHUNKS.map((c) => c.file)]) {
       assert.equal(webFiles.includes(reqFile), true, `sidecars/deck_pane/web 缺少产物：${reqFile}`)
     }
+    assert.equal(webFiles.includes('assets/chunks/tab-vc.js'), false, 'sidecars/deck_pane/web 不得再包含 tab-vc.js')
     for (const rel of webFiles) {
       assert.equal(hasContentHashOrTempChunkName(rel), false, `产物文件名不得包含内容哈希或临时名：${rel}`)
     }
@@ -896,7 +896,7 @@ describe('阶段四 #04 全 6 页签原生接线、tab-vc.js 分包构建与浏�
     }
     assert.ok(mainSrc.includes('刷新页面'), 'RootErrorBoundary 应保留「刷新页面」按钮')
 
-    // 校验全部 JS 产物无 __esbuild_ 与 ESM import，且全部 6 个经典分包均能在 vm 中注册到 window.__MSD_TABS__
+    // 校验全部 JS 产物无 __esbuild_ 与 ESM import，且全部 5 个经典分包均能在 vm 中注册到 window.__MSD_TABS__
     for (const jsRel of webFiles.filter((f) => f.endsWith('.js'))) {
       const code = await fsp.readFile(path.join(webDir, ...jsRel.split('/')), 'utf8')
       assert.equal(code.includes('__esbuild_'), false, `${jsRel} 残留了 __esbuild_`)
@@ -921,7 +921,7 @@ describe('阶段四 #04 全 6 页签原生接线、tab-vc.js 分包构建与浏�
       clearTimeout,
     })
 
-    for (const chunk of EXPECTED_SIX_TAB_CHUNKS) {
+    for (const chunk of EXPECTED_FIVE_TAB_CHUNKS) {
       const code = await fsp.readFile(path.join(webDir, ...chunk.file.split('/')), 'utf8')
       assert.ok(code.includes('__MSD_TABS__'), `${chunk.file} 必须注册至 window.__MSD_TABS__`)
       vm.runInContext(code, vmContext, { filename: chunk.file })
@@ -932,7 +932,7 @@ describe('阶段四 #04 全 6 页签原生接线、tab-vc.js 分包构建与浏�
       )
     }
 
-    // 验证 buildNativeWebBundle 隔离构建同样精确输出全部 6 个经典分包
+    // 验证 buildNativeWebBundle 隔离构建同样精确输出全部 5 个经典分包且无 tab-vc.js
     const tempOut = await fsp.mkdtemp(path.join(os.tmpdir(), 'msd-p4-t4-bundle-'))
     t.after(async () => {
       await fsp.rm(tempOut, { recursive: true, force: true }).catch(() => {})
@@ -940,46 +940,28 @@ describe('阶段四 #04 全 6 页签原生接线、tab-vc.js 分包构建与浏�
     const bundleRes = await buildNativeWebBundle({
       rootDir: REPO_ROOT,
       outDir: tempOut,
-      buildId: 'p4-t4-6chunks',
+      buildId: 'p4-t4-5chunks',
       minify: true,
     })
-    assert.equal(bundleRes.chunks.length, 6, 'buildNativeWebBundle 必须精确产出 6 个业务页签分包')
+    assert.equal(bundleRes.chunks.length, 5, 'buildNativeWebBundle 必须精确产出 5 个业务页签分包')
     assert.deepEqual(
       bundleRes.chunks.map((c) => c.path).sort(),
-      EXPECTED_SIX_TAB_CHUNKS.map((c) => c.file).sort(),
+      EXPECTED_FIVE_TAB_CHUNKS.map((c) => c.file).sort(),
+    )
+    assert.equal(
+      bundleRes.files.some((f) => f.path.includes('tab-vc.js')),
+      false,
+      'buildNativeWebBundle 不得再产出 tab-vc.js',
     )
 
-    // 校验 pixel-cards.css 补齐 ms-vc-* 全套窄侧栏浅/深色样式且零 !important
+    // 校验 pixel-cards.css 零 !important 且无 ms-vc-* 残留
     const pixelCss = await fsp.readFile(path.join(REPO_ROOT, 'src', 'web', 'styles', 'pixel-cards.css'), 'utf8')
     assert.equal(pixelCss.includes('!important'), false, 'pixel-cards.css 严禁包含 !important')
-    for (const expectedCssToken of [
-      '.ms-vc-root',
-      ':root[data-theme="dark"] .ms-vc-root',
-      '.ms-vc-banner',
-      '.ms-vc-subtabs',
-      '.ms-vc-subtab',
-      '.ms-vc-changes-view',
-      '.ms-vc-file-group',
-      '.ms-vc-file-row',
-      '.ms-vc-file-select-btn',
-      '.ms-vc-diff-panel',
-      '.ms-vc-diff-code',
-      '.ms-vc-commit-form',
-      '.ms-vc-history-view',
-      '.ms-vc-branches-view',
-      '.ms-vc-worktrees-view',
-      '.ms-vc-tools-view',
-      '.ms-vc-task-bar',
-      '.ms-vc-progress-track',
-      '.ms-vc-progress-fill',
-      '.ms-vc-task-lines',
-      '@container ms-vc-pane',
-    ]) {
-      assert.ok(pixelCss.includes(expectedCssToken), `pixel-cards.css 缺少预期样式规则：${expectedCssToken}`)
-    }
+    assert.equal(pixelCss.includes('.ms-vc-'), false, 'pixel-cards.css 不得残留纯 VC 样式 .ms-vc-*')
+    assert.equal(pixelCss.includes('ms-vc-pane'), false, 'pixel-cards.css 不得残留 ms-vc-pane 容器查询')
   })
 
-  it('2. 隔离安装与运行态全 6 页签分包路由、Cache-Control: no-cache 及 tab-vc.js 就地热覆盖零 404', async (t) => {
+  it('2. 隔离安装与运行态全 5 页签分包路由、自动清理旧 tab-vc.js、/assets/chunks/tab-vc.js 返回 404 及热覆盖零 404', async (t) => {
     const tempRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'msd-p4-t4-install-'))
     const installTarget = path.join(tempRoot, 'installed-plugin')
     const dataDir = path.join(tempRoot, 'plugin-data')
@@ -991,16 +973,22 @@ describe('阶段四 #04 全 6 页签原生接线、tab-vc.js 分包构建与浏�
       await fsp.rm(tempRoot, { recursive: true, force: true }).catch(() => {})
     })
 
+    // 预埋旧安装目录可能残留的 tab-vc.js，验证安装脚本顺手清理
+    const preStaleVcChunk = path.join(installTarget, 'sidecars', 'deck_pane', 'web', 'assets', 'chunks', 'tab-vc.js')
+    await fsp.mkdir(path.dirname(preStaleVcChunk), { recursive: true })
+    await fsp.writeFile(preStaleVcChunk, '// stale tab-vc.js', 'utf8')
+
     const installRun = spawnSync(
       process.execPath,
       [path.join(REPO_ROOT, 'scripts', 'install-plugin.mts'), `--target=${installTarget}`],
       { cwd: REPO_ROOT, encoding: 'utf8', windowsHide: true },
     )
     assert.equal(installRun.status, 0, `install-plugin.mts 失败：${installRun.stdout}\n${installRun.stderr}`)
-    assert.ok(installRun.stdout.includes('6 chunks:'), `安装输出应列出 6 个分包：${installRun.stdout}`)
+    assert.ok(installRun.stdout.includes('5 chunks:'), `安装输出应列出 5 个分包：${installRun.stdout}`)
+    assert.equal(fsSync.existsSync(preStaleVcChunk), false, 'install-plugin 必须清理旧安装目录遗留的 tab-vc.js')
 
     const installedWebDir = path.join(installTarget, 'sidecars', 'deck_pane', 'web')
-    for (const chunk of EXPECTED_SIX_TAB_CHUNKS) {
+    for (const chunk of EXPECTED_FIVE_TAB_CHUNKS) {
       assert.equal(
         fsSync.existsSync(path.join(installedWebDir, ...chunk.file.split('/'))),
         true,
@@ -1013,7 +1001,7 @@ describe('阶段四 #04 全 6 页签原生接线、tab-vc.js 分包构建与浏�
     sidecar = await spawnInstalledSidecar({ installTarget, dataDir, homeDir })
     const webBase = `http://127.0.0.1:${sidecar.webPort}`
 
-    for (const chunk of EXPECTED_SIX_TAB_CHUNKS) {
+    for (const chunk of EXPECTED_FIVE_TAB_CHUNKS) {
       const route = `/${chunk.file}?v=p4-t4`
       const resp = await fetch(`${webBase}${route}`)
       assert.equal(resp.status, 200, `${route} 应返回 200，实际 ${resp.status}`)
@@ -1028,21 +1016,24 @@ describe('阶段四 #04 全 6 页签原生接线、tab-vc.js 分包构建与浏�
       assert.equal(body, diskBody, `${route} 响应体应与安装目录完全一致`)
     }
 
-    // 运行中不重启 Sidecar，就地热覆盖 tab-vc.js，立即生效零 404
-    const hotVcJs = 'window.__MSD_TABS__=window.__MSD_TABS__||{};window.__MSD_TABS__["vc"]=function HotVc(){return null;};/*hot-vc-p4-t4*/\n'
-    const vcDisk = path.join(installedWebDir, 'assets', 'chunks', 'tab-vc.js')
-    await fsp.writeFile(vcDisk, hotVcJs, 'utf8')
-    const future = new Date(Date.now() + 2000)
-    await fsp.utimes(vcDisk, future, future)
+    const vcChunkResp = await fetch(`${webBase}/assets/chunks/tab-vc.js`)
+    assert.equal(vcChunkResp.status, 404, '/assets/chunks/tab-vc.js 必须返回 404')
 
-    const vcHotResp = await fetch(`${webBase}/assets/chunks/tab-vc.js`)
-    assert.equal(vcHotResp.status, 200)
-    assert.equal(vcHotResp.headers.get('cache-control'), 'no-cache')
-    assert.equal(vcHotResp.headers.get('content-type'), 'application/javascript; charset=utf-8')
-    assert.equal(await vcHotResp.text(), hotVcJs)
+    // 运行中不重启 Sidecar，就地热覆盖 tab-settings.js，立即生效零 404
+    const hotSettingsJs = 'window.__MSD_TABS__=window.__MSD_TABS__||{};window.__MSD_TABS__["settings"]=function HotSettings(){return null;};/*hot-settings-p4-t4*/\n'
+    const settingsDisk = path.join(installedWebDir, 'assets', 'chunks', 'tab-settings.js')
+    await fsp.writeFile(settingsDisk, hotSettingsJs, 'utf8')
+    const future = new Date(Date.now() + 2000)
+    await fsp.utimes(settingsDisk, future, future)
+
+    const settingsHotResp = await fetch(`${webBase}/assets/chunks/tab-settings.js`)
+    assert.equal(settingsHotResp.status, 200)
+    assert.equal(settingsHotResp.headers.get('cache-control'), 'no-cache')
+    assert.equal(settingsHotResp.headers.get('content-type'), 'application/javascript; charset=utf-8')
+    assert.equal(await settingsHotResp.text(), hotSettingsJs)
   })
 
-  it('3. 真实 AppShell 全 6 页签原生切换：切到 vc 直接渲染原生 VcFeature 且全壳层零 TransitionPanel / 零 /legacy 按钮', async (t) => {
+  it('3. 真实 AppShell 全 5 页签原生切换与 /api/v1/vc.firstScreen 严格返回 404（零 TransitionPanel / 零 /legacy）', async (t) => {
     const tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'msd-p4-t4-shell-'))
     const dataDir = path.join(tmpRoot, 'plugin-data')
     const homeDir = path.join(tmpRoot, 'home')
@@ -1142,16 +1133,27 @@ describe('阶段四 #04 全 6 页签原生接线、tab-vc.js 分包构建与浏�
       await flushMicrotasks(12)
     })
 
-    // 校验顶部 6 个页签全部存在且切换后均为原生组件
-    const tabSelectors: Array<{ id: 'board' | 'map-v2' | 'skills' | 'checks' | 'settings' | 'vc'; marker: string }> = [
+    // 验证 /api/v1/vc.firstScreen 等已退役 VC 接口严格返回 404
+    const vcApiResp = await fetch(`${baseUrl}/api/v1/vc.firstScreen`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Sidecar-Token': webToken,
+      },
+      body: JSON.stringify({ cwd: wsDir }),
+    })
+    assert.equal(vcApiResp.status, 404, '/api/v1/vc.firstScreen 必须严格返回 404')
+
+    // 校验顶部 5 个页签全部存在且切换后均为原生组件
+    const tabSelectors: Array<{ id: 'board' | 'map-v2' | 'skills' | 'checks' | 'settings'; marker: string }> = [
       { id: 'board', marker: '[data-feature-tab="board"]' },
       { id: 'map-v2', marker: '[data-feature-tab="map-v2"]' },
       { id: 'skills', marker: '[data-feature-tab="skills"]' },
       { id: 'checks', marker: '[data-feature-tab="checks"]' },
       { id: 'settings', marker: '[data-feature-tab="settings"]' },
-      { id: 'vc', marker: '[data-testid="vc-feature-root"]' },
     ]
-    assert.equal(rootEl.querySelectorAll('[role="tab"]').length, 6, 'AppShell 必须渲染全部 6 个页签')
+    assert.equal(rootEl.querySelectorAll('[role="tab"]').length, 5, 'AppShell 必须精确渲染 5 个页签')
+    assert.equal(rootEl.querySelector('[data-tab-id="vc"]'), null, 'AppShell 不应渲染已移除的 vc 页签')
 
     for (const item of tabSelectors) {
       await React.act(async () => {
@@ -1164,24 +1166,6 @@ describe('阶段四 #04 全 6 页签原生接线、tab-vc.js 分包构建与浏�
       assert.equal(rootEl.querySelector('[data-testid="legacy-self-btn"]'), null, `切到 ${item.id} 时不得存在 /legacy 按钮`)
       assert.equal(rootEl.querySelector('[data-testid="legacy-blank-btn"]'), null, `切到 ${item.id} 时不得存在经典版按钮`)
       assert.ok(rootEl.querySelector(item.marker), `切到 ${item.id} 时必须挂载原生组件 ${item.marker}`)
-    }
-
-    // 确认在 vc 页签内真实渲染出了仓库当前分支与 5 个子视图标签（等待异步 vc.firstScreen 完成）
-    const vcDeadline = Date.now() + 5000
-    while (
-      rootEl.querySelector('[data-testid="vc-current-branch"]')?.textContent !== expectedBranch
-      && Date.now() < vcDeadline
-    ) {
-      await React.act(async () => {
-        await sleep(30)
-        await flushMicrotasks(8)
-      })
-    }
-    const branchEl = rootEl.querySelector('[data-testid="vc-current-branch"]')
-    assert.ok(branchEl, 'vc 页签应渲染当前分支徽章')
-    assert.equal(branchEl.textContent, expectedBranch, 'vc 页签应展示真实 Git 分支名')
-    for (const subView of ['changes', 'history', 'branches', 'worktrees', 'tools']) {
-      assert.ok(rootEl.querySelector(`[data-testid="vc-subtab-${subView}"]`), `vc 页签应渲染子视图标签 ${subView}`)
     }
   })
 })

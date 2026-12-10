@@ -135,25 +135,43 @@ function main() {
     validDirs.push(dir)
   }
 
+  const envProjectId = typeof process.env.ANTIGRAVITY_PROJECT_ID === 'string'
+    ? process.env.ANTIGRAVITY_PROJECT_ID.trim()
+    : ''
+  const payloadProjectId = typeof payload.projectId === 'string'
+    ? payload.projectId.trim()
+    : ''
+  const projectId = envProjectId || payloadProjectId
+
   const dataDir = resolvePluginDataDir()
 
   if (validDirs.length > 0) {
     const statePath = path.join(dataDir, 'host-workspace.json')
     const now = Date.now()
-    const conversationId = typeof payload.conversationId === 'string' ? payload.conversationId : ''
+    const conversationId = typeof payload.conversationId === 'string' ? payload.conversationId.trim() : ''
 
     let prevByConv = {}
+    let prevByWorkspace = {}
     try {
       const existing = JSON.parse(fs.readFileSync(statePath, 'utf8'))
-      if (existing && typeof existing.byConversation === 'object' && existing.byConversation !== null) {
+      if (existing && typeof existing.byConversation === 'object' && existing.byConversation !== null && !Array.isArray(existing.byConversation)) {
         prevByConv = existing.byConversation
+      }
+      if (existing && typeof existing.byWorkspace === 'object' && existing.byWorkspace !== null && !Array.isArray(existing.byWorkspace)) {
+        prevByWorkspace = existing.byWorkspace
       }
     } catch {}
 
     if (conversationId) {
+      const prevEntry = prevByConv[conversationId]
+      const prevProjectId = prevEntry && typeof prevEntry === 'object' && typeof prevEntry.projectId === 'string'
+        ? prevEntry.projectId.trim()
+        : ''
+      const effectiveProjectId = projectId || prevProjectId
       prevByConv[conversationId] = {
         cwd: validDirs[0],
         workspacePaths: validDirs,
+        ...(effectiveProjectId ? { projectId: effectiveProjectId } : {}),
         updatedAt: now,
       }
       const entries = Object.entries(prevByConv)
@@ -162,13 +180,36 @@ function main() {
       prevByConv = Object.fromEntries(entries)
     }
 
+    if (projectId) {
+      for (const dir of validDirs) {
+        const wsKey = process.platform === 'win32' ? dir.toLowerCase() : dir
+        const prevWs = prevByWorkspace[wsKey]
+        const prevWsConvId = prevWs && typeof prevWs === 'object' && typeof prevWs.conversationId === 'string'
+          ? prevWs.conversationId.trim()
+          : ''
+        prevByWorkspace[wsKey] = {
+          cwd: dir,
+          projectId,
+          conversationId: conversationId || prevWsConvId,
+          updatedAt: now,
+        }
+      }
+    }
+    const wsEntries = Object.entries(prevByWorkspace)
+      .filter(([, entry]) => entry && typeof entry === 'object' && typeof entry.projectId === 'string' && entry.projectId.trim().length > 0)
+      .sort((a, b) => Number(b[1]?.updatedAt || 0) - Number(a[1]?.updatedAt || 0))
+      .slice(0, 60)
+    prevByWorkspace = Object.fromEntries(wsEntries)
+
     const nextState = {
       cwd: validDirs[0],
       workspacePaths: validDirs,
       conversationId,
+      ...(projectId ? { projectId } : {}),
       hookEventName: eventName,
       updatedAt: now,
       byConversation: prevByConv,
+      byWorkspace: prevByWorkspace,
     }
 
     try {

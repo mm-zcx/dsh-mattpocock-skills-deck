@@ -51,7 +51,7 @@ type UiDescription = ReturnType<typeof projectUiDescription>
  * #1774：previousSnapshot 是上一趟已知的快照（#1893 起只从库回放里取；即使 force 也读一次，但不用它交付），
  * 补回上次的容器与子票。为什么由这里传：编排器是每次请求新建的实例，它自己的进程内缓存永远是空的。
  */
-type ComposerOpts = { ifNoneMatch?: string; force?: boolean; previousSnapshot?: unknown; onRows?: (rows: unknown[]) => void }
+type ComposerOpts = { ifNoneMatch?: string; force?: boolean; previousSnapshot?: unknown; onRows?: (rows: unknown[], meta?: { completeOpenKeys?: ReadonlyArray<{ effortId: string; key: string }> }) => void }
 // #1863/#1867：宿主侧快照库门面与「首屏先读库」的读写口径住 ./snapshot-library-first-screen.ts（两支路共用）。
 // #1893（规格 #1885 S5）：宿主内存里的工作副本已删。本文件只做「读库 / 取数写库」两件事，
 // 回包一律是库的一次投影；库空时走在线重建，并在回包的 snapshotFetch 里交代取到了几行。

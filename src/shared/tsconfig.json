@@ -29,5 +29,5 @@
     "types": [],
     "skipLibCheck": true
   },
-  "include": ["*.ts", "tracker/*.ts", "ui/*.ts", "version-control/*.ts"]
+  "include": ["*.ts", "tracker/*.ts", "ui/*.ts"]
 }

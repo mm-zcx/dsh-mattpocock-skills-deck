@@ -72,8 +72,8 @@ const GENERATED_FILE: string = path.join(ROOT, WEB_LOCALE_DATA_REL)
 const LANGUAGES_REL: string = 'config/languages.yaml'
 /** 生成器脚本（① 要 spawn 它跑 --check）。 */
 const GENERATOR_REL: string = 'scripts/generate-locale-config.mts'
-/** 每门语言的词条数下限（棘轮：今天是 1030 条，只许增不许减；真要删词条，改这个数字并在提交信息里说清理由）。 */
-const MIN_KEYS_PER_LANGUAGE: number = 1030
+/** 每门语言的词条数下限（Wave 2 Track D 移除 Git 版本管理模块及对应词条后实际为 1021 条，继续以 1020 作为棘轮下限）。 */
+const MIN_KEYS_PER_LANGUAGE: number = 1020
 /** 生成物里三种段标记的前缀（生成器与 tests/lib/locale-data.ts 都认这几种，改格式要三处一起改）。 */
 const FAMILY_MARK_PREFIX: string = '// ===== family: '
 const LANG_SECTION_MARK: string = '// ===== 语言清单（config/languages.yaml）====='

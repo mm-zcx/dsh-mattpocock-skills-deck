@@ -366,22 +366,6 @@ const ALLOWED = {
   //   字段只取名字与数字：id 是检查项 id（如 gh:authed）、budgetMs 是这次赔进去的预算、status 是结论枚举、
   //   latencyMs 是本次求值从起点到这一行的时间；不记命令原文、不记任何返回值。
   'chain.predicate.timeout': ['id', 'phase', 'budgetMs', 'status', 'latencyMs'],
-  // 2026-10-04 新增两条常驻事件（#817，附录 1.4 节 #94 / #95）：版本管理宿主侧 git 适配器每跑一次 git 外部命令落一行。
-  //   git.exec 记成功与非零退出（只记命令名、工作目录散列、耗时、退出码、输出长度与截断标记，命令输出正文一个字都不记）；
-  //   git.exec.fail 记等超时、看门狗判定停滞与起进程失败三档（等超时那条带 timeoutMs，起进程失败那条带 errorHash，三条都带 cwdHash、via、cmd 与 errorKind）。
-  //   都只记短的枚举、散列与数字：不记命令行原文、不记路径原文、不记任何命令输出。落点一处：src/host/versionControl.ts 的 runGitCommand。
-  // #1741 补齐执行层字段：git.exec 增 cmd（子命令名）、argc（参数个数）、stdoutBytes（输出字节数）、truncated（有没有被上限截断）；
-  // git.exec.fail 增 cmd 与 errorKind（错误类：timeout / stalled / spawn）——规格第 8 节的字段白名单就是这些。
-  'git.exec': ['argv0', 'cwdHash', 'cmd', 'argc', 'latencyMs', 'exitCode', 'stdoutBytes', 'truncated', 'stdinBytes', 'via'],
-  'git.exec.fail': ['argv0', 'cwdHash', 'via', 'cmd', 'errorKind', 'timeoutMs', 'errorHash'],
-  // 2026-10-31 #1740 新增一条常驻事件（附录 1.4 节 #148 `git.task`）：长任务通道（clone / fetch / pull / push / fast-import 等）
-  //   每一条任务从开始到收尾的结论。字段只有任务号、操作名、阶段、结论、耗时与输出摘要：
-  //   taskId 任务号（宿主自己生成的短标识，不记会话与路径）、op / cmd 操作名（枚举，见 TASK_OPS）、cwdHash 工作区键散列、
-  //   phase 阶段名（git 自己报的阶段，如 Receiving objects）、conclusion 结论（succeeded / failed / cancelled 或 null 表示还在跑）、
-  //   via 来源标记（统一写 version-control-task）、percent / receivedBytes 进度（解析不出就是 null）、elapsedMs 耗时、
-  //   exitCode 退出码（被取消或起不来时为 null）、truncated 输出有没有被截断、stdinBytes 送进标准输入的字节数（只有 fast-import 非零）。
-  //   不记命令行原文、不记路径原文、不记任何命令输出正文。落点一处：src/host/versionControlTaskRun.ts 的 emit。
-  'git.task': ['taskId', 'op', 'cmd', 'cwdHash', 'phase', 'conclusion', 'via', 'percent', 'receivedBytes', 'elapsedMs', 'exitCode', 'truncated', 'stdinBytes'],
   // 自监控 4 条（#499，附录 1.6 节；#46 走宿主防火发射器 fireLog，调用形状不在本门禁扫描口径内，由 verify-log-selfmon.js 覆盖）。
   'log.persist.fail': ['op', 'reason', 'dirHash'],
   'log.forward.summary': ['droppedDelta', 'totalDropped', 'reason', 'windowMs'],
@@ -908,7 +892,7 @@ async function main() {
   for (const name of names) {
     if (!ALLOWED[name]) check(false, '未知事件名须先更新附录与本门禁 ' + name + ' @ ' + found[name].sites.slice(0, 3).join('、'))
   }
-  const RETIRED_EVENTS = ['issuePath.push', 'issuePath.record', 'settings.save', 'choiceStore.hint.reject', 'sessionTickets.chain', 'host.dispatch.empty', 'host.dispatch.error', 'naming.lock', 'naming.summary', 'naming.sweep', 'timer.schedule', 'update.install.exec', 'update.install.manifestSync', 'snapshot.hydrate', 'backend.switch', 'naming.guard', 'panel.open', 'statusbar.fallback', 'dock.rehydrate', 'storage.fail', 'chain.derive.error', 'client.snapshot.miss', 'guide.inject', 'healthCheck.inject', 'issues.page', 'locale.registration.fail', 'entry.open', 'entry.pick', 'guide.banner', 'chain.flow', 'probe.loop', 'newsession.decide', 'settings.merge', 'settings.toggle', 'settings.merge.fail', 'snapshot.fanout', 'statusbar.hydrate', 'privacy.scrub', 'client.snapshot.hit', 'detail.cache.hit', 'panel.render', 'labelColors.panelPatch', 'inject.decision', 'chain.stale.drop', 'snapshot.stale.drop', 'chain.event', 'naming.guard.event', 'snapshot.late.install', 'input.observe', 'vc.cache.screen', 'labelColors.listed', 'locale.registration', 'container.split', 'container.accent', 'ui.action', 'prompt.link', 'suggest.bind', 'suggest.call', 'suggest.ready', 'chain.auto.retry']
+  const RETIRED_EVENTS = ['issuePath.push', 'issuePath.record', 'settings.save', 'choiceStore.hint.reject', 'sessionTickets.chain', 'host.dispatch.empty', 'host.dispatch.error', 'naming.lock', 'naming.summary', 'naming.sweep', 'timer.schedule', 'update.install.exec', 'update.install.manifestSync', 'snapshot.hydrate', 'backend.switch', 'naming.guard', 'panel.open', 'statusbar.fallback', 'dock.rehydrate', 'storage.fail', 'chain.derive.error', 'client.snapshot.miss', 'guide.inject', 'healthCheck.inject', 'issues.page', 'locale.registration.fail', 'entry.open', 'entry.pick', 'guide.banner', 'chain.flow', 'probe.loop', 'newsession.decide', 'settings.merge', 'settings.toggle', 'settings.merge.fail', 'snapshot.fanout', 'statusbar.hydrate', 'privacy.scrub', 'client.snapshot.hit', 'detail.cache.hit', 'panel.render', 'labelColors.panelPatch', 'inject.decision', 'chain.stale.drop', 'snapshot.stale.drop', 'chain.event', 'naming.guard.event', 'snapshot.late.install', 'input.observe', 'vc.cache.screen', 'labelColors.listed', 'locale.registration', 'container.split', 'container.accent', 'ui.action', 'prompt.link', 'suggest.bind', 'suggest.call', 'suggest.ready', 'chain.auto.retry', 'git.exec', 'git.exec.fail', 'git.task']
   check(RETIRED_EVENTS.every((n) => !found[n]), '已退役事件无埋点残留（' + RETIRED_EVENTS.join('、') + ' 只作历史追溯）')
 
   // 二、每个事件的实际字段键都在允许表内（只许少记、不过多记）。

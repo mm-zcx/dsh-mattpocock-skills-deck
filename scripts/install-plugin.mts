@@ -72,7 +72,6 @@ function main(): void {
     'sidecars/deck_pane/web/assets/chunks/tab-skills.js',
     'sidecars/deck_pane/web/assets/chunks/tab-checks.js',
     'sidecars/deck_pane/web/assets/chunks/tab-settings.js',
-    'sidecars/deck_pane/web/assets/chunks/tab-vc.js',
   ]
   for (const item of required) assertExists(item)
 
@@ -132,10 +131,11 @@ function main(): void {
     }
   }
 
-  // 显式清理目标安装目录可能残留的旧版全页壳（dist/ui-deck.html、sidecars/deck_pane/index.html）以及旧缓存目录
+  // 显式清理目标安装目录可能残留的旧版全页壳（dist/ui-deck.html、sidecars/deck_pane/index.html）、已退役分包 tab-vc.js 以及旧缓存目录
   rmSync(join(targetDir, 'dist', 'ui-deck.html'), { force: true })
   try {
     rmSync(join(targetDir, 'sidecars', 'deck_pane', 'index.html'), { force: true })
+    rmSync(join(dstWebDir, 'assets', 'chunks', 'tab-vc.js'), { force: true })
   } catch (err: any) {
     if (err?.code !== 'EPERM' && err?.code !== 'EBUSY') throw err
   }

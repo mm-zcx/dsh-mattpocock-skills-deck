@@ -44,6 +44,13 @@ export interface MapContainerOption {
 
 export type MapFeedLoadStatus = 'idle' | 'loading' | 'ready' | 'error'
 
+export type MapArchiveViewMode = 'active' | 'archived'
+
+export interface PartitionedContainers {
+  readonly active: readonly MapContainerOption[]
+  readonly archived: readonly MapContainerOption[]
+}
+
 export interface MapFeedErrorInfo {
   readonly code?: string
   readonly message: string
@@ -163,6 +170,12 @@ function toMapRowContent(raw: Record<string, unknown>, kind: ContainerKind): Map
   }
 }
 
+/** 规范化判断后端原始状态字段是否表示已关闭/合入归档。 */
+export function isClosedContainerState(rawState: unknown): boolean {
+  const upper = typeof rawState === 'string' ? rawState.trim().toUpperCase() : ''
+  return upper === 'CLOSED' || upper === 'MERGED'
+}
+
 /** 从工作区快照投影提取全部探索地图与规格容器，按复合键去重并保持稳定顺序。 */
 export function extractContainersFromBucket(bucket: WorkspaceProjectionState | null): MapContainerOption[] {
   const snapshot = bucket?.snapshot
@@ -205,8 +218,7 @@ export function extractContainersFromBucket(bucket: WorkspaceProjectionState | n
     const entry = byId.get(id)!
     const { raw, kind, effortId, key } = entry
     const row = toMapRowContent(raw, kind)
-    const stateRaw = String(raw.state ?? raw.status ?? 'OPEN').trim().toUpperCase()
-    const state: 'open' | 'closed' = stateRaw === 'CLOSED' || stateRaw === 'MERGED' ? 'closed' : 'open'
+    const state: 'open' | 'closed' = isClosedContainerState(raw.state ?? raw.status ?? 'OPEN') ? 'closed' : 'open'
     const title = typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim() : `#${key}`
     const destination = typeof row.destination === 'string' ? row.destination : ''
     const url = typeof raw.url === 'string' ? raw.url.trim() : ''
@@ -265,6 +277,28 @@ export function sourceActionOfRow(row: MapTicketRow): SourceActionKind {
   if (has('wayfinder:task')) return 'execute'
   if (has('ready-for-agent')) return 'implement'
   return 'execute'
+}
+
+/** 将容器列表严格分离为进行中（open）与已完成归档（closed）两组，保持各自相对顺序。 */
+export function partitionContainersByArchiveState(
+  containers: readonly MapContainerOption[],
+): PartitionedContainers {
+  const active: MapContainerOption[] = []
+  const archived: MapContainerOption[] = []
+  for (const container of containers) {
+    if (container.state === 'closed') archived.push(container)
+    else active.push(container)
+  }
+  return { active, archived }
+}
+
+/** 按草稿直跳键在全量容器中查找匹配容器（支持复合 ID 或裸 key）。 */
+export function findContainerByDraftKey(
+  containers: readonly MapContainerOption[],
+  draftKey: string | null,
+): MapContainerOption | null {
+  if (!draftKey) return null
+  return containers.find((c) => c.id === draftKey || c.key === draftKey) ?? null
 }
 
 /** 解析工作区草稿中可能存在的直跳容器键（前向兼容 `#05` 的 WorkspaceDraftState 扩展字段）。 */

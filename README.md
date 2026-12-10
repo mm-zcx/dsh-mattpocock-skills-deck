@@ -1,6 +1,6 @@
 # MattSkillsDeck for Antigravity
 
-将 [mattpocock/skills](https://github.com/mattpocock/skills) v1.3.2 的 **27 个工程与效率技能**、**多后端工单追踪引擎（GitHub / GitLab / Gitea / 本地 Markdown）**、**Git 版本管理工作台** 与 **原生模块化 Sidecar 可视化面板** 完整整合为 **Google Antigravity 原生插件**。
+将 [mattpocock/skills](https://github.com/mattpocock/skills) v1.3.2 的 **27 个工程与效率技能**、**多后端工单追踪引擎（GitHub / GitLab / Gitea / 本地 Markdown）** 与 **原生模块化 Sidecar 可视化面板** 完整整合为 **Google Antigravity 原生插件**。
 
 > 本仓库基于 [FeatherHunter/dsh-mattpocock-skills-deck](https://github.com/FeatherHunter/dsh-mattpocock-skills-deck) 完成全部四阶段 Sidecar 单核架构重构，彻底清零旧 DSH 壳层与客户端闭包。
 
@@ -12,17 +12,16 @@
    - `skills/`：27 个英文原版 `mattpocock/skills` v1.3.2，由 Antigravity 原生加载并供智能体直接执行，可通过 `npm run sync:matt` 与上游校验同步。
    - `skills-zh/`：完整中文译文，供面板「技能」页浏览、中英双语切换、H2/H3 目录跳转与 3 层 `/技能名` 交叉阅读栈查阅（不会向智能体重复注册）。
 2. **唯一 Sidecar 守护进程 + 无状态薄 MCP 代理**
-   - **唯一 Sidecar 守护进程（`sidecars/deck_pane/main.mjs`）**：通过 **Sidecar 装配点（`src/server/assembly.ts`）** 与 **原生宿主端口（`src/server/ports/`）** 统一承载基于 Node 24 内置 `node:sqlite` 的本地快照库、出站配额闸、四后端房间引擎（`github`、`gitlab`、`gitea`、`markdown`）以及 69 条强类型 `/api/v1/vc.*` Git 版本管理接口（含三段式预检签票写保护与 `${PLUGIN_DATA}/cache` 长任务通道）。
+   - **唯一 Sidecar 守护进程（`sidecars/deck_pane/main.mjs`）**：通过 **Sidecar 装配点（`src/server/assembly.ts`）** 与 **原生宿主端口（`src/server/ports/`）** 统一承载基于 Node 24 内置 `node:sqlite` 的本地快照库、出站配额闸与四后端房间引擎（`github`、`gitlab`、`gitea`、`markdown`）。
    - **薄 MCP 代理（`dist/mcp-server.mjs`，`< 350 KiB`）**：无状态声明 10 个工单工具（`deck_context`、`deck_issue_get`、`deck_map_snapshot`、`deck_issue_list`、`deck_issue_create`、`deck_map_plan_create`、`deck_map_link`、`deck_issue_patch`、`deck_issue_report`、`deck_work_route`）、本地直出 `suggest_next_steps`（`dist/ui-suggest.html`）以及对话内联快捷状态条 `deck_status_bar`（`dist/ui-status.html`），经 **Sidecar 内部 IPC 通道（`/ipc/v1/*`）** 与唯一 Sidecar 守护进程通信（4 秒退避自愈、写操作断连不盲目重发）。
-3. **全 6 页签 100% 原生模块化 Sidecar 前端（兼容桌面端 `plugin://` 自定义协议）**
-   - 右侧辅助面板（[MattSkillsDeck](sidecar://mattpocock-skills-deck/deck_pane/)）由 `sidecars/deck_pane/web/` 提供轻量入口页（`< 5 KiB`）与零内容哈希、零 `type="module"` 的经典 IIFE 多文件按需分包（`assets/app.js`、`assets/app.css` 及 6 个业务页签分包 `assets/chunks/tab-{board,map-v2,skills,checks,settings,vc}.js`）。
-   - **六大原生页签全闭环**：
+3. **全 5 页签 100% 原生模块化 Sidecar 前端（兼容桌面端 `plugin://` 自定义协议）**
+   - 右侧辅助面板（[MattSkillsDeck](sidecar://mattpocock-skills-deck/deck_pane/)）由 `sidecars/deck_pane/web/` 提供轻量入口页（`< 5 KiB`）与零内容哈希、零 `type="module"` 的经典 IIFE 多文件按需分包（`assets/app.js`、`assets/app.css` 及 5 个业务页签分包 `assets/chunks/tab-{board,map-v2,skills,checks,settings}.js`）。
+   - **五大原生页签全闭环**：
      - **任务板（`board`）**：列表与多维筛选、切仓草稿保留、详情评论改态、新建向导、标签配色抽屉，以及地图/规格卡片一键直跳卡片墙；
      - **探索地图 V2（`map-v2`）**：复用 7 份纯函数模型保障计数与画面张数 100% 一致、地图紫/规格蓝中央身份色、纯 CSS Grid 零抖动 60+ 子票大地图渲染；
      - **双语技能（`skills`）**：消费单一真源展示 27 项技能与重要度色点、固定 `/ask-matt` 推荐药丸、全高安全阅读器、中英双语切换、3 层 `/技能名` 交叉阅读栈与一键送达；
      - **环境检查（`checks`）**：四后端探测切换与检查链自检修复；
-     - **配置与日志（`settings`）**：`${PLUGIN_DATA}/ui-prefs.json` 双端共享偏好、整机设置与动作模板编辑、诊断日志脱敏与导出；
-     - **Git 版本管理（`vc`）**：首屏状态与非仓库克隆向导、改动暂存/Diff/提交、历史查询/备注/撤销、分支与远端同步、工作树与贮藏、冲突/变基/子模块/配置/诊断/维护，以及 400ms 后台轮询与 `0x0` 隐藏态停询长任务条。
+     - **配置与日志（`settings`）**：`${PLUGIN_DATA}/ui-prefs.json` 双端共享偏好、整机设置与动作模板编辑、诊断日志脱敏与导出。
 4. **可扩展的多后端“房间”架构**
    - 已内置 `github`、`gitlab`、`gitea`、`markdown`（本地 Markdown）四个独立房间（`src/tracker/rooms/`），遵守严格的静态依赖图铁律（22 条全 `error` 规则）与房间物理隔离边界。
 
@@ -69,7 +68,7 @@ npm run build && npm run install:local
 # 重新生成中央配置并构建全部产物（5 步纯 esbuild 管线，约 5 秒）
 npm run build
 
-# 全仓 19 份 tsconfig TypeScript 严格类型检查与覆盖率对账
+# 全仓 18 份 tsconfig TypeScript 严格类型检查与覆盖率对账
 npm run typecheck
 
 # 静态依赖图与房间边界门禁（dependency-cruiser 22 条铁律）
@@ -78,7 +77,7 @@ npm run verify:deps
 # 快链开发档（MCP 双进程、Gitea、阶段一至四端到端与零旧壳永久审计）
 npm test
 
-# 核心领域全量档（8 路并发运行 430 扇核心领域门禁 + 38 份支撑模块）
+# 核心领域全量档（8 路并发运行 396 扇核心领域门禁 + 34 份支撑模块）
 npm run verify:domain
 
 # 校验上游 mattpocock/skills 英文技能一致性
@@ -98,15 +97,15 @@ npm run sync:matt
 ├── skills/                             # 27 个英文原版技能（Antigravity 执行）
 ├── skills-zh/                          # 27 个中文译文技能（面板阅读与对照）
 ├── src/
-│   ├── shared/                         # 共享纯计算、api-contract 路由契约、time-config、version-control
+│   ├── shared/                         # 共享纯计算、api-contract 路由契约、time-config
 │   ├── server/                         # 唯一 Sidecar 守护进程（ports / assembly / services / http）
 │   ├── mcp/                            # 无状态薄 MCP 代理实现
-│   ├── web/                            # 全 6 页签原生模块化前端（shell / state / api / features / inline / styles）
+│   ├── web/                            # 全 5 页签原生模块化前端（shell / state / api / features / inline / styles）
 │   ├── tracker/                        # 多后端契约、探测、注册表与 rooms/{github,gitlab,gitea,markdown}
 │   ├── workspace-snapshot/             # Node 24 node:sqlite 本地优先快照库
 │   ├── refresh/                        # 出站闸、配额账本、视野模型与增量刷新
 │   ├── deck/                           # 10 个 deck_* 工具与纯规则层
-│   └── host/                           # 原生宿主端口去壳后的核心业务与 71 份 Git 版本控制执行层
+│   └── host/                           # 原生宿主端口去壳后的核心业务层
 ├── dist/
 │   ├── mcp-server.mjs                  # 无状态薄 MCP 代理打包产物（< 350 KiB）
 │   ├── ui-status.html                  # 单文件自包含「快捷状态条」对话内联 MCP App
@@ -118,5 +117,5 @@ npm run sync:matt
         ├── index.html                  # 轻量入口页（< 5 KiB，经典 <script src>，零 type="module"）
         └── assets/
             ├── app.js & app.css        # 主壳 IIFE（暴露 window.__MSD_RUNTIME__）与三层原生样式表
-            └── chunks/                 # 6 个零哈希经典 IIFE 懒加载页签分包（tab-{board,map-v2,skills,checks,settings,vc}.js）
+            └── chunks/                 # 5 个零哈希经典 IIFE 懒加载页签分包（tab-{board,map-v2,skills,checks,settings}.js）
 ```

@@ -44,6 +44,7 @@ export interface FirstScreenLibrary {
     repoIdentity: string
     rows: unknown[]
     atomic?: boolean
+    completeOpenKeys?: ReadonlyArray<{ effortId: string; key: string }>
   }): Promise<unknown>
   /** 开库诊断（损坏重建、只读等）；老门禁的假库没有这个口，缺席时当空数组。 */
   readSnapshotDiagnostics?(input: {
@@ -104,7 +105,7 @@ export interface FirstScreen {
    */
   degradeReason: string
   /** 这一趟要去后端取时，把取回的行先收在内存里；库不可用时是 undefined。 */
-  writeRows: ((rows: unknown[]) => void) | undefined
+  writeRows: ((rows: unknown[], meta?: { completeOpenKeys?: ReadonlyArray<{ effortId: string; key: string }> }) => void) | undefined
   /** 组装结束后整批一个事务写库；没有收到行时回 null。 */
   commitRows: () => Promise<unknown>
   /**
@@ -180,7 +181,14 @@ export async function firstScreenFromLibrary(options: FirstScreenOptions): Promi
   // 其余 = 库空。三者都回不出数据，但该修的地方完全不同，日志按这三个值分辨。
   const degradeReason = replay ? '' : await degradeReasonOf(lib, key, diagnostics)
   const pendingRows: unknown[] = []
-  const writeRows = function (rows: unknown[]): void {
+  let pendingOpenKeys: ReadonlyArray<{ effortId: string; key: string }> | undefined
+  const writeRows = function (
+    rows: unknown[],
+    meta?: { completeOpenKeys?: ReadonlyArray<{ effortId: string; key: string }> },
+  ): void {
+    if (meta && Array.isArray(meta.completeOpenKeys)) {
+      pendingOpenKeys = meta.completeOpenKeys.slice()
+    }
     if (!Array.isArray(rows) || !rows.length) return
     for (let i = 0; i < rows.length; i += 1) pendingRows.push(rows[i])
   }
@@ -190,11 +198,14 @@ export async function firstScreenFromLibrary(options: FirstScreenOptions): Promi
     ? replay.mergeVersion
     : null
   const commitRows = async function (): Promise<unknown> {
-    if (!pendingRows.length) return null
+    if (!pendingRows.length && pendingOpenKeys === undefined) return null
     const rows = pendingRows.splice(0, pendingRows.length)
+    const completeOpenKeys = pendingOpenKeys
+    pendingOpenKeys = undefined
     try {
       const payload: any = { rows: rows, atomic: true }
       if (startMergeVersion !== null) payload.startMergeVersion = startMergeVersion
+      if (completeOpenKeys !== undefined) payload.completeOpenKeys = completeOpenKeys
       return await Promise.resolve(lib!.recordIssueRows(Object.assign(payload, key)))
     } catch (e) {
       return null

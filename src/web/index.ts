@@ -55,6 +55,7 @@ export {
 export {
   createSyncController,
   isPaneVisible,
+  isWindowFocused,
   type SyncController,
   type SyncControllerOptions,
   type VisibilityDocumentLike,

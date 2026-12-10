@@ -87,6 +87,7 @@ export function createWritePorts(input: WritePortsInput): WritePorts {
       const result = ingestWrites(
         db, batch.writes, batch.startMergeVersion, startedAt, batch.sync,
         batch.kind === 'receipt' ? 'receipt' : 'read',
+        batch.completeOpenKeys,
       )
       const elapsedMs = input.now() - startedAt
       if (result.committed) {
@@ -112,6 +113,7 @@ export function createWritePorts(input: WritePortsInput): WritePorts {
           // 而不是拿一个 committed:true 去猜「是不是全都写进去了」。
           ...(result.skippedGroups !== undefined ? { skippedGroups: result.skippedGroups } : null),
           ...(result.sameSecondTie ? { sameSecondTie: true } : null),
+          ...(result.reconciledClosed !== undefined ? { reconciledClosed: result.reconciledClosed } : null),
         }
       }
       const reason = result.reason ?? 'write-failed'
