@@ -39,6 +39,7 @@ import { createRemotePredicates } from '../host/remotePredicates.js'
 import { createSnapshotEnvelope, createOwnWorkRoutePhone } from '../host/snapshotEnvelope.js'
 import { createHandoffClaim } from '../host/handoffClaim.js'
 import { createPickerShell } from '../host/pickerShell.js'
+import { createVersionControl } from '../host/versionControl.js'
 
 import { createRegistry } from '../tracker/registry/core.js'
 import { loadBuiltinBackendModules } from '../tracker/registry/builtins.js'
@@ -291,6 +292,8 @@ export interface SidecarAssembly {
     readonly logCtx: SidecarLogCtx
     readonly getCacheDir: () => string
   }
+  /** 获取进程内唯一的版本管理宿主实例（首次调用时懒初始化并缓存，保证长任务与写票据表进程内唯一）。 */
+  getVersionControl(): Record<string, unknown>
   canonicalKey(raw: string): Promise<string>
   dispose(): Promise<void>
 }
@@ -1447,6 +1450,15 @@ export async function createSidecarAssembly(options: CreateSidecarAssemblyOption
     getCacheDir: () => ports.env.cacheDir,
   }
 
+  // 15b. 进程内唯一版本管理宿主实例（懒初始化，确保长任务在途表与全部写票据表进程内唯一不丢失）
+  let versionControlInstance: Record<string, unknown> | null = null
+  function getVersionControl(): Record<string, unknown> {
+    if (!versionControlInstance) {
+      versionControlInstance = createVersionControl(versionControlDeps) as Record<string, unknown>
+    }
+    return versionControlInstance
+  }
+
   const skills: SidecarSkillsService = {
     probeNames: MATT_SKILL_PROBE_NAMES,
     locate: ports.skills.locate,
@@ -1532,6 +1544,7 @@ export async function createSidecarAssembly(options: CreateSidecarAssemblyOption
     picker,
     hostAccess,
     versionControlDeps,
+    getVersionControl,
     canonicalKey,
     dispose,
   }

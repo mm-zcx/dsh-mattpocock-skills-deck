@@ -16,6 +16,28 @@
  *   - docs/adr/20261209-domain-decoupling-and-service-boundary.md
  */
 
+import { VC_ROUTES, type VcRouteMap } from './vc-routes.js'
+
+export {
+  VC_ROUTES,
+  VC_ROUTE_HANDLERS,
+  type VcRouteDescriptor,
+  type VcRouteKey,
+  type VcRoutePath,
+  type VcHandlerName,
+  type VcRequestPayload,
+  type VcWriteCheckRequest,
+  type VcStageRequest,
+  type VcCommitRequest,
+  type VcBranchRequest,
+  type VcTaskStartRequest,
+  type VcTaskQueryRequest,
+  type VcTaskCancelRequest,
+  type VcCloneRequest,
+  type VcResponsePayload,
+  type VcRouteMap,
+} from './vc-routes.js'
+
 // ---------------------------------------------------------------------------
 // 一、十种冻结错误码与统一响应信封
 // ---------------------------------------------------------------------------
@@ -298,7 +320,7 @@ export interface IpcRouteMap {
  * 约定：
  *   - 所有路径均以 `/api/v1/` 开头，禁止包含冒号参数（`:id`）或通配符（`*`）；
  *   - 除纯只读健康检查外，其余动作均采用 POST 携带强类型 JSON 载荷并经宿主 Web 令牌校验；
- *   - 阶段四 Git 版本管理将独立扩展 `/api/v1/vc.*` 命名空间，阶段一不提前占位。
+ *   - 阶段四 Git 版本管理 69 条精确路由由 `./vc-routes.js` 独立声明并统一并入本表。
  */
 export const WEB_ROUTES = Object.freeze({
   // 域 1：健康检查与运行时诊断
@@ -351,6 +373,9 @@ export const WEB_ROUTES = Object.freeze({
   shellOpenPath: Object.freeze({ path: '/api/v1/shell.openPath', method: 'POST' as const }),
   shellPickDirectory: Object.freeze({ path: '/api/v1/shell.pickDirectory', method: 'POST' as const }),
   shellOpenExternal: Object.freeze({ path: '/api/v1/shell.openExternal', method: 'POST' as const }),
+
+  // 域 8：Git 版本管理（69 条精确路径路由）
+  ...VC_ROUTES,
 } as const satisfies Record<string, RouteDescriptor>)
 
 export type WebRouteKey = keyof typeof WEB_ROUTES
@@ -738,7 +763,7 @@ export interface ShellOpenExternalData {
 }
 
 /** Sidecar Web 通道路由路径到强类型请求/响应载荷的编译期映射表。 */
-export interface WebRouteMap {
+export interface WebRouteMap extends VcRouteMap {
   '/api/v1/health': { req: undefined; res: WebHealthData }
   '/api/v1/workspace.list': { req: WorkspaceListRequest; res: WorkspaceListData }
   '/api/v1/workspace.detect': { req: WorkspaceDetectRequest; res: WorkspaceDetectData }

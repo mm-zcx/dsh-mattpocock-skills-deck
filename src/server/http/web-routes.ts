@@ -6,9 +6,12 @@ import type * as http from 'node:http'
 
 import {
   apiErr,
+  VC_ROUTES,
   WEB_ROUTES,
   type ApiErrorCode,
   type ApiResult,
+  type VcRequestPayload,
+  type VcRoutePath,
   type WebRouteMap,
   type WebRoutePath,
 } from '../../shared/api-contract/index.js'
@@ -167,6 +170,17 @@ async function readJsonBody(
   }
 }
 
+function buildVcDispatcherEntries(
+  services: SidecarServices,
+): Pick<RouteDispatcherTable, VcRoutePath> {
+  const entries: Partial<Record<VcRoutePath, (payload: VcRequestPayload) => Promise<ApiResult<unknown>>>> = {}
+  for (const descriptor of Object.values(VC_ROUTES)) {
+    const routePath = descriptor.path
+    entries[routePath] = (req) => services.versionControl.call(routePath, req)
+  }
+  return entries as Pick<RouteDispatcherTable, VcRoutePath>
+}
+
 function buildDispatcherTable(services: SidecarServices): RouteDispatcherTable {
   return {
     '/api/v1/health': () => services.health.getHealth(),
@@ -206,6 +220,7 @@ function buildDispatcherTable(services: SidecarServices): RouteDispatcherTable {
     '/api/v1/shell.openPath': (req) => services.shell.openPath(req),
     '/api/v1/shell.pickDirectory': (req) => services.shell.pickDirectory(req),
     '/api/v1/shell.openExternal': (req) => services.shell.openExternal(req),
+    ...buildVcDispatcherEntries(services),
   }
 }
 
@@ -309,7 +324,7 @@ export function createWebRouteHandler(
   }
 }
 
-/** 将全部 37 条 `/api/v1/*` 精确路径路由挂载到 Antigravity SidecarApp。 */
+/** 将全部 `/api/v1/*` 精确路径路由（含 7 大应用服务域与 69 条 Git 版本管理路由）挂载到 Antigravity SidecarApp。 */
 export function registerWebRoutes(
   app: SidecarAppLike,
   services: SidecarServices,

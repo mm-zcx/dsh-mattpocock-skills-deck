@@ -11,6 +11,7 @@ import {
 import { createShellService, type ShellService, type ShellServiceOptions } from './shell-service.js'
 import { createSnapshotService, type SnapshotChangesContext, type SnapshotService } from './snapshot-service.js'
 import { createTicketsService, type TicketsService } from './tickets-service.js'
+import { createVersionControlService, type VersionControlService } from './version-control-service.js'
 import { createWorkspaceService, type WorkspaceService } from './workspace-service.js'
 
 export interface SidecarServicesOptions {
@@ -27,9 +28,10 @@ export interface SidecarServices {
   readonly checksSkills: ChecksSkillsService
   readonly settingsLogs: SettingsLogsService
   readonly shell: ShellService
+  readonly versionControl: VersionControlService
 }
 
-/** 基于唯一 Sidecar 静态装配点构建全部 7 大应用服务域实例。 */
+/** 基于唯一 Sidecar 静态装配点构建全部 8 大应用服务域实例。 */
 export function createSidecarServices(
   assembly: SidecarAssembly,
   options: SidecarServicesOptions = {},
@@ -43,6 +45,7 @@ export function createSidecarServices(
     checksSkills: createChecksSkillsService(assembly),
     settingsLogs: createSettingsLogsService(assembly, options.settingsLogs),
     shell: createShellService(assembly, options.shell),
+    versionControl: createVersionControlService(assembly),
   }
 }
 
@@ -57,4 +60,5 @@ export type {
   SettingsLogsServiceOptions,
   ShellService,
   ShellServiceOptions,
+  VersionControlService,
 }
