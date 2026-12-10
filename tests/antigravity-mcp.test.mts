@@ -529,9 +529,11 @@ test('Antigravity 单核打包产物双进程端到端全流程验证', async (t
       cwd: projectB,
       workspacePaths: [projectB],
     })
+    const preMsg0 = String(preOut0.injectSteps?.[0]?.systemMessage?.systemMessage || '')
     assert.ok(
       Array.isArray(preOut0.injectSteps)
-        && String(preOut0.injectSteps[0]?.systemMessage?.systemMessage || '').includes('deck_status_bar'),
+        && preMsg0.includes('deck_status_bar')
+        && preMsg0.includes('suggest_next_steps'),
     )
     assert.deepEqual(
       runHook({

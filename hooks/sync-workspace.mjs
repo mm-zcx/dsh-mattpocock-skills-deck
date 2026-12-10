@@ -225,14 +225,14 @@ function main() {
     } catch {}
   }
 
-  // 方案 3：PreInvocation 起点且用户开启了自动附带中间状态条时，注入轻量系统提示
+  // 方案 3：PreInvocation 起点且用户开启了自动附带内联组件时，同步提醒下一步建议卡片与快捷状态条
   if (eventName === 'PreInvocation' && validDirs.length > 0 && isAutoInlineBarEnabled(dataDir)) {
     const activeDir = validDirs[0]
     const out = {
       injectSteps: [
         {
           systemMessage: {
-            systemMessage: `[MattSkillsDeck] 已开启中间对话快捷状态条自动附带：请在写出完整正文回复的同时，于正文末尾附带调用一次 deck_status_bar（务必传入 cwd="${activeDir}"）；该工具返回后只需一句极短收尾（如「✓」或不再赘述），确保超薄胶囊条固定渲染在整段回复的最下方、紧贴输入框上方。若用户本轮明确要求关闭或不显示状态条，则跳过调用。`,
+            systemMessage: `[MattSkillsDeck] 已开启对话内联组件自动附带（全项目生效）：1) 每轮完整回复结束前先判断一次「用户接下来几乎一定会做什么」——若能明确判断出 2–4 个高概率下一步（尤其是等用户拍板、完成阶段工作、排查出结论或有明确后续操作时），请在输出正文的同时调用 suggest_next_steps（传入 items 数组 2–4 项，每项必填 intro(≤15字)、prompt(用户口吻，待补项留空位)、reason(≤48字)、gain(≤48字)、cost(≤48字)、priority(0–10)）渲染推荐下一步卡片；若当前仍在执行未完成步骤或确实无法预判下一步则不调用。2) 在同一轮末尾附带调用一次 deck_status_bar（务必传入 cwd="${activeDir}"）；工具返回后只需一句极短收尾（如「✓」或不再赘述），确保超薄胶囊条固定渲染在整段回复的最下方、紧贴输入框上方。若用户本轮明确要求关闭或不显示状态条，则跳过调用。`,
           },
         },
       ],

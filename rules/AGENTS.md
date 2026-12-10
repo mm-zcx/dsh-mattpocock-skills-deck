@@ -16,5 +16,5 @@
 
 - 右侧 [MattSkillsDeck](sidecar://mattpocock-skills-deck/deck_pane/) 面板由插件唯一的原生 Sidecar 核心进程提供，会自动跟随当前聊天项目；需要引导用户打开或查看面板时，统一在正文中使用 `[MattSkillsDeck](sidecar://mattpocock-skills-deck/deck_pane/)` 原生链接（不再调用旧 `open_matt_skills_deck` 工具）。
 - 当用户输入 `/deck-bar`、「状态条」或「显示状态条」，或者本轮收到 `[MattSkillsDeck]` 自动附带提示时，请**先输出完整正文回复并在同一轮末尾调用 `deck_status_bar`**（务必传入当前对话工作区 `cwd`），工具返回后不再重复展开正文，让超薄胶囊快捷状态条渲染在回复最底部、紧贴输入框上方。
-- 在复杂多步协作中，当一轮回复结束且能明确判断用户最可能采取的 2–4 个下一步动作时，可调用 `suggest_next_steps` 在对话内渲染可点击的建议气泡（该工具纯本地直出，不依赖 Sidecar）；若当前仍在执行未完成的步骤，则不要调用。
+- **每轮收尾的下一步建议卡片（全项目生效）**：在任何项目中，每轮完整回复结束前先判断一次——用户接下来几乎一定会做什么？只要能明确判断出 2–4 个高概率下一步（例如等用户拍板、完成阶段任务、排查出根因或梳理完项目现状后），请在输出正文的同时调用 `suggest_next_steps` 在对话内渲染可点击的建议卡片（纯本地直出，不依赖 Sidecar；参数 `{ items: [{ intro, prompt, reason, gain, cost, priority }] }`，`items` 2–4 条，`intro` ≤15 字，`prompt` 为用户下一轮口吻且待补充项留空位，`reason`/`gain`/`cost` 各 ≤48 字，`priority` 为 0–10 推荐分；等用户拍板时其中一条列好推荐选项）。若当前仍在执行未完成步骤或确实无法预判下一步，则不要调用。
 - **单核不可达与写断连诚实报错**：全部 `deck_*` 工具与 `deck_status_bar` 均由无状态薄 MCP 代理通过本机内部 IPC 转发至唯一 Sidecar 核心进程。若返回 `sidecar-unreachable`（超过 4 秒退避仍未连上）或写操作发出后断连提示，请如实向用户说明并指引检查 Customizations 中 MattSkillsDeck 插件是否启用、右侧面板是否激活及 Sidecar 日志（写操作断连须先用读工具查询确认落盘状态，禁止盲目重发），绝不期望 MCP 侧启动第二套宿主。
