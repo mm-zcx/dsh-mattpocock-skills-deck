@@ -311,6 +311,9 @@ zh:
   notice.budgetNone: 没有额度
   notice.budgetExpand: 原始读数
   notice.budgetCollapse: 收起
+  shell.prefsOpen: 快捷偏好设置
+  shell.prefsTitle: 快捷偏好
+  shell.prefsMoreSettings: 全部设置…
 en:
   nav.word: Consolidate
   nav.takeable: Ready
@@ -609,3 +612,6 @@ en:
   notice.budgetNone: No quota
   notice.budgetExpand: Raw numbers
   notice.budgetCollapse: Hide
+  shell.prefsOpen: Quick preferences
+  shell.prefsTitle: Preferences
+  shell.prefsMoreSettings: All settings…

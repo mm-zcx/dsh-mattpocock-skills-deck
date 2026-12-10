@@ -1,0 +1,156 @@
+/**
+ * src/web/inline/suggest-bubble/suggest-bubble.css —— suggest_next_steps 对话内联建议气泡样式
+ *
+ * 与右侧 Sidecar 主面板共享 src/web/styles/tokens.css 单一真源，零裸色值、零全局覆盖，
+ * 并在亮/暗双模下自动跟随宿主主题，彻底消除浅色宿主浅底浅字风险。
+ */
+
+:root {
+  color-scheme: light dark;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  height: auto;
+  background: transparent;
+  color: var(--ms-fg);
+  font-family: var(--ms-font-sans);
+  font-size: var(--ms-text-base);
+}
+
+.ag-sug-wrap {
+  padding: var(--ms-space-6) var(--ms-space-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-8);
+}
+
+.ag-sug-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ms-space-6);
+}
+
+.ag-sug-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ms-space-6);
+  padding: var(--ms-space-4) var(--ms-space-10);
+  border-radius: var(--ms-radius-pill);
+  border: 1px solid var(--ms-card-border);
+  background: var(--ms-card);
+  color: var(--ms-fg);
+  cursor: pointer;
+  font-family: var(--ms-font-sans);
+  font-size: var(--ms-text-sm);
+  line-height: 1.4;
+  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+.ag-sug-chip:hover {
+  background: var(--ms-interactive-hover);
+  border-color: var(--ms-spec-border);
+}
+
+.ag-sug-chip.active {
+  border-color: var(--ms-spec-border);
+  background: var(--ms-spec-bg);
+  color: var(--ms-spec-fg);
+  font-weight: 500;
+}
+
+.ag-sug-score {
+  font-family: var(--ms-font-mono);
+  font-size: var(--ms-text-xs);
+  color: var(--ms-muted-fg);
+  font-variant-numeric: tabular-nums;
+}
+
+.ag-sug-chip.active .ag-sug-score {
+  color: var(--ms-spec-fg);
+}
+
+.ag-sug-card {
+  border: 1px solid var(--ms-border);
+  background: var(--ms-card);
+  color: var(--ms-card-fg);
+  border-radius: var(--ms-radius-md);
+  padding: var(--ms-space-10) var(--ms-space-12);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-6);
+  font-size: var(--ms-text-sm);
+  line-height: 1.5;
+  box-shadow: var(--ms-shadow-xs);
+}
+
+.ag-sug-line b {
+  color: var(--ms-secondary-fg);
+  font-weight: 600;
+  margin-right: var(--ms-space-4);
+}
+
+.ag-sug-prompt {
+  margin-top: var(--ms-space-2);
+  padding: var(--ms-space-6) var(--ms-space-8);
+  border-radius: var(--ms-radius-sm);
+  background: var(--ms-bg);
+  border: 1px dashed var(--ms-card-border);
+  color: var(--ms-fg);
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: var(--ms-text-sm);
+}
+
+.ag-sug-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ms-space-6);
+  margin-top: var(--ms-space-4);
+}
+
+.ag-sug-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 var(--ms-space-10);
+  border-radius: var(--ms-radius-sm);
+  border: 1px solid var(--ms-card-border);
+  background: var(--ms-bg);
+  color: var(--ms-fg);
+  font-family: var(--ms-font-sans);
+  font-size: var(--ms-text-sm);
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.ag-sug-btn:hover {
+  background: var(--ms-interactive-hover);
+}
+
+.ag-sug-btn.primary {
+  border-color: var(--ms-primary);
+  background: var(--ms-primary);
+  color: var(--ms-primary-fg);
+  font-weight: 500;
+}
+
+.ag-sug-btn.primary:hover {
+  border-color: var(--ms-primary-hover);
+  background: var(--ms-primary-hover);
+}
+
+.ag-sug-chip:focus-visible,
+.ag-sug-btn:focus-visible {
+  outline: 2px solid var(--ms-ring);
+  outline-offset: 1px;
+}
+
+.ag-sug-note {
+  font-size: var(--ms-text-sm);
+  color: var(--ms-muted-fg);
+}

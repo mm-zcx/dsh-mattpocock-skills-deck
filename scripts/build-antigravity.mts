@@ -174,9 +174,11 @@ async function buildSidecarServer(): Promise<void> {
   console.log(`[build-antigravity] sidecars/deck_pane/main.mjs (${(bytes / 1024).toFixed(1)} KiB / ${bytes} B)`)
 }
 
-function wrapSingleFileHtml(title: string, jsBundle: string): string {
-  // 防止内联脚本里的 </script> 提前闭合 HTML 标签
+function wrapSingleFileHtml(title: string, jsBundle: string, cssBundle = ''): string {
+  // 防止内联脚本里的 </script> 或样式里的 </style> 提前闭合 HTML 标签
   const safeJs = jsBundle.replace(/<\/script/gi, '<\\/script')
+  const safeCss = cssBundle.replace(/<\/style/gi, '<\\/style')
+  const styleBlock = safeCss ? ['  <style>', safeCss, '  </style>'] : []
   return [
     '<!doctype html>',
     '<html lang="zh-CN">',
@@ -184,6 +186,7 @@ function wrapSingleFileHtml(title: string, jsBundle: string): string {
     '  <meta charset="utf-8" />',
     '  <meta name="viewport" content="width=device-width, initial-scale=1" />',
     `  <title>${title}</title>`,
+    ...styleBlock,
     '</head>',
     '<body>',
     '  <div id="root"></div>',
@@ -207,6 +210,7 @@ async function buildSingleFileHtmlApp(opts: {
     entryPoints: [entryPath],
     bundle: true,
     write: false,
+    outdir: DIST_DIR,
     platform: 'browser',
     format: 'esm',
     target: ['es2020', 'chrome114'],
@@ -218,8 +222,16 @@ async function buildSingleFileHtmlApp(opts: {
     plugins: [tsExtensionResolverPlugin],
   })
 
-  const jsCode = result.outputFiles?.[0]?.text || ''
-  const html = wrapSingleFileHtml(opts.title, jsCode)
+  const outputFiles = result.outputFiles ?? []
+  const cssCode = outputFiles
+    .filter((f) => f.path.endsWith('.css'))
+    .map((f) => f.text)
+    .join('\n')
+  const jsCode = outputFiles
+    .filter((f) => f.path.endsWith('.js') || f.path.endsWith('.mjs'))
+    .map((f) => f.text)
+    .join('\n')
+  const html = wrapSingleFileHtml(opts.title, jsCode, cssCode)
   mkdirSync(DIST_DIR, { recursive: true })
   const outAbs = join(DIST_DIR, opts.outFile)
   writeFileSync(outAbs, html, 'utf8')

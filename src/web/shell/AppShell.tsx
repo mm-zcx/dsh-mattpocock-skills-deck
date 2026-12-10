@@ -79,12 +79,36 @@ export function AppShell({
   const [toast, setToast] = React.useState<string>('')
   const [showPathEditor, setShowPathEditor] = React.useState<boolean>(false)
   const [manualPath, setManualPath] = React.useState<string>('')
+  const [prefsOpen, setPrefsOpen] = React.useState<boolean>(false)
   const shellRootRef = React.useRef<HTMLDivElement | null>(null)
+  const prefsAnchorRef = React.useRef<HTMLDivElement | null>(null)
   const toastTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
 
   React.useEffect(() => {
     sync.setContainerElement(shellRootRef.current)
   }, [sync])
+
+  React.useEffect(() => {
+    if (!prefsOpen || typeof document === 'undefined') return
+    const handlePointerDown = (ev: Event) => {
+      const target = ev.target as Node | null
+      if (prefsAnchorRef.current && target && prefsAnchorRef.current.contains(target)) {
+        return
+      }
+      setPrefsOpen(false)
+    }
+    const handleDocKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape' && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.shiftKey) {
+        setPrefsOpen(false)
+      }
+    }
+    document.addEventListener('pointerdown', handlePointerDown, true)
+    document.addEventListener('keydown', handleDocKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown, true)
+      document.removeEventListener('keydown', handleDocKeyDown)
+    }
+  }, [prefsOpen])
 
   React.useEffect(() => () => {
     if (toastTimerRef.current !== null) globalThis.clearTimeout(toastTimerRef.current)
@@ -216,6 +240,9 @@ export function AppShell({
     if ((e.ctrlKey || e.metaKey || e.altKey) && !isEditableElement(e.target)) {
       return
     }
+    if (prefsOpen && e.key === 'Escape' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+      setPrefsOpen(false)
+    }
   }
 
   const syncStatusLabel = view.connectionStatus === 'reconnecting' || activeBucket?.syncState === 'reconnecting'
@@ -265,7 +292,6 @@ export function AppShell({
     <div
       ref={shellRootRef}
       className="ms-shell-root"
-      data-theme={view.theme}
       data-pane-bar-pos={paneBarPos}
       data-connection-status={view.connectionStatus}
       data-switch-epoch={view.switchEpoch}
@@ -293,24 +319,79 @@ export function AppShell({
         <button type="button" className="ms-btn" data-testid="pick-dir-btn" onClick={() => void handlePickDirectory()}>
           {locale === 'zh' ? '切换目录' : 'Dir'}
         </button>
-        <span className={`ms-sync-badge is-${view.connectionStatus !== 'connected' ? view.connectionStatus : (activeBucket?.syncState ?? 'idle')}`} data-testid="sync-status-badge" data-sync-state={activeBucket?.syncState ?? 'idle'}>
-          {syncStatusLabel}
+        <span
+          className={`ms-sync-badge is-${view.connectionStatus !== 'connected' ? view.connectionStatus : (activeBucket?.syncState ?? 'idle')}`}
+          data-testid="sync-status-badge"
+          data-sync-state={activeBucket?.syncState ?? 'idle'}
+          title={syncStatusLabel}
+        >
+          <span className="ms-sync-dot" aria-hidden="true" />
+          <span className="ms-sync-label">{syncStatusLabel}</span>
         </span>
-        <button type="button" className={`ms-btn ${view.prefs.sendMode === 'context' ? 'is-active' : ''}`} data-testid="send-mode-btn" onClick={() => void handleToggleSendMode()}>
-          {view.prefs.sendMode === 'send' ? (locale === 'zh' ? '直发对话' : 'Send') : (locale === 'zh' ? '附上下文' : 'Context')}
-        </button>
-        <button type="button" className="ms-btn" data-testid="locale-toggle-btn" onClick={() => void handleToggleLocale()}>
-          {locale === 'zh' ? '中' : 'EN'}
-        </button>
-        <button type="button" className={`ms-btn ${paneBarPos !== 'hidden' ? 'is-active' : ''}`} data-testid="pane-bar-pos-btn" onClick={() => void handleCyclePaneBarPos()}>
-          {paneBarPos === 'bottom' ? (locale === 'zh' ? '侧条:底' : 'Bar:Bot') : paneBarPos === 'top' ? (locale === 'zh' ? '侧条:顶' : 'Bar:Top') : (locale === 'zh' ? '侧条:隐' : 'Bar:Off')}
-        </button>
-        <button type="button" className={`ms-btn ${view.prefs.autoInlineBar ? 'is-active' : ''}`} data-testid="auto-inline-btn" onClick={() => void handleToggleAutoInlineBar()}>
-          {view.prefs.autoInlineBar ? (locale === 'zh' ? '中间条:开' : 'Inline:On') : (locale === 'zh' ? '中间条:关' : 'Inline:Off')}
-        </button>
         <button type="button" className="ms-btn" data-testid="refresh-btn" onClick={() => void sync.refreshCurrent(true)}>
           {tr(locale, 'nav.refresh')}
         </button>
+
+        <div className="ms-prefs-anchor" ref={prefsAnchorRef}>
+          <button
+            type="button"
+            className={`ms-btn is-icon ${prefsOpen ? 'is-active' : ''}`}
+            data-testid="prefs-popover-btn"
+            aria-expanded={prefsOpen}
+            aria-haspopup="dialog"
+            aria-label={tr(locale, 'shell.prefsOpen')}
+            title={tr(locale, 'shell.prefsOpen')}
+            onClick={() => setPrefsOpen((prev) => !prev)}
+          >
+            <svg className="ms-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+              <line x1="2.5" y1="4.5" x2="13.5" y2="4.5" />
+              <circle cx="5.5" cy="4.5" r="1.5" fill="currentColor" />
+              <line x1="2.5" y1="8" x2="13.5" y2="8" />
+              <circle cx="10.5" cy="8" r="1.5" fill="currentColor" />
+              <line x1="2.5" y1="11.5" x2="13.5" y2="11.5" />
+              <circle cx="6.5" cy="11.5" r="1.5" fill="currentColor" />
+            </svg>
+          </button>
+
+          <div
+            className="ms-prefs-popover"
+            role="dialog"
+            aria-label={tr(locale, 'shell.prefsTitle')}
+            hidden={!prefsOpen}
+            aria-hidden={!prefsOpen}
+            data-testid="prefs-popover"
+          >
+            <div className="ms-prefs-popover-title">{tr(locale, 'shell.prefsTitle')}</div>
+            <div className="ms-prefs-popover-list">
+              <button type="button" className={`ms-btn ${view.prefs.sendMode === 'context' ? 'is-active' : ''}`} data-testid="send-mode-btn" onClick={() => void handleToggleSendMode()}>
+                {view.prefs.sendMode === 'send' ? (locale === 'zh' ? '直发对话' : 'Send') : (locale === 'zh' ? '附上下文' : 'Context')}
+              </button>
+              <button type="button" className="ms-btn" data-testid="locale-toggle-btn" onClick={() => void handleToggleLocale()}>
+                {locale === 'zh' ? '中' : 'EN'}
+              </button>
+              <button type="button" className={`ms-btn ${paneBarPos !== 'hidden' ? 'is-active' : ''}`} data-testid="pane-bar-pos-btn" onClick={() => void handleCyclePaneBarPos()}>
+                {paneBarPos === 'bottom' ? (locale === 'zh' ? '侧条:底' : 'Bar:Bot') : paneBarPos === 'top' ? (locale === 'zh' ? '侧条:顶' : 'Bar:Top') : (locale === 'zh' ? '侧条:隐' : 'Bar:Off')}
+              </button>
+              <button type="button" className={`ms-btn ${view.prefs.autoInlineBar ? 'is-active' : ''}`} data-testid="auto-inline-btn" onClick={() => void handleToggleAutoInlineBar()}>
+                {view.prefs.autoInlineBar ? (locale === 'zh' ? '中间条:开' : 'Inline:On') : (locale === 'zh' ? '中间条:关' : 'Inline:Off')}
+              </button>
+            </div>
+            <div className="ms-prefs-popover-divider" />
+            <div className="ms-prefs-popover-footer">
+              <button
+                type="button"
+                className="ms-btn is-ghost"
+                data-testid="prefs-open-settings-btn"
+                onClick={() => {
+                  store.setActiveTab('settings')
+                  setPrefsOpen(false)
+                }}
+              >
+                {tr(locale, 'shell.prefsMoreSettings')}
+              </button>
+            </div>
+          </div>
+        </div>
       </header>
 
       {showPathEditor && (

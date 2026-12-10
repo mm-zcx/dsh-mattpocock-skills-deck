@@ -84,22 +84,32 @@ export function StatusCapsule({ counts, locale, onNavigate, onRefresh }: StatusC
     <div className="ms-capsule-row">
       <button type="button" className="ms-capsule-chip is-ready" onClick={() => onNavigate('board', 'ready')}>
         <span>{tr(locale, 'nav.takeable')}</span>
-        <strong>{counts.ready}</strong>
+        <strong className="ms-pixel-num">{counts.ready}</strong>
       </button>
       <button type="button" className="ms-capsule-chip is-bug" onClick={() => onNavigate('board', 'bug')}>
         <span>{tr(locale, 'nav.bug')}</span>
-        <strong>{counts.bugs}</strong>
+        <strong className="ms-pixel-num">{counts.bugs}</strong>
       </button>
       <button type="button" className="ms-capsule-chip is-triage" onClick={() => onNavigate('board', 'triage')}>
         <span>{tr(locale, 'nav.triage')}</span>
-        <strong>{counts.diagnostics}</strong>
+        <strong className="ms-pixel-num">{counts.diagnostics}</strong>
       </button>
       <button type="button" className="ms-capsule-chip is-env" onClick={() => onNavigate('checks')}>
         <span>{tr(locale, 'nav.env')}</span>
-        <strong>{counts.checksTotal > 0 ? `${counts.checksPassed}/${counts.checksTotal}` : '--'}</strong>
+        <strong className="ms-pixel-num">{counts.checksTotal > 0 ? `${counts.checksPassed}/${counts.checksTotal}` : '--'}</strong>
       </button>
-      <button type="button" className="ms-capsule-chip ms-capsule-refresh" onClick={onRefresh}>
-        {tr(locale, 'nav.refresh')}
+      <button
+        type="button"
+        className="ms-capsule-chip ms-capsule-refresh"
+        onClick={onRefresh}
+        aria-label={tr(locale, 'nav.refresh')}
+        title={tr(locale, 'nav.refreshTitle')}
+      >
+        <svg className="ms-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+          <path d="M13.2 8A5.2 5.2 0 1 1 11.7 4.3" />
+          <polyline points="11.8,2.2 12.1,4.6 9.6,4.9" strokeLinejoin="round" />
+        </svg>
+        <span className="ms-capsule-refresh-label">{tr(locale, 'nav.refresh')}</span>
       </button>
     </div>
   )

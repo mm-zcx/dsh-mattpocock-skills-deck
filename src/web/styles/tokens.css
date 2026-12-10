@@ -1,105 +1,209 @@
 /**
- * src/web/styles/tokens.css —— 三层原生 CSS 视觉令牌体系
+ * src/web/styles/tokens.css —— 跨端单一真源 Design Token（原生克制现代风视觉契约）
  *
- * 三层结构（ADR 20261209 §2.4，严格零全局强制覆盖规则）：
- *   1. 宿主层：直接消费 Antigravity 注入 document.documentElement.style 的 20 个 CSS 变量；
- *   2. 语义层：按亮度探针派生的 data-theme="light" | "dark" 补齐状态色（--ms-success / --ms-warning /
- *      --ms-danger）及中央身份色（--ms-map-purple: #c084fc、--ms-spec-blue: #1D4ED8）；
- *   3. #root 层：显式声明主字体、字号与局部像素字体作用域，干净覆盖 preload.js 写给 body 的内联样式。
+ * 设计约定（票 #2 定稿，严禁全局强制覆盖规则）：
+ *   1. 双栈宿主变量桥接：同时消费 Antigravity Sidecar 注入变量（--background / --foreground / --border / --ring）
+ *      与 MCP App 宿主变量（--color-background-primary / --color-text-primary / --color-border-primary / --color-ring-primary），
+ *      在浅/深双模下均具备稳定高对比兜底值；
+ *   2. WCAG AA 四元语义色阶：每类语义色均提供 *-accent / *-fg / *-bg / *-border 四元令牌，
+ *      并保留词典基准常量（--ms-map-purple: #c084fc、--ms-spec-blue: #1D4ED8、--ms-success、--ms-warning、--ms-danger、--ms-blocked）；
+ *   3. 4px 度量阶梯与字体：提供统一间距、圆角、字号与阴影阶梯；退役旧像素字体变量，等宽数字统一由 .ms-pixel-num 承接；
+ *   4. #root 仅声明通用文字与排版属性，不写 Sidecar 专属的视口高度或溢出裁剪，确保对话内联 MCP App 可直接同源导入复用。
  */
 
 :root,
 :root[data-theme="light"] {
   color-scheme: light dark;
 
-  /* 层一/二：宿主 20 变量映射 + 浅色语义兜底 */
-  --ms-bg: var(--background, #ffffff);
-  --ms-card: var(--card, #f6f8fa);
-  --ms-secondary: var(--secondary, #eef1f5);
-  --ms-muted: var(--muted, #eef1f5);
+  /* ── 表面与层次（双栈宿主变量桥接 + 浅色兜底） ─────────────────────── */
+  --ms-bg: var(--background, var(--color-background-primary, #ffffff));
+  --ms-card: var(--card, var(--color-background-secondary, #f8fafc));
+  --ms-secondary: var(--secondary, var(--color-background-tertiary, #f1f5f9));
+  --ms-muted: var(--muted, var(--color-background-tertiary, #f1f5f9));
   --ms-accent: var(--accent, #e2e8f0);
 
-  --ms-fg: var(--foreground, #1f2328);
-  --ms-card-fg: var(--card-foreground, #1f2328);
-  --ms-secondary-fg: var(--secondary-foreground, #334155);
-  --ms-muted-fg: var(--muted-foreground, #59636e);
-  --ms-accent-fg: var(--accent-foreground, #0f172a);
+  /* ── 文本阶梯 ────────────────────────────────────────────────────────── */
+  --ms-fg: var(--foreground, var(--color-text-primary, #1f2328));
+  --ms-card-fg: var(--card-foreground, var(--color-text-primary, #1f2328));
+  --ms-secondary-fg: var(--secondary-foreground, var(--color-text-secondary, #334155));
+  --ms-muted-fg: var(--muted-foreground, var(--color-text-secondary, #59636e));
+  --ms-accent-fg: var(--accent-foreground, var(--color-text-primary, #0f172a));
   --ms-placeholder: var(--placeholder, #768390);
-  --ms-code-fg: var(--code-foreground, #1f2328);
+  --ms-code-fg: var(--code-foreground, var(--color-text-primary, #1f2328));
 
-  --ms-border: var(--border, #e2e6ec);
-  --ms-card-border: var(--card-border, #cfd6e0);
-  --ms-primary: var(--primary, #2563eb);
-  --ms-primary-fg: var(--primary-foreground, #ffffff);
+  /* ── 边框与交互主色（Primary 在亮/暗双模下白字对比度均为 5.17:1） ──── */
+  --ms-border: var(--border, var(--color-border-primary, #e2e6ec));
+  --ms-card-border: var(--card-border, var(--color-border-primary, #cfd6e0));
+  --ms-primary: #2563eb;
+  --ms-primary-hover: #1d4ed8;
+  --ms-primary-fg: #ffffff;
   --ms-error: var(--error, #dc2626);
-  --ms-ring: var(--ring, #4f46e5);
+  --ms-ring: var(--ring, var(--color-ring-primary, #4f46e5));
+  --ms-interactive-hover: rgba(15, 23, 42, 0.06);
+  --ms-interactive-active: rgba(37, 99, 235, 0.12);
 
-  --ms-font-sans: var(--font-family, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
-  --ms-font-mono: var(--editor-font-family, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
-  --ms-font-pixel: "Press Start 2P", "Silkscreen", var(--ms-font-mono);
+  /* ── 字体栈（退役旧像素字体变量，数字统一等宽 tabular-nums） ──────────── */
+  --ms-font-sans: var(--font-family, var(--font-sans, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif));
+  --ms-font-mono: var(--editor-font-family, var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace));
 
-  /* 中央语义状态色与领域身份色 */
+  /* ── 4px 度量阶梯 ────────────────────────────────────────────────────── */
+  --ms-space-0: 0px;
+  --ms-space-2: 2px;
+  --ms-space-4: 4px;
+  --ms-space-6: 6px;
+  --ms-space-8: 8px;
+  --ms-space-10: 10px;
+  --ms-space-12: 12px;
+  --ms-space-16: 16px;
+
+  --ms-radius-xs: 4px;
+  --ms-radius-sm: 6px;
+  --ms-radius-md: 8px;
+  --ms-radius-lg: 12px;
+  --ms-radius-pill: 999px;
+
+  --ms-text-xs: 11px;
+  --ms-text-sm: 12px;
+  --ms-text-base: 13px;
+  --ms-text-md: 14px;
+  --ms-text-lg: 16px;
+
+  --ms-shadow-none: none;
+  --ms-shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --ms-shadow-sm: 0 2px 6px rgba(15, 23, 42, 0.08);
+  --ms-shadow-md: 0 6px 18px rgba(15, 23, 42, 0.14);
+
+  /* ── 词典与语义基准常量 ──────────────────────────────────────────────── */
+  --ms-map-purple: #c084fc;
+  --ms-spec-blue: #1D4ED8;
   --ms-success: #16a34a;
   --ms-warning: #d97706;
   --ms-danger: var(--error, #dc2626);
-  --ms-map-purple: #c084fc;
-  --ms-spec-blue: #1D4ED8;
-  --ms-interactive-hover: rgba(15, 23, 42, 0.06);
-  --ms-interactive-active: rgba(37, 99, 235, 0.12);
+  --ms-info: #0284c7;
+  --ms-blocked: #ea580c;
+
+  /* ── 亮色 WCAG AA 四元语义色阶（accent / fg / bg / border） ──────────── */
+  --ms-map-accent: #9333ea;
+  --ms-map-fg: #7e22ce;
+  --ms-map-bg: #faf5ff;
+  --ms-map-border: #a855f7;
+
+  --ms-spec-accent: #1d4ed8;
+  --ms-spec-fg: #1d4ed8;
+  --ms-spec-bg: #eff6ff;
+  --ms-spec-border: #2563eb;
+
+  --ms-success-accent: #16a34a;
+  --ms-success-fg: #15803d;
+  --ms-success-bg: #f0fdf4;
+  --ms-success-border: #16a34a;
+
+  --ms-warning-accent: #d97706;
+  --ms-warning-fg: #b45309;
+  --ms-warning-bg: #fffbeb;
+  --ms-warning-border: #d97706;
+
+  --ms-danger-accent: #dc2626;
+  --ms-danger-fg: #b91c1c;
+  --ms-danger-bg: #fef2f2;
+  --ms-danger-border: #ef4444;
+
+  --ms-info-accent: #0284c7;
+  --ms-info-fg: #0369a1;
+  --ms-info-bg: #f0f9ff;
+  --ms-info-border: #0284c7;
+
+  --ms-blocked-accent: #ea580c;
+  --ms-blocked-fg: #c2410c;
+  --ms-blocked-bg: #fff7ed;
+  --ms-blocked-border: #ea580c;
 }
 
 :root[data-theme="dark"] {
-  --ms-bg: var(--background, #151517);
-  --ms-card: var(--card, #1e2028);
-  --ms-secondary: var(--secondary, #232630);
-  --ms-muted: var(--muted, #181a20);
+  /* ── 表面与层次（深色模式双栈桥接 + 深色兜底） ──────────────────────── */
+  --ms-bg: var(--background, var(--color-background-primary, #151517));
+  --ms-card: var(--card, var(--color-background-secondary, #1c1e24));
+  --ms-secondary: var(--secondary, var(--color-background-tertiary, #232630));
+  --ms-muted: var(--muted, var(--color-background-tertiary, #181a20));
   --ms-accent: var(--accent, #2b2f3a);
 
-  --ms-fg: var(--foreground, #e6edf3);
-  --ms-card-fg: var(--card-foreground, #e6edf3);
-  --ms-secondary-fg: var(--secondary-foreground, #cbd5e1);
-  --ms-muted-fg: var(--muted-foreground, #a1a1aa);
-  --ms-accent-fg: var(--accent-foreground, #f8fafc);
+  /* ── 文本阶梯 ────────────────────────────────────────────────────────── */
+  --ms-fg: var(--foreground, var(--color-text-primary, #e6edf3));
+  --ms-card-fg: var(--card-foreground, var(--color-text-primary, #e6edf3));
+  --ms-secondary-fg: var(--secondary-foreground, var(--color-text-secondary, #cbd5e1));
+  --ms-muted-fg: var(--muted-foreground, var(--color-text-secondary, #a1a1aa));
+  --ms-accent-fg: var(--accent-foreground, var(--color-text-primary, #f8fafc));
   --ms-placeholder: var(--placeholder, #71717a);
-  --ms-code-fg: var(--code-foreground, #e6edf3);
+  --ms-code-fg: var(--code-foreground, var(--color-text-primary, #e6edf3));
 
-  --ms-border: var(--border, #2a2d35);
-  --ms-card-border: var(--card-border, #3a3f4a);
-  --ms-primary: var(--primary, #3b82f6);
-  --ms-primary-fg: var(--primary-foreground, #ffffff);
+  /* ── 边框、交互主色与阴影 ────────────────────────────────────────────── */
+  --ms-border: var(--border, var(--color-border-primary, #2a2d35));
+  --ms-card-border: var(--card-border, var(--color-border-primary, #3a3f4a));
+  --ms-primary: #2563eb;
+  --ms-primary-hover: #1d4ed8;
+  --ms-primary-fg: #ffffff;
   --ms-error: var(--error, #f87171);
-  --ms-ring: var(--ring, #6366f1);
+  --ms-ring: var(--ring, var(--color-ring-primary, #818cf8));
+  --ms-interactive-hover: rgba(255, 255, 255, 0.08);
+  --ms-interactive-active: rgba(59, 130, 246, 0.18);
 
+  --ms-shadow-none: none;
+  --ms-shadow-xs: none;
+  --ms-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.28);
+  --ms-shadow-md: 0 8px 24px rgba(0, 0, 0, 0.42);
+
+  /* ── 词典与语义基准常量 ──────────────────────────────────────────────── */
+  --ms-map-purple: #c084fc;
+  --ms-spec-blue: #1D4ED8;
   --ms-success: #4ade80;
   --ms-warning: #f59e0b;
   --ms-danger: var(--error, #f87171);
-  --ms-map-purple: #c084fc;
-  --ms-spec-blue: #1D4ED8;
-  --ms-interactive-hover: rgba(255, 255, 255, 0.08);
-  --ms-interactive-active: rgba(59, 130, 246, 0.18);
+  --ms-info: #38bdf8;
+  --ms-blocked: #fb923c;
+
+  /* ── 暗色 WCAG AA 四元语义色阶（accent / fg / bg / border） ──────────── */
+  --ms-map-accent: #c084fc;
+  --ms-map-fg: #d8b4fe;
+  --ms-map-bg: rgba(192, 132, 252, 0.14);
+  --ms-map-border: #a855f7;
+
+  --ms-spec-accent: #60a5fa;
+  --ms-spec-fg: #93c5fd;
+  --ms-spec-bg: rgba(96, 165, 250, 0.14);
+  --ms-spec-border: #3b82f6;
+
+  --ms-success-accent: #4ade80;
+  --ms-success-fg: #86efac;
+  --ms-success-bg: rgba(74, 222, 128, 0.12);
+  --ms-success-border: #22c55e;
+
+  --ms-warning-accent: #f59e0b;
+  --ms-warning-fg: #fbbf24;
+  --ms-warning-bg: rgba(245, 158, 11, 0.14);
+  --ms-warning-border: #d97706;
+
+  --ms-danger-accent: #f87171;
+  --ms-danger-fg: #fca5a5;
+  --ms-danger-bg: rgba(248, 113, 113, 0.14);
+  --ms-danger-border: #ef4444;
+
+  --ms-info-accent: #38bdf8;
+  --ms-info-fg: #7dd3fc;
+  --ms-info-bg: rgba(56, 189, 248, 0.13);
+  --ms-info-border: #0ea5e9;
+
+  --ms-blocked-accent: #fb923c;
+  --ms-blocked-fg: #fdba74;
+  --ms-blocked-bg: rgba(251, 146, 60, 0.14);
+  --ms-blocked-border: #f97316;
 }
 
-/* 层三：#root 显式覆盖 preload.js 写入 document.body 的内联字体与底色，严禁全局强制覆盖 */
-html,
-body {
-  margin: 0;
-  padding: 0;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-}
-
+/* 跨端通用根排版：干净覆盖 preload.js 写入 body 的内联字体，同时保留内联组件高度自适应 */
 #root {
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
   box-sizing: border-box;
-  background: var(--ms-bg);
   color: var(--ms-fg);
   font-family: var(--ms-font-sans);
-  font-size: 13px;
+  font-size: var(--ms-text-base);
   line-height: 1.45;
 }
 

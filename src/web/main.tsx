@@ -11,6 +11,10 @@
 import './styles/tokens.css'
 import './styles/base.css'
 import './styles/pixel-cards.css'
+import './styles/board.css'
+import './styles/map-v2.css'
+import './styles/skills.css'
+import './styles/checks-settings.css'
 import './styles/narrow-pane.css'
 
 import * as React from 'react'

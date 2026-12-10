@@ -1,699 +1,151 @@
 /**
- * src/web/styles/pixel-cards.css —— 像素卡片与语义徽章样式（遵循三层令牌，零全局强制覆盖）
+ * src/web/styles/pixel-cards.css —— 通用卡片、语义徽章与标签原语层
+ *
+ * 原生克制现代风（票 #2）：淘汰 2px 粗边与硬像素投影，统一使用 1px 发丝边、
+ * --ms-radius-md 圆角、--ms-shadow-none/--ms-shadow-xs 阴影与双模四元语义令牌。
  */
 
 .ms-pixel-card {
-  border: 2px solid var(--ms-card-border);
-  border-radius: 8px;
+  border: 1px solid var(--ms-card-border);
+  border-radius: var(--ms-radius-md);
   background: var(--ms-card);
   color: var(--ms-card-fg);
-  padding: 10px 12px;
+  padding: var(--ms-space-10) var(--ms-space-12);
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  box-shadow: 3px 3px 0 var(--ms-border);
+  gap: var(--ms-space-6);
+  box-shadow: var(--ms-shadow-none);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.ms-pixel-card:hover {
+  box-shadow: var(--ms-shadow-xs);
 }
 
 .ms-pixel-card-hd {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--ms-space-8);
   flex-wrap: wrap;
 }
 
 .ms-pixel-card-title {
-  margin: 2px 0;
-  font-size: 13px;
+  margin: var(--ms-space-2) 0;
+  font-size: var(--ms-text-base);
   font-weight: 600;
+  line-height: 1.4;
   word-break: break-word;
 }
 
 .ms-pixel-badge {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
-  border-radius: 4px;
-  font-size: 11px;
-  font-weight: 700;
+  padding: var(--ms-space-2) var(--ms-space-8);
+  border-radius: var(--ms-radius-xs);
+  font-size: var(--ms-text-xs);
+  font-weight: 600;
+  line-height: 1.3;
   border: 1px solid var(--ms-card-border);
   background: var(--ms-muted);
   color: var(--ms-fg);
 }
 
-.ms-pixel-badge.is-map {
-  border-color: var(--ms-map-purple);
-  color: var(--ms-map-purple);
+.ms-pixel-badge.is-map,
+.ms-pixel-badge[data-container-kind="map"] {
+  border-color: var(--ms-map-border);
+  background: var(--ms-map-bg);
+  color: var(--ms-map-fg);
 }
 
-.ms-pixel-badge.is-spec {
-  border-color: var(--ms-spec-blue);
-  color: var(--ms-primary);
+.ms-pixel-badge.is-spec,
+.ms-pixel-badge[data-container-kind="spec"] {
+  border-color: var(--ms-spec-border);
+  background: var(--ms-spec-bg);
+  color: var(--ms-spec-fg);
 }
 
 .ms-pixel-badge.is-ready {
-  border-color: var(--ms-success);
-  color: var(--ms-success);
+  border-color: var(--ms-success-border);
+  background: var(--ms-success-bg);
+  color: var(--ms-success-fg);
 }
 
 .ms-pixel-badge.is-bug {
-  border-color: var(--ms-danger);
-  color: var(--ms-danger);
+  border-color: var(--ms-danger-border);
+  background: var(--ms-danger-bg);
+  color: var(--ms-danger-fg);
+}
+
+.ms-pixel-badge.is-triage {
+  border-color: var(--ms-warning-border);
+  background: var(--ms-warning-bg);
+  color: var(--ms-warning-fg);
+}
+
+.ms-pixel-badge.is-blocked {
+  border-color: var(--ms-blocked-border);
+  background: var(--ms-blocked-bg);
+  color: var(--ms-blocked-fg);
 }
 
 .ms-pixel-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 7px;
-  border-radius: 4px;
+  gap: var(--ms-space-4);
+  padding: var(--ms-space-2) var(--ms-space-6);
+  border-radius: var(--ms-radius-xs);
   border: 1px solid var(--ms-card-border);
   background: var(--ms-bg);
-  font-size: 11px;
+  color: var(--ms-secondary-fg);
+  font-size: var(--ms-text-xs);
   font-family: var(--ms-font-mono);
 }
 
-.ms-pixel-chip.is-ready { color: var(--ms-success); }
-.ms-pixel-chip.is-bug { color: var(--ms-danger); }
-.ms-pixel-chip.is-triage { color: var(--ms-warning); }
+.ms-pixel-chip.is-ready {
+  border-color: var(--ms-success-border);
+  background: var(--ms-success-bg);
+  color: var(--ms-success-fg);
+}
+
+.ms-pixel-chip.is-bug {
+  border-color: var(--ms-danger-border);
+  background: var(--ms-danger-bg);
+  color: var(--ms-danger-fg);
+}
+
+.ms-pixel-chip.is-triage {
+  border-color: var(--ms-warning-border);
+  background: var(--ms-warning-bg);
+  color: var(--ms-warning-fg);
+}
+
+.ms-pixel-chip.is-blocked {
+  border-color: var(--ms-blocked-border);
+  background: var(--ms-blocked-bg);
+  color: var(--ms-blocked-fg);
+}
+
+.ms-pixel-chip.is-active {
+  border-color: var(--ms-spec-border);
+  background: var(--ms-spec-bg);
+  color: var(--ms-spec-fg);
+}
 
 .ms-pixel-num {
-  font-size: 11px;
+  font-size: var(--ms-text-xs);
   color: var(--ms-muted-fg);
 }
 
-/* 任务板直跳卡片墙按钮语义强调 */
+/* 任务板直跳卡片墙按钮语义强调（完全走双模四元令牌，零裸色值） */
 .ms-btn.is-map-v2 {
-  border-color: var(--ms-map-purple);
-  color: var(--ms-map-purple);
+  border-color: var(--ms-map-border);
+  background: var(--ms-map-bg);
+  color: var(--ms-map-fg);
 }
 
 .ms-btn.is-spec-v2 {
-  border-color: var(--ms-spec-blue);
-  color: var(--ms-spec-blue);
+  border-color: var(--ms-spec-border);
+  background: var(--ms-spec-bg);
+  color: var(--ms-spec-fg);
 }
-
-:root[data-theme="dark"] .ms-btn.is-spec-v2,
-:root[data-theme="dark"] .ms-pixel-badge.is-spec {
-  color: #60a5fa;
-}
-
-/* ============================================================================
- * 探索地图 V2 卡片墙（纯 CSS Grid + 容器查询，适配 300px–480px 窄侧栏）
- * ========================================================================== */
-
-.ms-map-v2-root {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
-  container-type: inline-size;
-  container-name: ms-map-pane;
-}
-
-.ms-map-selector-bar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 0;
-}
-
-.ms-map-selector {
-  flex: 1 1 180px;
-  min-width: 0;
-}
-
-.ms-map-refresh-btn {
-  flex-shrink: 0;
-}
-
-.ms-map-no-containers,
-.ms-map-empty-wall {
-  text-align: center;
-  padding: 18px 12px;
-}
-
-.ms-map-header[data-container-kind="map"],
-.ms-map-header.is-map {
-  border-color: var(--ms-map-purple);
-}
-
-.ms-map-header[data-container-kind="spec"],
-.ms-map-header.is-spec {
-  border-color: var(--ms-spec-blue);
-}
-
-.ms-pixel-badge[data-container-kind="map"] {
-  border-color: var(--ms-map-purple);
-  color: var(--ms-map-purple);
-}
-
-.ms-pixel-badge[data-container-kind="spec"] {
-  border-color: var(--ms-spec-blue);
-  color: var(--ms-spec-blue);
-}
-
-:root[data-theme="dark"] .ms-pixel-badge[data-container-kind="spec"] {
-  color: #60a5fa;
-}
-
-.ms-map-header-top {
-  align-items: flex-start;
-}
-
-.ms-map-badge-key {
-  font-weight: 600;
-}
-
-.ms-map-header-title {
-  font-size: 14px;
-  line-height: 1.35;
-}
-
-.ms-map-destination {
-  font-size: 12px;
-  line-height: 1.5;
-  word-break: break-word;
-}
-
-.ms-map-destination.is-empty {
-  font-style: italic;
-  opacity: 0.75;
-}
-
-.ms-map-counts,
-.ms-map-feed-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.ms-map-progress-track {
-  flex: 1 1 80px;
-  height: 6px;
-  min-width: 64px;
-  border-radius: 999px;
-  background: var(--ms-muted);
-  overflow: hidden;
-}
-
-.ms-map-progress-fill {
-  height: 100%;
-  border-radius: 999px;
-  background: var(--ms-map-purple);
-  transition: width 0.2s ease;
-}
-
-.ms-map-header[data-container-kind="spec"] .ms-map-progress-fill {
-  background: var(--ms-spec-blue);
-}
-
-.ms-map-feed-segments {
-  word-break: break-word;
-}
-
-/* 卡片墙纯 CSS Grid 零抖动网格 */
-.ms-map-wall {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
-  gap: 10px;
-  min-width: 0;
-  align-items: stretch;
-}
-
-.ms-map-card {
-  min-width: 0;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
-}
-
-.ms-map-card.is-ready {
-  border-color: var(--ms-success);
-}
-
-.ms-map-card.is-blocked {
-  border-color: var(--ms-danger);
-}
-
-.ms-map-card.is-closed {
-  border-color: var(--ms-border);
-  opacity: 0.78;
-}
-
-.ms-map-card.is-lit {
-  border-color: var(--ms-warning);
-  box-shadow: 0 0 0 2px var(--ms-warning), 3px 3px 0 var(--ms-border);
-}
-
-.ms-map-card-hd {
-  gap: 6px;
-}
-
-.ms-map-card-no {
-  font-weight: 600;
-}
-
-.ms-map-card-title-btn {
-  text-align: left;
-  border: none;
-  background: transparent;
-  padding: 0;
-  color: inherit;
-  font-family: var(--ms-font-sans);
-  font-size: 13px;
-  font-weight: 600;
-  word-break: break-word;
-}
-
-.ms-map-card-title-btn:hover {
-  color: var(--ms-primary);
-}
-
-.ms-map-tag {
-  max-width: 100%;
-}
-
-.ms-map-blocked-seal,
-.ms-map-blocks-chip {
-  width: 100%;
-  min-width: 0;
-  overflow: hidden;
-  justify-content: flex-start;
-  text-align: left;
-}
-
-.ms-map-card-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: auto;
-  padding-top: 4px;
-}
-
-.ms-map-card-btn-main,
-.ms-map-card-btn-new,
-.ms-map-card-btn-detail,
-.ms-map-card-btn-copy,
-.ms-map-card-btn-open {
-  min-width: 0;
-}
-
-.ms-map-card-actions .ms-btn[disabled] {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.ms-map-detail-drawer {
-  border-color: var(--ms-primary);
-  gap: 8px;
-}
-
-@container ms-map-pane (max-width: 440px) {
-  .ms-map-wall {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-  }
-
-  .ms-map-selector {
-    flex: 1 1 100%;
-  }
-
-  .ms-map-card {
-    padding: 8px 10px;
-  }
-}
-
-@container ms-map-pane (min-width: 441px) {
-  .ms-map-wall {
-    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-  }
-}
-
-/* ============================================================================
- * 原生双语技能页签与全高阅读器（纯 CSS 弹性滚动 + 容器查询适配窄侧栏）
- * ========================================================================== */
-
-.ms-skills-root {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-  container-type: inline-size;
-  container-name: ms-skills-pane;
-}
-
-.ms-skills-root.is-detail-open {
-  height: 100%;
-  min-height: 0;
-}
-
-.ms-skills-rec-bar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 6px 8px;
-  border-radius: 8px;
-  border: 1px solid var(--ms-border);
-  background: var(--ms-card);
-  flex-shrink: 0;
-}
-
-.ms-skills-rec-title {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ms-muted-fg);
-}
-
-.ms-skills-rec-pill {
-  border-color: var(--ms-primary);
-  color: var(--ms-primary);
-  font-family: var(--ms-font-mono);
-}
-
-.ms-skills-list-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-}
-
-.ms-skills-list-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.ms-skills-list-title {
-  font-weight: 600;
-  font-size: 12.5px;
-}
-
-.ms-skills-legend {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  font-size: 11px;
-}
-
-.ms-skills-legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--ms-muted-fg);
-}
-
-.ms-skills-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
-  display: inline-block;
-  flex-shrink: 0;
-}
-
-.ms-skills-dot[data-importance="core"] {
-  background-color: var(--ms-warning);
-  border: 1.5px solid var(--ms-warning);
-}
-
-.ms-skills-dot[data-importance="common"] {
-  background-color: var(--ms-success);
-  border: 1.5px solid var(--ms-success);
-}
-
-.ms-skills-dot[data-importance="rare"] {
-  background-color: transparent;
-  border: 1.5px solid var(--ms-card-border);
-}
-
-.ms-skills-list-error {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.ms-skills-rows {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-
-.ms-skills-row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--ms-card-border);
-  background: var(--ms-card);
-  min-width: 0;
-}
-
-.ms-skills-row.is-recommended {
-  border-color: var(--ms-primary);
-}
-
-.ms-skills-row-main {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  flex: 1 1 180px;
-  min-width: 0;
-}
-
-.ms-skills-row-name {
-  font-family: var(--ms-font-mono);
-  font-size: 12px;
-  font-weight: 600;
-  word-break: break-word;
-}
-
-.ms-skills-row-desc {
-  margin: 2px 0 0;
-  font-size: 11.5px;
-  line-height: 1.4;
-}
-
-.ms-skills-row-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
-/* 全高技能详情阅读器 */
-.ms-skills-reader {
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: hidden;
-  padding: 0;
-  gap: 0;
-}
-
-.ms-skills-reader-top,
-.ms-skills-reader-bot {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 8px 10px;
-  background: var(--ms-secondary);
-  flex-shrink: 0;
-}
-
-.ms-skills-reader-top {
-  border-bottom: 1px solid var(--ms-border);
-}
-
-.ms-skills-reader-bot {
-  border-top: 1px solid var(--ms-border);
-}
-
-.ms-skills-reader-title {
-  font-family: var(--ms-font-mono);
-  font-size: 12.5px;
-  min-width: 0;
-  word-break: break-word;
-}
-
-.ms-skills-stack-badge {
-  flex-shrink: 0;
-}
-
-.ms-skills-reader-body {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.ms-skills-toc {
-  padding: 8px 10px;
-  border-radius: 6px;
-  border: 1px solid var(--ms-border);
-  background: var(--ms-bg);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.ms-skills-toc-item {
-  text-align: left;
-  background: transparent;
-  border: none;
-  border-radius: 4px;
-  padding: 2px 4px;
-  color: var(--ms-fg);
-  font-family: var(--ms-font-sans);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.ms-skills-toc-item:hover {
-  background: var(--ms-interactive-hover);
-}
-
-.ms-skills-toc-item:focus-visible {
-  outline: 2px solid var(--ms-ring);
-  outline-offset: 1px;
-}
-
-.ms-skills-md {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  font-size: 12.5px;
-  line-height: 1.6;
-  word-break: break-word;
-}
-
-.ms-skills-h1,
-.ms-skills-h2,
-.ms-skills-h3,
-.ms-skills-h4,
-.ms-skills-h5,
-.ms-skills-h6 {
-  margin: 8px 0 2px;
-  font-weight: 700;
-  line-height: 1.35;
-}
-
-.ms-skills-h1 { font-size: 15px; }
-.ms-skills-h2 { font-size: 13.5px; border-bottom: 1px solid var(--ms-border); padding-bottom: 3px; }
-.ms-skills-h3 { font-size: 12.5px; }
-.ms-skills-h4,
-.ms-skills-h5,
-.ms-skills-h6 { font-size: 12px; color: var(--ms-secondary-fg); }
-
-.ms-skills-p {
-  margin: 0;
-}
-
-.ms-skills-ul,
-.ms-skills-ol {
-  margin: 0;
-  padding-left: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.ms-skills-task {
-  display: inline-flex;
-  align-items: flex-start;
-  gap: 6px;
-}
-
-.ms-skills-pre {
-  margin: 0;
-  padding: 8px 10px;
-  border-radius: 6px;
-  border: 1px solid var(--ms-border);
-  background: var(--ms-muted);
-  color: var(--ms-code-fg);
-  font-family: var(--ms-font-mono);
-  font-size: 11.5px;
-  overflow-x: auto;
-  white-space: pre;
-}
-
-.ms-skills-inline-code {
-  padding: 1px 4px;
-  border-radius: 4px;
-  background: var(--ms-muted);
-  color: var(--ms-code-fg);
-  font-family: var(--ms-font-mono);
-  font-size: 11.5px;
-}
-
-.ms-skills-quote {
-  margin: 0;
-  padding: 4px 10px;
-  border-left: 3px solid var(--ms-primary);
-  background: var(--ms-muted);
-  color: var(--ms-secondary-fg);
-  border-radius: 0 4px 4px 0;
-}
-
-.ms-skills-hr {
-  border: none;
-  border-top: 1px solid var(--ms-border);
-  margin: 6px 0;
-}
-
-.ms-skills-md-img {
-  max-width: 100%;
-  height: auto;
-  border-radius: 6px;
-}
-
-.ms-skills-ext-link {
-  color: var(--ms-primary);
-  text-decoration: underline;
-  word-break: break-all;
-}
-
-.ms-skills-ref-btn {
-  display: inline-flex;
-  align-items: center;
-  padding: 0 5px;
-  margin: 0 1px;
-  border-radius: 4px;
-  border: 1px solid var(--ms-primary);
-  background: var(--ms-interactive-active);
-  color: var(--ms-primary);
-  font-family: var(--ms-font-mono);
-  font-size: 11.5px;
-  cursor: pointer;
-}
-
-@container ms-skills-pane (max-width: 380px) {
-  .ms-skills-row {
-    padding: 7px 8px;
-    gap: 6px;
-  }
-
-  .ms-skills-row-actions {
-    width: 100%;
-    justify-content: flex-end;
-  }
-
-  .ms-skills-reader-body {
-    padding: 8px 10px;
-  }
-}
-

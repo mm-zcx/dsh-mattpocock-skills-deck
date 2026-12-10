@@ -1,0 +1,23 @@
+/**
+ * src/web/styles/board.css —— 任务板页签专属布局与容器样式
+ */
+
+[data-feature-tab="board"] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-10);
+  min-width: 0;
+}
+
+[data-feature-tab="board"] .ms-capsule-row {
+  flex-wrap: wrap;
+  overflow-x: visible;
+}
+
+[data-feature-tab="board"] .ms-pixel-card[data-container-kind="map"] {
+  border-left: 3px solid var(--ms-map-accent);
+}
+
+[data-feature-tab="board"] .ms-pixel-card[data-container-kind="spec"] {
+  border-left: 3px solid var(--ms-spec-accent);
+}

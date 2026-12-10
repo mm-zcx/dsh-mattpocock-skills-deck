@@ -1,11 +1,38 @@
 /**
- * src/web/styles/base.css —— 原生 Sidecar 应用壳基础排版与交互样式
+ * src/web/styles/base.css —— 原生 Sidecar 应用壳基础排版、五级按钮、浮层与交互样式
+ *
+ * 严格遵循零全局覆盖、零裸色值契约，全部色值与度量均由 tokens.css 派生。
  */
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--ms-bg);
+}
+
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--ms-bg);
+}
 
 #root *,
 #root *::before,
 #root *::after {
   box-sizing: border-box;
+}
+
+/* 全站统一键盘焦点环 */
+#root :is(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--ms-ring);
+  outline-offset: 1px;
 }
 
 .ms-shell-root {
@@ -17,124 +44,314 @@
   background: var(--ms-bg);
   color: var(--ms-fg);
   position: relative;
+  container-type: inline-size;
+  container-name: ms-shell;
 }
 
-.ms-topbar,
-.ms-pathbar {
+/* ── 顶栏（单行 5+1 瘦身结构） ────────────────────────────────────────── */
+.ms-topbar {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 5px 8px;
+  flex-wrap: nowrap;
+  gap: var(--ms-space-4);
+  padding: var(--ms-space-4) var(--ms-space-8);
   border-bottom: 1px solid var(--ms-border);
   background: var(--ms-card);
   flex-shrink: 0;
+  min-width: 0;
+}
+
+.ms-pathbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: var(--ms-space-4);
+  padding: var(--ms-space-4) var(--ms-space-8);
+  border-bottom: 1px solid var(--ms-border);
+  background: var(--ms-card);
+  flex-shrink: 0;
+  min-width: 0;
 }
 
 .ms-ws-select,
 .ms-path-input {
-  flex: 1 1 140px;
-  min-width: 96px;
+  flex: 1 1 0;
+  min-width: 84px;
   height: 26px;
-  padding: 0 7px;
-  border-radius: 6px;
+  padding: 0 var(--ms-space-8);
+  border-radius: var(--ms-radius-sm);
   border: 1px solid var(--ms-card-border);
   background: var(--ms-bg);
   color: var(--ms-fg);
   font-family: var(--ms-font-sans);
-  font-size: 12px;
+  font-size: var(--ms-text-sm);
+  text-overflow: ellipsis;
 }
 
-.ms-ws-select:focus-visible,
-.ms-path-input:focus-visible,
-.ms-btn:focus-visible,
-.ms-tab:focus-visible,
-.ms-capsule-chip:focus-visible {
-  outline: 2px solid var(--ms-ring);
-  outline-offset: 1px;
+.ms-ws-select:hover,
+.ms-path-input:hover {
+  border-color: var(--ms-secondary-fg);
 }
 
+/* ── 五级按钮体系：Secondary / Primary / Ghost / Icon / Segmented ─────── */
 .ms-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  justify-content: center;
+  gap: var(--ms-space-4);
   height: 26px;
-  padding: 0 8px;
-  border-radius: 6px;
+  padding: 0 var(--ms-space-8);
+  border-radius: var(--ms-radius-sm);
   border: 1px solid var(--ms-card-border);
   background: var(--ms-bg);
   color: var(--ms-fg);
   font-family: var(--ms-font-sans);
-  font-size: 11.5px;
+  font-size: var(--ms-text-sm);
+  line-height: 1;
   cursor: pointer;
   white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
 .ms-btn:hover {
   background: var(--ms-interactive-hover);
 }
 
-.ms-btn.is-active {
+.ms-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Primary 按钮（主行动） */
+.ms-btn.is-primary {
   border-color: var(--ms-primary);
-  background: var(--ms-interactive-active);
-  color: var(--ms-primary);
+  background: var(--ms-primary);
+  color: var(--ms-primary-fg);
+  font-weight: 500;
+}
+
+.ms-btn.is-primary:hover {
+  border-color: var(--ms-primary-hover);
+  background: var(--ms-primary-hover);
+}
+
+/* Ghost 按钮（低侵入动作） */
+.ms-btn.is-ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ms-secondary-fg);
+}
+
+.ms-btn.is-ghost:hover {
+  background: var(--ms-interactive-hover);
+  color: var(--ms-fg);
+}
+
+/* Icon 按钮（等宽正方形图标钮） */
+.ms-btn.is-icon {
+  width: 26px;
+  padding: 0;
+}
+
+/* 激活与语义强调状态 */
+.ms-btn.is-active {
+  border-color: var(--ms-spec-border);
+  background: var(--ms-spec-bg);
+  color: var(--ms-spec-fg);
+  font-weight: 500;
 }
 
 .ms-btn.is-pinned {
-  border-color: var(--ms-warning);
-  color: var(--ms-warning);
+  border-color: var(--ms-warning-border);
+  background: var(--ms-warning-bg);
+  color: var(--ms-warning-fg);
 }
 
 .ms-btn.is-follow {
-  border-color: var(--ms-success);
-  color: var(--ms-success);
+  border-color: var(--ms-success-border);
+  background: var(--ms-success-bg);
+  color: var(--ms-success-fg);
 }
 
+/* Segmented 切换组 */
+.ms-segmented-group {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--ms-space-2);
+  gap: var(--ms-space-2);
+  border-radius: var(--ms-radius-sm);
+  border: 1px solid var(--ms-border);
+  background: var(--ms-muted);
+}
+
+.ms-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  padding: 0 var(--ms-space-8);
+  border-radius: var(--ms-radius-xs);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ms-muted-fg);
+  font-family: var(--ms-font-sans);
+  font-size: var(--ms-text-xs);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.ms-seg-btn:hover {
+  color: var(--ms-fg);
+}
+
+.ms-seg-btn.is-active {
+  border-color: var(--ms-card-border);
+  background: var(--ms-bg);
+  color: var(--ms-fg);
+  font-weight: 600;
+  box-shadow: var(--ms-shadow-xs);
+}
+
+/* ── 同步状态徽章（圆点 + 文字分离，便于窄屏折叠文字） ────────────────── */
 .ms-sync-badge {
   display: inline-flex;
   align-items: center;
-  height: 22px;
-  padding: 0 7px;
-  border-radius: 999px;
-  font-size: 11px;
+  gap: var(--ms-space-4);
+  height: 24px;
+  padding: 0 var(--ms-space-8);
+  border-radius: var(--ms-radius-pill);
+  font-size: var(--ms-text-xs);
   border: 1px solid var(--ms-border);
   background: var(--ms-muted);
   color: var(--ms-muted-fg);
   white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ms-sync-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--ms-radius-pill);
+  background: var(--ms-success-accent);
+  flex-shrink: 0;
+}
+
+.ms-sync-badge.is-loading .ms-sync-dot {
+  background: var(--ms-info-accent);
 }
 
 .ms-sync-badge.is-reconnecting,
 .ms-sync-badge.is-disconnected {
-  border-color: var(--ms-warning);
-  color: var(--ms-warning);
+  border-color: var(--ms-warning-border);
+  background: var(--ms-warning-bg);
+  color: var(--ms-warning-fg);
+}
+
+.ms-sync-badge.is-reconnecting .ms-sync-dot,
+.ms-sync-badge.is-disconnected .ms-sync-dot {
+  background: var(--ms-warning-accent);
 }
 
 .ms-sync-badge.is-degraded {
-  border-color: var(--ms-danger);
-  color: var(--ms-danger);
+  border-color: var(--ms-danger-border);
+  background: var(--ms-danger-bg);
+  color: var(--ms-danger-fg);
 }
 
-.ms-tabbar {
-  display: flex;
+.ms-sync-badge.is-degraded .ms-sync-dot {
+  background: var(--ms-danger-accent);
+}
+
+/* ── 顶栏快捷偏好浮层（常驻 DOM，hidden 精准控制显隐） ───────────────── */
+.ms-prefs-anchor {
+  position: relative;
+  display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 4px 8px 0;
-  border-bottom: 1px solid var(--ms-border);
-  background: var(--ms-card);
-  overflow-x: auto;
   flex-shrink: 0;
 }
 
+.ms-prefs-popover {
+  position: absolute;
+  top: calc(100% + var(--ms-space-4));
+  right: 0;
+  z-index: 150;
+  min-width: 212px;
+  padding: var(--ms-space-8);
+  border-radius: var(--ms-radius-md);
+  border: 1px solid var(--ms-card-border);
+  background: var(--ms-card);
+  color: var(--ms-card-fg);
+  box-shadow: var(--ms-shadow-md);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-6);
+}
+
+.ms-prefs-popover[hidden] {
+  display: none;
+}
+
+.ms-prefs-popover-title {
+  font-size: var(--ms-text-xs);
+  font-weight: 600;
+  color: var(--ms-muted-fg);
+  padding: 0 var(--ms-space-2);
+}
+
+.ms-prefs-popover-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-4);
+}
+
+.ms-prefs-popover-list .ms-btn {
+  width: 100%;
+  justify-content: space-between;
+}
+
+.ms-prefs-popover-divider {
+  height: 1px;
+  background: var(--ms-border);
+  margin: var(--ms-space-2) 0;
+}
+
+.ms-prefs-popover-footer {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* ── Underline 页签栏（单行不换行） ──────────────────────────────────── */
+.ms-tabbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: var(--ms-space-2);
+  padding: var(--ms-space-4) var(--ms-space-8) 0;
+  border-bottom: 1px solid var(--ms-border);
+  background: var(--ms-card);
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex-shrink: 0;
+}
+
+.ms-tabbar::-webkit-scrollbar {
+  display: none;
+}
+
 .ms-tab {
-  padding: 5px 9px;
+  padding: var(--ms-space-6) var(--ms-space-10);
   border: 1px solid transparent;
   border-bottom: 2px solid transparent;
   background: transparent;
   color: var(--ms-muted-fg);
   font-family: var(--ms-font-sans);
-  font-size: 12px;
+  font-size: var(--ms-text-sm);
   cursor: pointer;
   white-space: nowrap;
+  flex-shrink: 0;
+  transition: color 120ms ease, border-color 120ms ease;
 }
 
 .ms-tab:hover {
@@ -147,17 +364,19 @@
   border-bottom-color: var(--ms-primary);
 }
 
+/* ── 主内容区 ────────────────────────────────────────────────────────── */
 .ms-main {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding: 10px 10px 14px;
+  padding: var(--ms-space-10) var(--ms-space-10) var(--ms-space-16);
   background: var(--ms-bg);
 }
 
+/* ── 侧栏单行状态胶囊条 ──────────────────────────────────────────────── */
 .ms-pane-bar {
   flex-shrink: 0;
-  padding: 6px 8px;
+  padding: var(--ms-space-4) var(--ms-space-8);
   background: var(--ms-card);
   border-color: var(--ms-border);
 }
@@ -172,38 +391,74 @@
 
 .ms-capsule-row {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 5px;
+  gap: var(--ms-space-4);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ms-capsule-row::-webkit-scrollbar {
+  display: none;
 }
 
 .ms-capsule-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 3px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--ms-card-border);
+  gap: var(--ms-space-4);
+  height: 24px;
+  padding: 0 var(--ms-space-8);
+  border-radius: var(--ms-radius-pill);
+  border: 1px solid var(--ms-border);
   background: var(--ms-bg);
   color: var(--ms-fg);
   font-family: var(--ms-font-sans);
-  font-size: 11.5px;
+  font-size: var(--ms-text-xs);
   cursor: pointer;
   white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 120ms ease, border-color 120ms ease;
 }
 
-.ms-capsule-chip.is-ready strong { color: var(--ms-success); }
-.ms-capsule-chip.is-bug strong { color: var(--ms-danger); }
-.ms-capsule-chip.is-triage strong { color: var(--ms-warning); }
-.ms-capsule-chip.is-env strong { color: var(--ms-primary); }
-.ms-capsule-refresh { margin-left: auto; }
+.ms-capsule-chip:hover {
+  background: var(--ms-interactive-hover);
+  border-color: var(--ms-card-border);
+}
 
+.ms-capsule-chip.is-ready strong {
+  color: var(--ms-success-fg);
+}
+
+.ms-capsule-chip.is-bug strong {
+  color: var(--ms-danger-fg);
+}
+
+.ms-capsule-chip.is-triage strong {
+  color: var(--ms-warning-fg);
+}
+
+.ms-capsule-chip.is-env strong {
+  color: var(--ms-spec-fg);
+}
+
+.ms-capsule-refresh {
+  margin-left: auto;
+}
+
+.ms-ico {
+  width: 13px;
+  height: 13px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+/* ── 通用空态、加载、错误卡片 ────────────────────────────────────────── */
 .ms-empty-state,
 .ms-loading,
 .ms-error-card,
 .ms-transition-card {
-  padding: 14px;
-  border-radius: 8px;
+  padding: var(--ms-space-12);
+  border-radius: var(--ms-radius-md);
   border: 1px solid var(--ms-card-border);
   background: var(--ms-card);
   color: var(--ms-card-fg);
@@ -211,30 +466,35 @@
 
 .ms-muted-text {
   color: var(--ms-muted-fg);
-  font-size: 12px;
+  font-size: var(--ms-text-sm);
   line-height: 1.55;
-  margin: 6px 0;
+  margin: var(--ms-space-6) 0;
 }
 
 .ms-action-row,
 .ms-chip-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
+  gap: var(--ms-space-6);
+  margin-top: var(--ms-space-8);
 }
 
+/* ── Toast（默认贴底，底栏开启时自动上移避让） ───────────────────────── */
 .ms-toast {
   position: fixed;
-  right: 10px;
-  bottom: 44px;
+  right: var(--ms-space-10);
+  bottom: var(--ms-space-12);
   z-index: 200;
   max-width: calc(100% - 20px);
-  padding: 6px 11px;
-  border-radius: 8px;
+  padding: var(--ms-space-6) var(--ms-space-10);
+  border-radius: var(--ms-radius-md);
   border: 1px solid var(--ms-card-border);
   background: var(--ms-card);
   color: var(--ms-card-fg);
-  font-size: 12px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+  font-size: var(--ms-text-sm);
+  box-shadow: var(--ms-shadow-md);
+}
+
+.ms-shell-root[data-pane-bar-pos="bottom"] .ms-toast {
+  bottom: 40px;
 }

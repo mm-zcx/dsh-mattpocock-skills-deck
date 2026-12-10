@@ -59,10 +59,9 @@ export function parseCssColorToRgb(raw: string): RgbTuple | null {
     const fnName = fnMatch[1].toLowerCase()
     const body = fnMatch[2]
     const nums = (body.match(/[-+]?\d*\.?\d+/g) || []).map(Number)
-    const offset = fnName === 'color' && /srgb/i.test(body) ? 0 : 0
-    if (nums.length >= 3 + offset) {
+    if (nums.length >= 3) {
       const scale = fnName === 'color' ? 255 : 1
-      const [r, g, b] = nums.slice(offset, offset + 3).map((v) => Math.max(0, Math.min(255, v * scale)))
+      const [r, g, b] = nums.slice(0, 3).map((v) => Math.max(0, Math.min(255, v * scale)))
       if ([r, g, b].every((n) => Number.isFinite(n))) {
         return { r, g, b }
       }
@@ -72,18 +71,25 @@ export function parseCssColorToRgb(raw: string): RgbTuple | null {
   return null
 }
 
-/** 按 ITU-R BT.709 计算相对亮度（0 = 纯黑，1 = 纯白）。 */
+/** 将单个 8-bit sRGB 分量按 IEC 61966-2-1 标准做 gamma 解码为线性光强。 */
+function linearizeSrgbChannel(channel255: number): number {
+  const c = Math.max(0, Math.min(1, channel255 / 255))
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+}
+
+/** 按 WCAG 2.1 / ITU-R BT.709 计算线性 sRGB 相对亮度（0 = 纯黑，1 = 纯白）。 */
 export function computeRelativeLuminance(rgb: RgbTuple): number {
-  const r = rgb.r / 255
-  const g = rgb.g / 255
-  const b = rgb.b / 255
+  const r = linearizeSrgbChannel(rgb.r)
+  const g = linearizeSrgbChannel(rgb.g)
+  const b = linearizeSrgbChannel(rgb.b)
   return 0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
 export function classifyThemeFromBackground(bgValue: string): ProbeThemeMode | null {
   const rgb = parseCssColorToRgb(bgValue)
   if (!rgb) return null
-  return computeRelativeLuminance(rgb) < 0.5 ? 'dark' : 'light'
+  // WCAG 2.1 中点亮度（黑字与白字对比度相等的分界点 sqrt(1.05 * 0.05) - 0.05 ≈ 0.1791）
+  return computeRelativeLuminance(rgb) < 0.1791 ? 'dark' : 'light'
 }
 
 /** 从文档根元素 `--background` 变量探测当前浅/深色主题。 */
@@ -104,10 +110,11 @@ export function detectThemeFromDocument(
         const fromComputedVar = classifyThemeFromBackground(computedRootBg)
         if (fromComputedVar) return fromComputedVar
 
-        // 在浏览器中若 `--background` 指向嵌套 var(...)，通过临时探针节点读取解析后的 color 值
-        if (typeof doc.createElement === 'function') {
+        // 在浏览器中仅当 `--background` 确实存在（例如指向嵌套 var(...)）时，才通过临时探针解析计算后的 color 值，
+        // 避免无宿主变量注入时误用固定兜底色而屏蔽下方的 prefers-color-scheme 媒体查询。
+        if ((inlineVal || computedRootBg) && typeof doc.createElement === 'function') {
           const probe = doc.createElement('span')
-          probe.style.cssText = 'position:absolute;visibility:hidden;color:var(--background, #ffffff)'
+          probe.style.cssText = 'position:absolute;visibility:hidden;color:var(--background)'
           root.appendChild(probe)
           try {
             const resolvedColor = getComputed(probe).color ?? ''
@@ -190,6 +197,28 @@ export function startThemeProbe(options: ThemeProbeOptions = {}): ThemeProbeHand
     }
   }
 
+  // 无 `--background` 注入时响应系统浅/深色切换，并在 dispose 时完整清理
+  let mediaQueryList: MediaQueryList | null = null
+  const onMediaChange = (): void => {
+    applyAndNotify(false)
+  }
+  if (win && typeof win.matchMedia === 'function') {
+    try {
+      const mql = win.matchMedia('(prefers-color-scheme: dark)')
+      if (mql) {
+        if (typeof mql.addEventListener === 'function') {
+          mql.addEventListener('change', onMediaChange)
+          mediaQueryList = mql
+        } else if (typeof mql.addListener === 'function') {
+          mql.addListener(onMediaChange)
+          mediaQueryList = mql
+        }
+      }
+    } catch {
+      mediaQueryList = null
+    }
+  }
+
   return {
     getTheme() {
       return currentTheme
@@ -205,6 +234,18 @@ export function startThemeProbe(options: ThemeProbeOptions = {}): ThemeProbeHand
           // 忽略销毁异常
         }
         observer = null
+      }
+      if (mediaQueryList) {
+        try {
+          if (typeof mediaQueryList.removeEventListener === 'function') {
+            mediaQueryList.removeEventListener('change', onMediaChange)
+          } else if (typeof mediaQueryList.removeListener === 'function') {
+            mediaQueryList.removeListener(onMediaChange)
+          }
+        } catch {
+          // 忽略销毁异常
+        }
+        mediaQueryList = null
       }
     },
   }

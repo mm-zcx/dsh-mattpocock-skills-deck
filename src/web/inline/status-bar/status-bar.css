@@ -1,0 +1,219 @@
+/**
+ * src/web/inline/status-bar/status-bar.css —— deck_status_bar 对话内联快捷状态条样式
+ *
+ * 与右侧 Sidecar 主面板共享 src/web/styles/tokens.css 单一真源，零裸色值、零全局覆盖。
+ */
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  height: auto;
+  background: transparent;
+  color: var(--ms-fg);
+  font-family: var(--ms-font-sans);
+  font-size: var(--ms-text-sm);
+  line-height: 1.3;
+  overflow: hidden;
+}
+
+.ag-sb-wrap {
+  padding: var(--ms-space-2) 1px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-4);
+}
+
+.ag-sb-capsule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ms-space-2) var(--ms-space-4);
+  padding: var(--ms-space-4) var(--ms-space-8);
+  min-height: 30px;
+  border-radius: var(--ms-radius-lg);
+  border: 1px solid var(--ms-border);
+  background: var(--ms-card);
+  box-shadow: var(--ms-shadow-xs);
+  box-sizing: border-box;
+}
+
+.ag-sb-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ms-space-4);
+  font-weight: 600;
+  font-size: var(--ms-text-sm);
+  padding: 1px var(--ms-space-8) 1px var(--ms-space-2);
+  border-right: 1px solid var(--ms-border);
+  margin-right: var(--ms-space-2);
+  white-space: nowrap;
+  color: var(--ms-fg);
+}
+
+.ag-sb-repo {
+  max-width: 128px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ag-sb-group {
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--ms-radius-pill);
+}
+
+.ag-sb-group:hover {
+  background: var(--ms-interactive-hover);
+}
+
+.ag-sb-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ms-space-4);
+  padding: var(--ms-space-2) var(--ms-space-6);
+  border-radius: var(--ms-radius-pill);
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-family: var(--ms-font-sans);
+  font-size: var(--ms-text-sm);
+  line-height: 1.35;
+  white-space: nowrap;
+  transition: background-color 110ms ease, border-color 110ms ease;
+}
+
+.ag-sb-chip:hover {
+  background: var(--ms-interactive-hover);
+  border-color: var(--ms-border);
+}
+
+.ag-sb-chip:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.ag-sb-plus {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: var(--ms-radius-pill);
+  background: transparent;
+  color: var(--ms-muted-fg);
+  cursor: pointer;
+  font-family: var(--ms-font-sans);
+  font-size: var(--ms-text-sm);
+  font-weight: 700;
+  line-height: 1;
+  transition: background-color 110ms ease, color 110ms ease;
+}
+
+.ag-sb-plus:hover {
+  color: var(--ms-fg);
+  background: var(--ms-interactive-hover);
+}
+
+.ag-sb-count {
+  font-variant-numeric: tabular-nums;
+  font-family: var(--ms-font-mono);
+  font-size: var(--ms-text-xs);
+  font-weight: 600;
+}
+
+.ag-sb-green {
+  color: var(--ms-success-fg);
+}
+
+.ag-sb-red {
+  color: var(--ms-danger-fg);
+}
+
+.ag-sb-amber {
+  color: var(--ms-warning-fg);
+}
+
+.ag-sb-purple {
+  color: var(--ms-map-fg);
+}
+
+.ag-sb-blue {
+  color: var(--ms-spec-fg);
+}
+
+.ag-sb-muted {
+  color: var(--ms-muted-fg);
+}
+
+.ag-sb-spacer {
+  flex: 1 1 auto;
+}
+
+.ag-sb-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ms-space-4);
+}
+
+.ag-sb-pill-btn {
+  padding: var(--ms-space-2) var(--ms-space-6);
+  border-radius: var(--ms-radius-pill);
+  border: 1px solid var(--ms-border);
+  background: transparent;
+  color: var(--ms-muted-fg);
+  font-family: var(--ms-font-sans);
+  font-size: var(--ms-text-xs);
+  line-height: 1.35;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 110ms ease, border-color 110ms ease, color 110ms ease;
+}
+
+.ag-sb-pill-btn:hover {
+  background: var(--ms-interactive-hover);
+  color: var(--ms-fg);
+}
+
+.ag-sb-pill-btn.active {
+  border-color: var(--ms-spec-border);
+  background: var(--ms-spec-bg);
+  color: var(--ms-spec-fg);
+}
+
+.ag-sb-chip:focus-visible,
+.ag-sb-plus:focus-visible,
+.ag-sb-pill-btn:focus-visible {
+  outline: 2px solid var(--ms-ring);
+  outline-offset: 1px;
+}
+
+.ag-sb-toast {
+  font-size: var(--ms-text-xs);
+  color: var(--ms-muted-fg);
+  padding: 0 var(--ms-space-8);
+}
+
+.ag-sb-ico {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  display: inline-block;
+}
+
+@keyframes ag-sb-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ag-sb-spin {
+  animation: ag-sb-spin 900ms linear infinite;
+}

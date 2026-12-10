@@ -10,6 +10,8 @@
 
 import * as React from 'react'
 import { createRoot } from 'react-dom/client'
+import '../../styles/tokens.css'
+import './status-bar.css'
 import {
   App,
   applyDocumentTheme,
@@ -45,187 +47,6 @@ interface StatusBarPayload {
 type PrefsNarrowResult =
   | { ok: true; prefs: Record<string, unknown> }
   | { ok: false; unreachable: boolean }
-
-const CSS = `
-:root {
-  color-scheme: light dark;
-}
-html, body, #root {
-  margin: 0;
-  padding: 0;
-  height: auto;
-  background: transparent;
-  color: var(--color-text-primary, #1f2328);
-  font-family: var(--font-sans, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
-  font-size: 12px;
-  line-height: 1.3;
-  overflow: hidden;
-}
-:root[data-theme="dark"] html,
-:root[data-theme="dark"] body,
-:root[data-theme="dark"] #root {
-  color: var(--color-text-primary, #e6edf3);
-}
-.ag-sb-wrap {
-  padding: 2px 1px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.ag-sb-capsule {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 4px;
-  padding: 3px 8px;
-  min-height: 30px;
-  border-radius: 14px;
-  border: 1px solid var(--color-border-primary, #e2e6ec);
-  background: var(--color-background-primary, #ffffff);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
-  box-sizing: border-box;
-}
-:root[data-theme="dark"] .ag-sb-capsule {
-  border-color: var(--color-border-primary, #2a2d35);
-  background: var(--color-background-secondary, #16181d);
-  box-shadow: none;
-}
-.ag-sb-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-weight: 600;
-  font-size: 11.5px;
-  padding: 1px 7px 1px 2px;
-  border-right: 1px solid var(--color-border-primary, rgba(128, 128, 128, 0.25));
-  margin-right: 2px;
-  white-space: nowrap;
-  color: var(--color-text-primary, inherit);
-}
-.ag-sb-repo {
-  max-width: 128px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.ag-sb-group {
-  display: inline-flex;
-  align-items: center;
-  border-radius: 999px;
-}
-.ag-sb-group:hover {
-  background: var(--color-background-tertiary, rgba(128, 128, 128, 0.08));
-}
-.ag-sb-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 2px 6px;
-  border-radius: 999px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  font-size: 11.5px;
-  line-height: 1.35;
-  white-space: nowrap;
-  transition: background 110ms ease, border-color 110ms ease;
-}
-.ag-sb-chip:hover {
-  background: var(--color-background-tertiary, rgba(128, 128, 128, 0.14));
-  border-color: var(--color-border-primary, rgba(128, 128, 128, 0.25));
-}
-.ag-sb-chip:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-.ag-sb-plus {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border: none;
-  border-radius: 999px;
-  background: transparent;
-  color: inherit;
-  opacity: 0.62;
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1;
-}
-.ag-sb-plus:hover {
-  opacity: 1;
-  background: var(--color-background-tertiary, rgba(128, 128, 128, 0.18));
-}
-.ag-sb-count {
-  font-variant-numeric: tabular-nums;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11px;
-  font-weight: 600;
-}
-.ag-sb-green { color: #16a34a; }
-.ag-sb-red { color: #dc2626; }
-.ag-sb-amber { color: #d97706; }
-.ag-sb-purple { color: #7c3aed; }
-.ag-sb-blue { color: #2563eb; }
-.ag-sb-muted { color: var(--color-text-secondary, #59636e); }
-:root[data-theme="dark"] .ag-sb-green { color: #4ade80; }
-:root[data-theme="dark"] .ag-sb-red { color: #f87171; }
-:root[data-theme="dark"] .ag-sb-amber { color: #f59e0b; }
-:root[data-theme="dark"] .ag-sb-purple { color: #c084fc; }
-:root[data-theme="dark"] .ag-sb-blue { color: #58a6ff; }
-:root[data-theme="dark"] .ag-sb-muted { color: var(--color-text-secondary, #a1a1aa); }
-.ag-sb-spacer {
-  flex: 1 1 auto;
-}
-.ag-sb-meta {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-}
-.ag-sb-pill-btn {
-  padding: 1px 6px;
-  border-radius: 999px;
-  border: 1px solid var(--color-border-primary, rgba(128, 128, 128, 0.3));
-  background: transparent;
-  color: var(--color-text-secondary, inherit);
-  font-size: 10.5px;
-  line-height: 1.45;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.ag-sb-pill-btn:hover {
-  background: var(--color-background-tertiary, rgba(128, 128, 128, 0.14));
-  color: var(--color-text-primary, inherit);
-}
-.ag-sb-pill-btn.active {
-  border-color: var(--color-ring-primary, #4f46e5);
-  color: var(--color-text-info, #2563eb);
-}
-:root[data-theme="dark"] .ag-sb-pill-btn.active {
-  color: #58a6ff;
-}
-.ag-sb-toast {
-  font-size: 11px;
-  opacity: 0.78;
-  padding: 0 8px;
-}
-.ag-sb-ico {
-  width: 12px;
-  height: 12px;
-  flex: none;
-  display: inline-block;
-}
-@keyframes ag-sb-spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-.ag-sb-spin {
-  animation: ag-sb-spin 900ms linear infinite;
-}
-`
 
 function SvgIcon({ kind, spin }: { kind: string; spin?: boolean }) {
   const cls = `ag-sb-ico${spin ? ' ag-sb-spin' : ''}`
@@ -667,10 +488,6 @@ function StatusBarView({ app }: { app: App }) {
     </div>
   )
 }
-
-const styleEl = document.createElement('style')
-styleEl.textContent = CSS
-document.head.appendChild(styleEl)
 
 const rootEl = document.getElementById('root') || document.body.appendChild(document.createElement('div'))
 rootEl.id = 'root'

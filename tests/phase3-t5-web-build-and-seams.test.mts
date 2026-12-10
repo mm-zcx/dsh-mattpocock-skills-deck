@@ -929,9 +929,16 @@ describe('阶段三 #05 壳层接线、任务板直跳地图与经典脚本 5 �
       EXPECTED_TAB_CHUNKS.map((c) => c.file).sort(),
     )
 
-    // 校验 pixel-cards.css 补齐 ms-map-* / ms-skills-* 容器查询与 Grid 样式且零 !important
-    const pixelCss = await fsp.readFile(path.join(REPO_ROOT, 'src', 'web', 'styles', 'pixel-cards.css'), 'utf8')
-    assert.equal(pixelCss.includes('!important'), false, 'pixel-cards.css 严禁包含 !important')
+    // 校验 src/web/styles/*.css 全目录补齐 ms-map-* / ms-skills-* 容器查询与 Grid 样式且零 !important
+    const stylesDir = path.join(REPO_ROOT, 'src', 'web', 'styles')
+    const cssFiles = (await fsp.readdir(stylesDir)).filter((f) => f.endsWith('.css')).sort()
+    assert.ok(cssFiles.length > 0, 'src/web/styles 目录不应为空')
+    let allStylesCss = ''
+    for (const fileName of cssFiles) {
+      const css = await fsp.readFile(path.join(stylesDir, fileName), 'utf8')
+      assert.equal(css.includes('!important'), false, `${fileName} 严禁包含 !important`)
+      allStylesCss += `\n/* ${fileName} */\n${css}`
+    }
     for (const expectedCssToken of [
       '.ms-map-v2-root',
       '.ms-map-wall',
@@ -945,7 +952,7 @@ describe('阶段三 #05 壳层接线、任务板直跳地图与经典脚本 5 �
       '[data-importance="common"]',
       '[data-importance="rare"]',
     ]) {
-      assert.ok(pixelCss.includes(expectedCssToken), `pixel-cards.css 缺少预期样式规则：${expectedCssToken}`)
+      assert.ok(allStylesCss.includes(expectedCssToken), `src/web/styles/*.css 缺少预期样式规则：${expectedCssToken}`)
     }
   })
 

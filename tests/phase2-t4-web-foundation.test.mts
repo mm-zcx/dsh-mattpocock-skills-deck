@@ -1379,20 +1379,57 @@ describe('阶段二 #04 原生模块化 Sidecar 前端底座验收测试', () =>
     }
     assert.ok(seenThemes.includes('dark') && seenThemes.includes('light'), 'MutationObserver 应触发双向主题切换回调')
 
-    // 校验三层 CSS 样式文件：零 !important、保留语义令牌、#root 声明主字体、AppShell 无 CSS import
-    const tokensCss = await fsp.readFile(path.join(REPO_ROOT, 'src', 'web', 'styles', 'tokens.css'), 'utf8')
-    const baseCss = await fsp.readFile(path.join(REPO_ROOT, 'src', 'web', 'styles', 'base.css'), 'utf8')
-    const pixelCss = await fsp.readFile(path.join(REPO_ROOT, 'src', 'web', 'styles', 'pixel-cards.css'), 'utf8')
-    const narrowCss = await fsp.readFile(path.join(REPO_ROOT, 'src', 'web', 'styles', 'narrow-pane.css'), 'utf8')
+    // 校验全目录 CSS 样式文件（含内联组件 CSS）：零 !important、除 tokens.css 外零裸十六进制色值、
+    // 保留基准语义令牌、#root 声明主字体、AppShell 与 features/* 无 CSS import
+    const stylesDir = path.join(REPO_ROOT, 'src', 'web', 'styles')
+    const styleFiles = (await fsp.readdir(stylesDir))
+      .filter((name) => name.endsWith('.css'))
+      .sort()
+    assert.ok(styleFiles.includes('tokens.css'), 'src/web/styles 缺少 tokens.css')
+    assert.ok(styleFiles.includes('base.css'), 'src/web/styles 缺少 base.css')
+    assert.ok(styleFiles.includes('pixel-cards.css'), 'src/web/styles 缺少 pixel-cards.css')
+    assert.ok(styleFiles.includes('board.css'), 'src/web/styles 缺少 board.css')
+    assert.ok(styleFiles.includes('map-v2.css'), 'src/web/styles 缺少 map-v2.css')
+    assert.ok(styleFiles.includes('skills.css'), 'src/web/styles 缺少 skills.css')
+    assert.ok(styleFiles.includes('checks-settings.css'), 'src/web/styles 缺少 checks-settings.css')
+    assert.ok(styleFiles.includes('narrow-pane.css'), 'src/web/styles 缺少 narrow-pane.css')
 
-    for (const [name, css] of [['tokens.css', tokensCss], ['base.css', baseCss], ['pixel-cards.css', pixelCss], ['narrow-pane.css', narrowCss]]) {
-      assert.equal(css.includes('!important'), false, `${name} 严禁包含全局 !important`)
+    const inlineCssFiles = [
+      path.join(REPO_ROOT, 'src', 'web', 'inline', 'status-bar', 'status-bar.css'),
+      path.join(REPO_ROOT, 'src', 'web', 'inline', 'suggest-bubble', 'suggest-bubble.css'),
+    ]
+
+    const tokensCss = await fsp.readFile(path.join(stylesDir, 'tokens.css'), 'utf8')
+    const narrowCss = await fsp.readFile(path.join(stylesDir, 'narrow-pane.css'), 'utf8')
+    const rawHexColorRe = /#[0-9a-fA-F]{3,8}\b/
+
+    for (const fileName of styleFiles) {
+      const css = await fsp.readFile(path.join(stylesDir, fileName), 'utf8')
+      assert.equal(css.includes('!important'), false, `${fileName} 严禁包含全局 !important`)
+      if (fileName !== 'tokens.css') {
+        const hexMatch = css.match(rawHexColorRe)
+        assert.equal(hexMatch, null, `${fileName} 严禁出现裸十六进制色值：${hexMatch?.[0] ?? ''}`)
+      }
     }
+    for (const absPath of inlineCssFiles) {
+      const css = await fsp.readFile(absPath, 'utf8')
+      const rel = path.relative(REPO_ROOT, absPath)
+      assert.equal(css.includes('!important'), false, `${rel} 严禁包含全局 !important`)
+      const hexMatch = css.match(rawHexColorRe)
+      assert.equal(hexMatch, null, `${rel} 严禁出现裸十六进制色值：${hexMatch?.[0] ?? ''}`)
+    }
+
+    assert.equal(narrowCss.includes('@media'), false, 'narrow-pane.css 必须彻底改用 @container ms-shell，禁止 @media')
+    assert.ok(narrowCss.includes('@container ms-shell (max-width: 460px)'), 'narrow-pane.css 缺少 460px 容器查询档位')
+    assert.ok(narrowCss.includes('@container ms-shell (max-width: 359px)'), 'narrow-pane.css 缺少 359px 容器查询档位')
+
     assert.ok(tokensCss.includes('--ms-success:'), 'tokens.css 必须声明 --ms-success')
     assert.ok(tokensCss.includes('--ms-warning:'), 'tokens.css 必须声明 --ms-warning')
     assert.ok(tokensCss.includes('--ms-danger:'), 'tokens.css 必须声明 --ms-danger')
+    assert.ok(tokensCss.includes('--ms-blocked:'), 'tokens.css 必须声明 --ms-blocked')
     assert.ok(tokensCss.includes('--ms-map-purple: #c084fc'), 'tokens.css 必须保留探索地图紫 #c084fc')
     assert.ok(tokensCss.includes('--ms-spec-blue: #1D4ED8'), 'tokens.css 必须保留规格蓝 #1D4ED8')
+    assert.equal(tokensCss.includes('--ms-font-pixel'), false, 'tokens.css 应已退役悬空的 --ms-font-pixel')
     assert.match(tokensCss, /#root\s*\{[\s\S]*font-family:\s*var\(--ms-font-sans\)/, '#root 必须显式声明主字体覆盖 body 内联样式')
 
     const appShellSrc = await fsp.readFile(path.join(REPO_ROOT, 'src', 'web', 'shell', 'AppShell.tsx'), 'utf8')
@@ -1520,7 +1557,28 @@ describe('阶段二 #04 原生模块化 Sidecar 前端底座验收测试', () =>
     assert.equal(store.getState().view.activeCwd, wsDir)
     assert.ok(rootEl.querySelector('[data-feature-tab="board"]'), 'React.lazy 应成功渲染任务板懒加载分包')
 
-    // 验证偏好按钮全部通过真实 /api/v1/prefs.set 落盘 ui-prefs.json
+    // 验证顶栏偏好浮层展开/Escape 收起，且偏好按钮常驻 DOM 并通过真实 /api/v1/prefs.set 落盘 ui-prefs.json
+    const prefsBtn = rootEl.querySelector('[data-testid="prefs-popover-btn"]')
+    const prefsPopover = rootEl.querySelector('[data-testid="prefs-popover"]')
+    assert.ok(prefsBtn, '顶栏应渲染快捷偏好触发按钮 prefs-popover-btn')
+    assert.ok(prefsPopover, '偏好浮层应常驻挂载在 DOM 中')
+    assert.equal(prefsBtn.getAttribute('aria-expanded'), 'false')
+    assert.equal(prefsPopover.getAttribute('aria-hidden'), 'true')
+
+    await React.act(async () => {
+      prefsBtn.click()
+      await flushMicrotasks()
+    })
+    assert.equal(prefsBtn.getAttribute('aria-expanded'), 'true')
+    assert.equal(prefsPopover.getAttribute('aria-hidden'), 'false')
+
+    await React.act(async () => {
+      const escEv = new MiniKeyboardEvent('keydown', { key: 'Escape', code: 'Escape' })
+      rootEl.querySelector('.ms-shell-root')?.dispatchEvent(escEv)
+      await flushMicrotasks()
+    })
+    assert.equal(prefsBtn.getAttribute('aria-expanded'), 'false', '无修饰键 Escape 应收起偏好浮层')
+
     await React.act(async () => {
       rootEl.querySelector('[data-testid="send-mode-btn"]')?.click()
       rootEl.querySelector('[data-testid="locale-toggle-btn"]')?.click()

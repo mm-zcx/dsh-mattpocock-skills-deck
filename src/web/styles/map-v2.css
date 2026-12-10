@@ -1,0 +1,227 @@
+/**
+ * src/web/styles/map-v2.css —— 探索地图 V2 卡片墙专属样式（纯 CSS Grid + 容器查询）
+ */
+
+.ms-map-v2-root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-10);
+  min-width: 0;
+  container-type: inline-size;
+  container-name: ms-map-pane;
+}
+
+.ms-map-selector-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ms-space-6);
+  min-width: 0;
+}
+
+.ms-map-selector {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.ms-map-refresh-btn {
+  flex-shrink: 0;
+}
+
+.ms-map-no-containers,
+.ms-map-empty-wall {
+  text-align: center;
+  padding: var(--ms-space-16) var(--ms-space-12);
+}
+
+.ms-map-header[data-container-kind="map"],
+.ms-map-header.is-map {
+  border-color: var(--ms-map-border);
+  border-left: 3px solid var(--ms-map-accent);
+}
+
+.ms-map-header[data-container-kind="spec"],
+.ms-map-header.is-spec {
+  border-color: var(--ms-spec-border);
+  border-left: 3px solid var(--ms-spec-accent);
+}
+
+.ms-map-header-top {
+  align-items: flex-start;
+}
+
+.ms-map-badge-key {
+  font-weight: 600;
+}
+
+.ms-map-header-title {
+  font-size: var(--ms-text-md);
+  line-height: 1.35;
+}
+
+.ms-map-destination {
+  font-size: var(--ms-text-sm);
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.ms-map-destination.is-empty {
+  font-style: italic;
+  color: var(--ms-muted-fg);
+}
+
+.ms-map-counts,
+.ms-map-feed-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ms-space-6);
+}
+
+.ms-map-progress-track {
+  flex: 1 1 80px;
+  height: 6px;
+  min-width: 64px;
+  border-radius: var(--ms-radius-pill);
+  background: var(--ms-muted);
+  overflow: hidden;
+}
+
+.ms-map-progress-fill {
+  height: 100%;
+  border-radius: var(--ms-radius-pill);
+  background: var(--ms-map-accent);
+  transition: width 200ms ease;
+}
+
+.ms-map-header[data-container-kind="spec"] .ms-map-progress-fill {
+  background: var(--ms-spec-accent);
+}
+
+.ms-map-feed-segments {
+  word-break: break-word;
+}
+
+/* 卡片墙纯 CSS Grid 零抖动网格 */
+.ms-map-wall {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: var(--ms-space-10);
+  min-width: 0;
+  align-items: stretch;
+}
+
+.ms-map-card {
+  min-width: 0;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.ms-map-card.is-ready {
+  border-color: var(--ms-success-border);
+}
+
+.ms-map-card.is-blocked {
+  border-color: var(--ms-blocked-border);
+  background: var(--ms-blocked-bg);
+}
+
+.ms-map-card.is-closed {
+  border-color: var(--ms-border);
+  opacity: 0.78;
+}
+
+.ms-map-card.is-lit {
+  border-color: var(--ms-warning-border);
+  box-shadow: 0 0 0 2px var(--ms-warning-accent);
+}
+
+.ms-map-card-hd {
+  gap: var(--ms-space-6);
+}
+
+.ms-map-card-no {
+  font-weight: 600;
+}
+
+.ms-map-card-title-btn {
+  text-align: left;
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  font-family: var(--ms-font-sans);
+  font-size: var(--ms-text-base);
+  font-weight: 600;
+  word-break: break-word;
+  cursor: pointer;
+}
+
+.ms-map-card-title-btn:hover {
+  color: var(--ms-spec-fg);
+}
+
+.ms-map-tag {
+  max-width: 100%;
+}
+
+.ms-map-blocked-seal,
+.ms-map-blocks-chip {
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  justify-content: flex-start;
+  text-align: left;
+}
+
+.ms-map-blocked-seal {
+  border-color: var(--ms-blocked-border);
+  background: var(--ms-blocked-bg);
+  color: var(--ms-blocked-fg);
+}
+
+.ms-map-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ms-space-4);
+  margin-top: auto;
+  padding-top: var(--ms-space-4);
+}
+
+.ms-map-card-btn-main,
+.ms-map-card-btn-new,
+.ms-map-card-btn-detail,
+.ms-map-card-btn-copy,
+.ms-map-card-btn-open {
+  min-width: 0;
+}
+
+.ms-map-card-actions .ms-btn[disabled] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ms-map-detail-drawer {
+  border-color: var(--ms-spec-border);
+  gap: var(--ms-space-8);
+}
+
+@container ms-map-pane (max-width: 440px) {
+  .ms-map-wall {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--ms-space-8);
+  }
+
+  .ms-map-selector {
+    flex: 1 1 100%;
+  }
+
+  .ms-map-card {
+    padding: var(--ms-space-8) var(--ms-space-10);
+  }
+}
+
+@container ms-map-pane (min-width: 441px) {
+  .ms-map-wall {
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  }
+}

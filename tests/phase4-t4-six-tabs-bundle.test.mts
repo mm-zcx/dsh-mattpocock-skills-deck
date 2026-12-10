@@ -954,11 +954,16 @@ describe('应用壳层全 5 页签原生接线与零 tab-vc.js 分包构建及�
       'buildNativeWebBundle 不得再产出 tab-vc.js',
     )
 
-    // 校验 pixel-cards.css 零 !important 且无 ms-vc-* 残留
-    const pixelCss = await fsp.readFile(path.join(REPO_ROOT, 'src', 'web', 'styles', 'pixel-cards.css'), 'utf8')
-    assert.equal(pixelCss.includes('!important'), false, 'pixel-cards.css 严禁包含 !important')
-    assert.equal(pixelCss.includes('.ms-vc-'), false, 'pixel-cards.css 不得残留纯 VC 样式 .ms-vc-*')
-    assert.equal(pixelCss.includes('ms-vc-pane'), false, 'pixel-cards.css 不得残留 ms-vc-pane 容器查询')
+    // 校验 src/web/styles/*.css 全目录零 !important 且无 ms-vc-* 残留
+    const stylesDir = path.join(REPO_ROOT, 'src', 'web', 'styles')
+    const cssFiles = (await fsp.readdir(stylesDir)).filter((f) => f.endsWith('.css')).sort()
+    assert.ok(cssFiles.length > 0, 'src/web/styles 目录不应为空')
+    for (const fileName of cssFiles) {
+      const css = await fsp.readFile(path.join(stylesDir, fileName), 'utf8')
+      assert.equal(css.includes('!important'), false, `${fileName} 严禁包含 !important`)
+      assert.equal(css.includes('.ms-vc-'), false, `${fileName} 不得残留纯 VC 样式 .ms-vc-*`)
+      assert.equal(css.includes('ms-vc-pane'), false, `${fileName} 不得残留 ms-vc-pane 容器查询`)
+    }
   })
 
   it('2. 隔离安装与运行态全 5 页签分包路由、自动清理旧 tab-vc.js、/assets/chunks/tab-vc.js 返回 404 及热覆盖零 404', async (t) => {

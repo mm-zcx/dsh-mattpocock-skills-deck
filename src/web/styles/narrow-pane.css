@@ -1,37 +1,76 @@
 /**
- * src/web/styles/narrow-pane.css —— Antigravity 300px–480px 窄侧栏响应式排版
+ * src/web/styles/narrow-pane.css —— Antigravity 窄侧栏响应式排版（全量基于 @container ms-shell）
+ *
+ * 全量改用容器查询（淘汰视口媒体查询），严格围绕 ms-shell 容器宽度分两档收紧：
+ *   1. max-width: 460px —— 折叠同步状态文字（保留状态圆点）与底栏刷新文字，收紧边距与按钮高度；
+ *   2. max-width: 359px —— 极窄侧栏模式，进一步压缩顶栏选择器、页签与胶囊内边距，确保零溢出。
  */
 
-@media (max-width: 480px) {
+@container ms-shell (max-width: 460px) {
   .ms-topbar {
-    padding: 4px 6px;
-    gap: 3px;
+    padding: var(--ms-space-4) var(--ms-space-6);
+    gap: var(--ms-space-4);
   }
 
-  .ms-ws-select {
-    flex: 1 1 100%;
-    max-width: none;
+  .ms-sync-badge {
+    padding: 0 var(--ms-space-6);
+  }
+
+  .ms-sync-label,
+  .ms-capsule-refresh-label {
+    display: none;
   }
 
   .ms-btn {
     height: 24px;
-    padding: 0 6px;
-    font-size: 11px;
+    padding: 0 var(--ms-space-6);
+    font-size: var(--ms-text-xs);
+  }
+
+  .ms-btn.is-icon {
+    width: 24px;
+    padding: 0;
+  }
+
+  .ms-tabbar {
+    padding: var(--ms-space-4) var(--ms-space-6) 0;
   }
 
   .ms-tab {
-    padding: 4px 7px;
-    font-size: 11.5px;
+    padding: var(--ms-space-4) var(--ms-space-8);
+    font-size: var(--ms-text-sm);
   }
 
   .ms-main {
-    padding: 8px;
+    padding: var(--ms-space-8);
   }
 }
 
-@media (max-width: 340px) {
+@container ms-shell (max-width: 359px) {
+  .ms-topbar {
+    gap: var(--ms-space-2);
+    padding: var(--ms-space-4);
+  }
+
+  .ms-ws-select {
+    min-width: 64px;
+    height: 24px;
+    padding: 0 var(--ms-space-4);
+    font-size: var(--ms-text-xs);
+  }
+
+  .ms-tab {
+    padding: var(--ms-space-4) var(--ms-space-6);
+    font-size: var(--ms-text-xs);
+  }
+
+  .ms-pane-bar {
+    padding: var(--ms-space-4) var(--ms-space-6);
+  }
+
   .ms-capsule-chip {
-    padding: 2px 6px;
-    font-size: 11px;
+    height: 22px;
+    padding: 0 var(--ms-space-6);
+    font-size: var(--ms-text-xs);
   }
 }
