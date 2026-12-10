@@ -65,8 +65,8 @@ class RootErrorBoundary extends React.Component<
           <button type="button" className="ms-btn is-active" onClick={() => this.setState({ errorMessage: null })}>
             重试渲染
           </button>
-          <button type="button" className="ms-btn" onClick={() => { if (typeof window !== 'undefined') window.location.href = `/legacy${window.location.search || ''}` }}>
-            打开经典完整版 (/legacy)
+          <button type="button" className="ms-btn" onClick={() => { if (typeof window !== 'undefined') window.location.reload() }}>
+            刷新页面
           </button>
         </div>
       </div>

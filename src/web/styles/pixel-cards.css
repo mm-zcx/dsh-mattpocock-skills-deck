@@ -691,3 +691,374 @@
     padding: 8px 10px;
   }
 }
+
+/* ============================================================================
+ * 原生 Git 版本管理（适配 300px–480px 窄侧栏，兼顾浅/深色主题，零全局强制覆盖）
+ * ========================================================================== */
+
+.ms-vc-root {
+  --ms-surface-1: var(--ms-muted);
+  --ms-surface-2: var(--ms-secondary);
+  --ms-success-bg: rgba(22, 163, 74, 0.12);
+  --ms-warn-border: var(--ms-warning);
+  --ms-warn-bg: rgba(217, 119, 6, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  container-type: inline-size;
+  container-name: ms-vc-pane;
+}
+
+:root[data-theme="dark"] .ms-vc-root {
+  --ms-surface-1: var(--ms-muted);
+  --ms-surface-2: rgba(30, 41, 59, 0.45);
+  --ms-success-bg: rgba(74, 222, 128, 0.14);
+  --ms-warn-border: var(--ms-warning);
+  --ms-warn-bg: rgba(245, 158, 11, 0.14);
+}
+
+/* 顶部状态横幅 */
+.ms-vc-banner {
+  min-width: 0;
+  border-color: var(--ms-card-border);
+  background: var(--ms-card);
+  color: var(--ms-card-fg);
+}
+
+.ms-vc-banner-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.ms-vc-branch-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+  flex: 1 1 160px;
+}
+
+.ms-vc-branch-badge {
+  border-color: var(--ms-primary);
+  color: var(--ms-primary);
+  font-family: var(--ms-font-mono);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.ms-vc-head-oid {
+  font-family: var(--ms-font-mono);
+  font-size: 11.5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--ms-muted);
+  color: var(--ms-code-fg);
+}
+
+.ms-vc-badge-warn {
+  border-color: var(--ms-warning);
+  color: var(--ms-warning);
+}
+
+.ms-vc-ahead {
+  border-color: var(--ms-success);
+  color: var(--ms-success);
+  font-family: var(--ms-font-mono);
+}
+
+.ms-vc-behind {
+  border-color: var(--ms-warning);
+  color: var(--ms-warning);
+  font-family: var(--ms-font-mono);
+}
+
+.ms-vc-refresh-btn {
+  flex-shrink: 0;
+}
+
+.ms-vc-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.ms-vc-conflict-badge {
+  border-color: var(--ms-danger);
+  color: var(--ms-danger);
+}
+
+.ms-vc-op-badge {
+  border-color: var(--ms-map-purple);
+  color: var(--ms-map-purple);
+}
+
+.ms-vc-notice {
+  border: 1px solid var(--ms-success);
+  color: var(--ms-fg);
+  background: var(--ms-success-bg);
+  border-radius: 6px;
+  padding: 5px 8px;
+}
+
+.ms-vc-error {
+  border-color: var(--ms-danger);
+  color: var(--ms-danger);
+  background: var(--ms-bg);
+}
+
+.ms-vc-confirm-card {
+  border-color: var(--ms-warn-border);
+  background: var(--ms-warn-bg);
+  color: var(--ms-fg);
+  box-shadow: none;
+}
+
+.ms-vc-btn-primary {
+  border-color: var(--ms-primary);
+  background: var(--ms-primary);
+  color: var(--ms-primary-fg);
+}
+
+.ms-vc-btn-primary:hover {
+  opacity: 0.92;
+  background: var(--ms-primary);
+}
+
+.ms-vc-btn-primary[disabled] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* 子视图切换条 */
+.ms-vc-subtabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  border: 1px solid var(--ms-border);
+  background: var(--ms-card);
+}
+
+.ms-vc-subtab {
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 11.5px;
+}
+
+.ms-vc-subtab.ms-tab--active,
+.ms-vc-subtab[aria-selected="true"] {
+  color: var(--ms-primary);
+  font-weight: 600;
+  border-color: var(--ms-primary);
+  background: var(--ms-interactive-active);
+}
+
+/* 输入控件与克隆向导 */
+.ms-vc-clone-wizard {
+  min-width: 0;
+  background: var(--ms-card);
+  color: var(--ms-card-fg);
+}
+
+.ms-vc-input,
+.ms-vc-textarea,
+.ms-vc-root select,
+.ms-vc-root input[type="text"] {
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--ms-card-border);
+  background: var(--ms-bg);
+  color: var(--ms-fg);
+  font-family: var(--ms-font-sans);
+  font-size: 12px;
+}
+
+.ms-vc-input,
+.ms-vc-root select {
+  height: 28px;
+}
+
+.ms-vc-textarea {
+  resize: vertical;
+  min-height: 64px;
+  line-height: 1.45;
+}
+
+.ms-vc-input:focus-visible,
+.ms-vc-textarea:focus-visible,
+.ms-vc-root select:focus-visible,
+.ms-vc-root input[type="text"]:focus-visible {
+  outline: 2px solid var(--ms-ring);
+  outline-offset: 1px;
+}
+
+/* 改动文件列表、Diff 差异块与提交表单 */
+.ms-vc-changes-view,
+.ms-vc-history-view,
+.ms-vc-branches-view,
+.ms-vc-worktrees-view,
+.ms-vc-tools-view {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ms-vc-file-group,
+.ms-vc-diff-panel,
+.ms-vc-commit-form,
+.ms-vc-commit-card {
+  min-width: 0;
+}
+
+.ms-vc-file-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  border: 1px solid transparent;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.ms-vc-file-row:hover {
+  background: var(--ms-interactive-hover);
+  border-color: var(--ms-border);
+}
+
+.ms-vc-file-select-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: auto;
+  min-height: 24px;
+  padding: 3px 6px;
+  white-space: normal;
+  text-align: left;
+  font-family: var(--ms-font-mono);
+  font-size: 11.5px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  border-color: transparent;
+  background: transparent;
+}
+
+.ms-vc-file-select-btn:hover {
+  background: var(--ms-interactive-hover);
+}
+
+.ms-vc-diff-code {
+  margin: 0;
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid var(--ms-border);
+  background: var(--ms-muted);
+  color: var(--ms-code-fg);
+  font-family: var(--ms-font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  max-height: 260px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* 历史列表、分支、工作树、贮藏与工具卡片 */
+.ms-vc-history-search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ms-vc-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ms-vc-tools-view .ms-btn.ms-tab--active {
+  border-color: var(--ms-primary);
+  background: var(--ms-interactive-active);
+  color: var(--ms-primary);
+  font-weight: 600;
+}
+
+/* 底部后台长任务进度条 */
+.ms-vc-task-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  border-color: var(--ms-primary);
+  background: var(--ms-card);
+  color: var(--ms-card-fg);
+}
+
+.ms-vc-task-cancel-btn {
+  border-color: var(--ms-danger);
+  color: var(--ms-danger);
+}
+
+.ms-vc-progress-track {
+  --ms-accent: var(--ms-primary);
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--ms-muted);
+  overflow: hidden;
+}
+
+.ms-vc-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--ms-primary);
+  transition: width 0.2s ease;
+}
+
+.ms-vc-task-lines {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--ms-border);
+  background: var(--ms-muted);
+  color: var(--ms-code-fg);
+  font-family: var(--ms-font-mono);
+  font-size: 11px;
+  line-height: 1.4;
+  max-height: 140px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@container ms-vc-pane (max-width: 380px) {
+  .ms-vc-subtabs {
+    padding: 3px 4px;
+    gap: 3px;
+  }
+
+  .ms-vc-subtab {
+    padding: 3px 6px;
+    font-size: 11px;
+  }
+
+  .ms-vc-file-row {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .ms-vc-diff-code {
+    font-size: 10.5px;
+    padding: 6px;
+  }
+}

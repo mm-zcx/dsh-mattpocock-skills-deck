@@ -30,8 +30,6 @@ import { renderPrompt, tr } from './i18n.js'
 import {
   StatusCapsule,
   TabErrorBoundary,
-  TransitionPanel,
-  defaultOpenLegacy,
   isEditableElement,
 } from './shell-parts.js'
 import type { PromptDeliveryOutcome, SidecarHostBridge } from './sidecar-host.js'
@@ -41,6 +39,7 @@ import {
   LazyMapV2Feature,
   LazySettingsFeature,
   LazySkillsFeature,
+  LazyVcFeature,
 } from './tab-loader.js'
 
 export interface AppShellFeatureOverrides {
@@ -49,6 +48,7 @@ export interface AppShellFeatureOverrides {
   readonly skills?: React.ComponentType<FeatureTabProps>
   readonly checks?: React.ComponentType<FeatureTabProps>
   readonly settings?: React.ComponentType<FeatureTabProps>
+  readonly vc?: React.ComponentType<FeatureTabProps>
 }
 
 export interface AppShellProps {
@@ -56,9 +56,7 @@ export interface AppShellProps {
   readonly api: WebApiClient
   readonly host: SidecarHostBridge
   readonly sync: SyncController
-  readonly legacyPath?: string
   readonly featureOverrides?: AppShellFeatureOverrides
-  readonly onOpenLegacy?: (url: string, target: 'self' | 'blank') => void
 }
 
 export function AppShell({
@@ -66,9 +64,7 @@ export function AppShell({
   api,
   host,
   sync,
-  legacyPath = '/legacy',
   featureOverrides,
-  onOpenLegacy,
 }: AppShellProps) {
   const view = useClientStore(store, (s) => s.view)
   const activeBucket = useClientStore(
@@ -174,17 +170,6 @@ export function AppShell({
     setShowPathEditor(false)
   }
 
-  const openLegacyUrl = (target: 'self' | 'blank', tab: AppTabId) => {
-    const params = new URLSearchParams(
-      typeof window !== 'undefined' && window.location?.search ? window.location.search : '',
-    )
-    params.set('tab', tab)
-    const sep = legacyPath.includes('?') ? '&' : '?'
-    const targetUrl = `${legacyPath}${sep}${params.toString()}`
-    if (onOpenLegacy) onOpenLegacy(targetUrl, target)
-    else defaultOpenLegacy(targetUrl, target)
-  }
-
   const handleRootKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if ((e.ctrlKey || e.metaKey || e.altKey) && !isEditableElement(e.target)) {
       return
@@ -225,6 +210,7 @@ export function AppShell({
   const SkillsComp = featureOverrides?.skills ?? LazySkillsFeature
   const ChecksComp = featureOverrides?.checks ?? LazyChecksFeature
   const SettingsComp = featureOverrides?.settings ?? LazySettingsFeature
+  const VcComp = featureOverrides?.vc ?? LazyVcFeature
 
   const tabs: ReadonlyArray<{ readonly id: AppTabId; readonly label: string }> = [
     { id: 'board', label: tr(locale, 'panel.tabList') },
@@ -322,9 +308,7 @@ export function AppShell({
               {view.activeTab === 'skills' && <SkillsComp {...featureProps} />}
               {view.activeTab === 'checks' && <ChecksComp {...featureProps} />}
               {view.activeTab === 'settings' && <SettingsComp {...featureProps} />}
-              {view.activeTab === 'vc' && (
-                <TransitionPanel tab="vc" locale={locale} onOpenLegacy={(target) => openLegacyUrl(target, 'vc')} />
-              )}
+              {view.activeTab === 'vc' && <VcComp {...featureProps} />}
             </React.Suspense>
           </TabErrorBoundary>
         )}

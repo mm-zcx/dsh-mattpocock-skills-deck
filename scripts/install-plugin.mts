@@ -73,6 +73,7 @@ function main(): void {
     'sidecars/deck_pane/web/assets/chunks/tab-skills.js',
     'sidecars/deck_pane/web/assets/chunks/tab-checks.js',
     'sidecars/deck_pane/web/assets/chunks/tab-settings.js',
+    'sidecars/deck_pane/web/assets/chunks/tab-vc.js',
   ]
   for (const item of required) assertExists(item)
 
