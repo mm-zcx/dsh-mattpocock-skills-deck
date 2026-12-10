@@ -2,25 +2,22 @@
 // 门禁归属: src/host/versionControlFirstScreen.ts
 // 门禁归属: src/shared/version-control/src/first-screen.ts
 // 门禁归属: src/shared/version-control/src/parse-stash.ts
-// 门禁归属: src/client/views/versionControl/vcFirstScreen.ts
+// 门禁归属: src/shared/api-contract/vc-routes.ts
 //
 // 守什么：规格原句「首屏取数一次拿全（工作区状态、改动、提交历史首页、工作树、贮藏、同步带、版本与
-// 能力开关），各自失败互不影响，失败项单独显示失败态；不做『先给半份再慢慢补』」。这份门禁盯四件事：
+// 能力开关），各自失败互不影响，失败项单独显示失败态；不做『先给半份再慢慢补』」。
+// 注：原 B 组旧客户端视图闭包（src/client/views/versionControl/vcFirstScreen.ts）随阶段四 #05 退役，由 #02/#04 原生 VC 测试接管。
+// 本门禁盯三件事：
 //   一 共享契约（first-screen.ts）：契约名与版本号、七片名单与中文名、刷新三时机、形状判据与逐片判据。
-//   二 客户端数据层（vcFirstScreen.ts）：一次刷新只发一次聚合一电话；七片各带自己的成败；单片失败
-//      不阻塞别的片；片级重试也是再发一次聚合一电话；坏回包不冒充成功、失败保留旧快照；刷新三时机
-//      各一条入口且各只发一次。
-//   三 宿主聚合（versionControlFirstScreen.ts，经真 createVersionControl + 假 subprocess 适配器）：
+//   二 宿主聚合与 Sidecar 路由接线（versionControlFirstScreen.ts + vc-routes.ts + version-control-service.ts）：
 //      一次回包正好七片、每片自带成败；状态/历史/工作树/贮藏/同步带/版本六路的真实读数；一条 git
 //      命令失败只坏它自己那一片；版本低于 2.11 时其余六片统一显式失败；贮藏列表用共享层命令原文。
-//   四 反证组（test-the-test）：把契约版本、形状判据、调用次数、片键集合四处分别改坏，同一套判据必须
-//      当场判红——证明这些断言不是摆设。
+//   三 反证组（test-the-test）：把契约版本、形状判据、片键集合分别改坏，同一套判据必须当场判红。
 //
 // 用法：node --import ./scripts/ts-hook.mts tests/verify-1586-first-screen.ts
 const fs = require('fs')
 const path = require('path')
 const { pathToFileURL } = require('url')
-const { compileFn } = require('./lib/eval-probe.ts')
 const { printGateResult } = require('./lib/gate-result.ts')
 const { sourceText } = require('./lib/source-text.ts')
 const { TRANSPILE_OPTIONS } = require('../scripts/lib/transpile-unit.mts')
@@ -36,35 +33,13 @@ let failed = false
 let total = 0
 const check = (ok, msg) => { total += 1; console.log((ok ? '  PASS ' : '  FAIL ') + msg); if (!ok) failed = true }
 
-// ---------- 客户端闭包：按构建同序拼共享契约 + 客户端数据层，再求值 ----------
-const CLIENT_FILES = [
-  'src/shared/version-control/src/first-screen.ts',
-  'src/client/views/versionControl/vcFirstScreen.ts',
-]
-const CLIENT_EXPORTS = [
-  'FIRST_SCREEN_CONTRACT', 'FIRST_SCREEN_VERSION', 'FIRST_SCREEN_SLICES', 'FIRST_SCREEN_SLICE_LABELS',
-  'FIRST_SCREEN_REFRESH_MOMENTS', 'FIRST_SCREEN_SOURCE', 'firstScreenVersionOk', 'firstScreenShapeOk',
-  'firstScreenSliceOf', 'firstScreenFailedSlices', 'firstScreenOkSlices', 'firstScreenIsComplete',
-  'firstScreenIsPartial', 'firstScreenRefreshNoteOf', 'firstScreenSliceErrorOf',
-  'VC_FIRST_SCREEN_PHONE', 'VC_FIRST_SCREEN_REFRESH', 'vcNewFirstScreenRead', 'vcFirstScreenShapeOk',
-  'vcFirstScreenOf', 'vcFirstScreenStateOf', 'vcFirstScreenReadAtOf', 'vcFirstScreenSliceOf',
-  'vcFirstScreenSliceStateOf', 'vcFirstScreenSliceErrorOf', 'vcFirstScreenFailedSlicesOf',
-  'vcFirstScreenSliceRetryableOf', 'vcReadFirstScreen', 'vcReadFirstScreenOnEnter',
-  'vcReadFirstScreenAfterTask', 'vcReadFirstScreenOnManual', 'vcRetryFirstScreen',
-  'vcRetryFirstScreenSlice', 'vcFirstScreenScreenOf',
-]
 const stripExports = (s) => s.replace(/^(\s*)export\s+/gm, '$1')
 const toEvalJs = (code) => require('esbuild').transformSync(code, TRANSPILE_OPTIONS).code
-function buildClient(patch) {
-  const raw = CLIENT_FILES.map(function (f) { return stripExports(sourceText(f)) }).join('\n')
+function buildSharedFirstScreen(patch) {
+  const raw = stripExports(sourceText('src/shared/version-control/src/first-screen.ts'))
   const patched = patch ? patch(raw) : raw
-  let src = toEvalJs(patched)
-  const body = src + '\nreturn { ' + CLIENT_EXPORTS.join(', ') + ' }\n'
-  const logs = []
-  const fn = compileFn(['log', 'dswsLogHash', 'dswsLogTrunc'], body)
-  const v = fn(function (level, event, fields) { logs.push({ level: level, event: event, fields: fields }) },
-    function () { return 'h8' }, function (s) { return String(s) })
-  return { v: v, logs: logs, changed: patched !== raw }
+  const body = toEvalJs(patched) + '\nreturn { firstScreenVersionOk, firstScreenShapeOk, firstScreenFailedSlices }\n'
+  return { v: new Function(body)(), changed: patched !== raw }
 }
 
 // ---------- 快照与假电话的现成件 ----------
@@ -202,65 +177,7 @@ async function main() {
   check(FS.firstScreenRefreshNoteOf('第四种') === '', 'A24 不认识的刷新时机回空串（不编第四种）')
   check(FS.firstScreenSliceErrorOf(undefined, undefined).kind === 'unknown', 'A25 失败原因：kind 缺省归一成 unknown，不把 undefined 画出去')
 
-  // ---- B 组：客户端数据层（一次刷新一次调用、逐片成败、重试、失败保留旧数据） ----
-  const built = buildClient(null)
-  const V = built.v
-  check(V.VC_FIRST_SCREEN_PHONE === 'wf.gitFirstScreen', 'B1 聚合一电话名是 wf.gitFirstScreen')
-  check(Object.keys(V.VC_FIRST_SCREEN_REFRESH).sort().join(',') === 'enter,manual,task-done', 'B2 客户端的刷新三时机与共享层同一份（实得 ' + Object.keys(V.VC_FIRST_SCREEN_REFRESH).sort().join(',') + '）')
-  check(V.vcNewFirstScreenRead().state === 'idle' && V.vcNewFirstScreenRead().data === null, 'B3 新读数是 idle（刚打开面板不装已有数据）')
-  const enter = fakeCall({ ok: true, firstScreen: snapshotOf() })
-  const rEnter = await V.vcReadFirstScreenOnEnter({}, enter.call, 'D:/假工作区/repo')
-  check(enter.calls.length === 1 && enter.calls[0].phone === V.VC_FIRST_SCREEN_PHONE, 'B4 进入页面：只发一次聚合一电话（实发 ' + enter.calls.length + ' 次）')
-  check(enter.calls[0].args && enter.calls[0].args.cwd === 'D:/假工作区/repo', 'B5 聚合电话带上当前工作区（cwd）')
-  check(rEnter.firstScreen.state === 'ok' && V.vcFirstScreenStateOf(rEnter) === 'ok', 'B6 进页面读成功：整次读记 ok')
-  check(V.vcFirstScreenOf(rEnter).contract === 'version-control.first-screen' && V.vcFirstScreenOf(rEnter).version === 2, 'B7 界面只读这一份版本化快照（契约名与版本号都在）')
-  check(V.vcFirstScreenReadAtOf(rEnter) === NOW, 'B8 快照带读取时间（刷新提示用）')
-  const afterTask = fakeCall({ ok: true, firstScreen: snapshotOf() })
-  await V.vcReadFirstScreenAfterTask({}, afterTask.call, 'D:/假工作区/repo')
-  check(afterTask.calls.length === 1, 'B9 任务完成后：只发一次聚合一电话（实发 ' + afterTask.calls.length + ' 次）')
-  const manual = fakeCall({ ok: true, firstScreen: snapshotOf() })
-  await V.vcReadFirstScreenOnManual({}, manual.call, 'D:/假工作区/repo')
-  check(manual.calls.length === 1, 'B10 手动刷新：只发一次聚合一电话（实发 ' + manual.calls.length + ' 次）')
-  const mixedSnap = snapshotOf({ history: errSlice('non-zero', '读提交历史这一步失败') })
-  const mixedCall = fakeCall({ ok: true, firstScreen: mixedSnap })
-  const rMixed = await V.vcReadFirstScreen({}, mixedCall.call, 'D:/假工作区/repo')
-  check(V.vcFirstScreenStateOf(rMixed) === 'ok', 'B11 单片失败不阻塞整页：整次读仍是 ok')
-  check(V.vcFirstScreenSliceStateOf(rMixed, 'history') === 'err' && V.vcFirstScreenSliceStateOf(rMixed, 'changes') === 'ok', 'B12 逐片状态：失败的片记 err，其余片照常 ok')
-  check(V.vcFirstScreenSliceErrorOf(rMixed, 'history').kind === 'non-zero', 'B13 逐片失败原因原样带出（不丢错误种类）')
-  check(V.vcFirstScreenFailedSlicesOf(rMixed).join(',') === 'history', 'B14 失败片清单给界面逐片画失败态')
-  check(V.vcFirstScreenSliceRetryableOf(rMixed, 'history') === true && V.vcFirstScreenSliceRetryableOf(rMixed, 'changes') === false, 'B15 只有失败的片给重试入口')
-  const retry = fakeCall({ ok: true, firstScreen: snapshotOf() })
-  const rRetry = await V.vcRetryFirstScreenSlice(rMixed, retry.call, 'D:/假工作区/repo', 'history')
-  check(retry.calls.length === 1 && V.vcFirstScreenSliceStateOf(rRetry, 'history') === 'ok', 'B16 片级重试：再发一次聚合一电话并换成新快照')
-  const retryBad = fakeCall({ ok: true, firstScreen: snapshotOf() })
-  await V.vcRetryFirstScreenSlice(rMixed, retryBad.call, 'D:/假工作区/repo', '不存在的片')
-  check(retryBad.calls.length === 0, 'B17 片名不在七片名单里：不发电话（界面传错片名不许多打一枪）')
-  const badShape = snapshotOf(); badShape.version = 3
-  const badShapeCall = fakeCall({ ok: true, firstScreen: badShape })
-  const rBad = await V.vcReadFirstScreen(rMixed, badShapeCall.call, 'D:/假工作区/repo')
-  check(V.vcFirstScreenStateOf(rBad) === 'err' && V.vcFirstScreenSliceOf(rBad, 'changes') === null, 'B18 版本对不上的回包不冒充成功（按读不到给重试）')
-  check(V.vcFirstScreenOf(rBad) === null && rBad.firstScreen.data === mixedSnap, 'B19 坏回包不覆盖旧快照：上一份数据还留着')
-  check(V.vcFirstScreenSliceStateOf(rBad, 'changes') === 'load-fail', 'B20 整次读失败：逐片状态记 load-fail（与刚打开面板的 idle 分开）')
-  const failEnv = fakeCall({ ok: false, error: { kind: 'env', message: '找不到 git 命令' } })
-  const rEnv = await V.vcReadFirstScreen({}, failEnv.call, 'D:/假工作区/repo')
-  check(V.vcFirstScreenStateOf(rEnv) === 'err' && rEnv.firstScreen.error.kind === 'env', 'B21 失败信封原样落成整次读的失败原因')
-  const throwCall = fakeCall(function () { throw new Error('电话断了') })
-  const rThrow = await V.vcReadFirstScreen({}, throwCall.call, 'D:/假工作区/repo')
-  check(V.vcFirstScreenStateOf(rThrow) === 'err' && rThrow.firstScreen.error.kind === 'throw', 'B22 调用抛异常：记 throw，不炸界面')
-  const okFour = fakeCall({ ok: true, firstScreen: snapshotOf() })
-  const rFour = await V.vcReadFirstScreen({}, okFour.call, 'D:/假工作区/repo')
-  const screen = V.vcFirstScreenScreenOf(rFour)
-  check(!!screen && screen.identity && screen.repo && Array.isArray(screen.commits), 'B23 四片齐时能派生既有 FirstScreen（界面只读快照也能画老块）')
-  const rNull = await V.vcReadFirstScreen({}, fakeCall({ ok: true, firstScreen: mixedSnap }).call, 'D:/假工作区/repo')
-  check(V.vcFirstScreenScreenOf(rNull) === null, 'B24 四片缺一片就回 null（绝不拿残缺数据拼假 FirstScreen）')
-  const logsOk = fakeCall({ ok: true, firstScreen: snapshotOf() })
-  const logsBox = buildClient(null)
-  await logsBox.v.vcReadFirstScreen({}, logsOk.call, 'D:/假工作区/repo')
-  await logsBox.v.vcReadFirstScreen({}, fakeCall({ ok: false, error: { kind: 'env', message: '坏了' } }).call, 'D:/假工作区/repo')
-  const evs = logsBox.logs.map(function (l) { return l.event })
-  check(evs.indexOf('host.call') >= 0 && evs.indexOf('host.call.fail') >= 0, 'B25 成功与失败都落在既有日志事件上（host.call / host.call.fail）')
-  check(logsBox.logs.filter(function (l) { return l.event === 'host.call' })[0].fields.kind === 'git-first-screen', 'B26 成功日志带 kind=git-first-screen（能按事件查到这一路）')
-
+  // ---- B 组旧客户端数据层闭包（vcFirstScreen.ts）已随阶段四 #05 删除 src/client/ 退役 ----
   // ---- C 组：宿主聚合（真 createVersionControl + 假 subprocess） ----
   const happyRoute = makeRoute({})
   const happyRun = makeHostDeps(happyRoute.route)
@@ -325,24 +242,20 @@ async function main() {
   const parseStash = PS.parseStashList(STASH_LINE)
   check(parseStash.ok === true && parseStash.entries.length === 1, 'C30 贮藏解析器与宿主读法同一份数据源（parse-stash 单测在解析器门禁，这里验真回包用的是它）')
 
-  // ---- C 组补充：宿主入口必须真注册这条电话（T04 只实现了电话、没在入口注册，#1746 收口时发现） ----
-  const hostIndexText = read('src/host/index.ts')
-  check(hostIndexText.indexOf("harness.handle('" + V.VC_FIRST_SCREEN_PHONE + "'") >= 0,
-    'C31 宿主入口真的注册了 ' + V.VC_FIRST_SCREEN_PHONE + '（只实现不注册时，界面在真宿主上会静默失败）')
+  // ---- C 组补充：Sidecar 路由契约与服务装配必须真注册首屏路由 ----
+  const vcRoutesText = read('src/shared/api-contract/vc-routes.ts')
+  const vcServiceText = read('src/server/services/version-control-service.ts')
+  const assemblyText = read('src/server/assembly.ts')
+  check(vcRoutesText.indexOf("'/api/v1/vc.firstScreen': 'handleGitFirstScreen'") >= 0 && vcServiceText.indexOf('VC_ROUTE_HANDLERS') >= 0 && assemblyText.indexOf('createVersionControl(') >= 0,
+    'C31 Sidecar 路由契约、服务分发与装配点已接通 /api/v1/vc.firstScreen -> handleGitFirstScreen')
 
-  // ---- D 组：反证组（把被守的东西改坏，同一套判据必须当场判红） ----
-  // 反证的写法（与 #818 反证组同一口径）：把源码改坏之后，跑「原判据」看它是不是当场判红。
-  // 每条都先确认「这次替换真的改到了原文」，否则改不中就等于没证（#1253 栽过这个坑）。
-  const antiVersion = buildClient(function (s) { return s.replace(/FIRST_SCREEN_VERSION = 2/, 'FIRST_SCREEN_VERSION = 9') })
+  // ---- D 组：共享契约反证组（把被守的东西改坏，同一套判据必须当场判红） ----
+  const antiVersion = buildSharedFirstScreen(function (s) { return s.replace(/FIRST_SCREEN_VERSION = 2/, 'FIRST_SCREEN_VERSION = 9') })
   check(antiVersion.changed === true && antiVersion.v.firstScreenVersionOk(snapshotOf()) === false, 'D1 反证：契约版本被改坏后，「版本对得上的快照」判据当场判红')
-  const antiShape = buildClient(function (s) { return s.replace('if (slice.data === null || slice.data === undefined) return false', 'if (false) return false') })
+  const antiShape = buildSharedFirstScreen(function (s) { return s.replace('if (slice.data === null || slice.data === undefined) return false', 'if (false) return false') })
   check(antiShape.changed === true && antiShape.v.firstScreenShapeOk(okNull) === true, 'D2 反证：ok 片「必须有数据」那行被改坏后，没数据的片被放行——A13 那条断言当场判红')
-  const antiCall = buildClient(function (s) { return s.replace('return call(VC_FIRST_SCREEN_PHONE, { cwd: String(cwd || \'\') })', 'return Promise.resolve({ ok: false, error: { kind: \'refused\', message: \'不发电话\' } })') })
-  const antiCallBox = fakeCall({ ok: true, firstScreen: snapshotOf() })
-  await antiCall.v.vcReadFirstScreenOnEnter({}, antiCallBox.call, 'D:/假工作区/repo')
-  check(antiCall.changed === true && antiCallBox.calls.length === 0, 'D3 反证：调用那一行被改掉后，「一次刷新一次调用」判据当场判红（实发 ' + antiCallBox.calls.length + ' 次）')
-  const antiSlice = buildClient(function (s) { return s.replace("if (snapshot.slices[id].state === 'err') out.push(id)", 'if (false) out.push(id)') })
-  check(antiSlice.changed === true && antiSlice.v.firstScreenFailedSlices(rMixed.firstScreen.data).length === 0, 'D4 反证：失败片清单的收录行被删掉后，单片失败不再被逐片报出来——B14 那条断言当场判红')
+  const antiSlice = buildSharedFirstScreen(function (s) { return s.replace("if (snapshot.slices[id].state === 'err') out.push(id)", 'if (false) out.push(id)') })
+  check(antiSlice.changed === true && antiSlice.v.firstScreenFailedSlices(mixed).length === 0, 'D4 反证：失败片清单的收录行被删掉后，单片失败不再被逐片报出来——A19 那条断言当场判红')
 
   console.log(failed ? '有失败 — 首屏一次取全门禁未通过' : '全部通过 — 首屏一次取全门禁生效（' + total + ' 项断言）')
   printGateResult(GATE, total, failed ? 1 : 0)

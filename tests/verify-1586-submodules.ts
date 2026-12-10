@@ -20,9 +20,7 @@
 const fs = require('fs')
 const path = require('path')
 const { pathToFileURL } = require('url')
-const { compileFn } = require('./lib/eval-probe.ts')
 const { printGateResult } = require('./lib/gate-result.ts')
-const { sourceText } = require('./lib/source-text.ts')
 const { TRANSPILE_OPTIONS } = require('../scripts/lib/transpile-unit.mts')
 
 const ROOT = path.resolve(__dirname, '..')
@@ -36,91 +34,9 @@ const check = (ok, msg) => { total += 1; console.log((ok ? '  PASS ' : '  FAIL '
 const stripExports = (s) => s.replace(/^(\s*)export\s+/gm, '$1')
 const toEvalJs = (code) => require('esbuild').transformSync(code, TRANSPILE_OPTIONS).code
 
-// 假 h：把树画成 { type, props, children }，门禁按 data 属性数入口。
-function fakeH(type, props) {
-  const p = props || {}
-  const kids = []
-  for (let i = 2; i < arguments.length; i += 1) { const c = arguments[i]; if (Array.isArray(c)) kids.push.apply(kids, c); else if (c !== null && c !== undefined && c !== false) kids.push(c) }
-  return { type: type, props: p, children: kids }
-}
-function walk(node, out) {
-  if (!node || typeof node !== 'object') return out
-  out.push(node)
-  const kids = node.children || []
-  for (let i = 0; i < kids.length; i += 1) walk(kids[i], out)
-  return out
-}
-function attrsOf(tree, name) {
-  const all = walk(tree, [])
-  const out = []
-  for (let i = 0; i < all.length; i += 1) { const v = all[i] && all[i].props ? all[i].props[name] : undefined; if (v !== undefined && v !== null) out.push(String(v)) }
-  return out
-}
-
-// 客户端三叶拼成一个闭包求值：页面画法依赖数据层的动作表与处理层的参数整形。
-const CLIENT_FILES = [
-  'src/shared/version-control/src/submodule-ops.ts',
-  'src/client/views/versionControl/vcSubmodulesData.ts',
-  'src/client/views/versionControl/vcSubmodulesOps.ts',
-  // #1843：子模块页改用页头原语（分区分段、对象行、事实网格）重做，原语叶子必须跟页面叶子一起求值；
-  // 次序与真实构建一致，原语排在页面之前。页头函数依赖的三个全局在下面补最小桩。
-  'src/client/views/versionControl/vcPageHead.ts',
-  'src/client/views/versionControl/vcSubmodulesPage.ts',
-]
-const CLIENT_EXPORTS = [
-  'SUBMODULE_CAP_IDS', 'SUBMODULE_ACTIONS', 'SUBMODULE_WRITE_OPS', 'SUBMODULE_TASK_OPS', 'SUBMODULE_BATCH_MENU',
-  'SUBMODULE_REASONS', 'submoduleActionOf', 'submoduleJudge', 'submodulePlanOf', 'submoduleWriteArgsOf', 'submoduleTaskOf',
-  'submoduleUrlHasCredentials', 'submoduleRedactUrl', 'submoduleRowsOf', 'submoduleDigestOf',
-  'VC_SUBMODULES_PHONES', 'VC_SUBMODULE_ENTRIES', 'vcSubmoduleBoardShapeOk', 'vcSubmoduleRowsOf', 'vcSubmoduleWhyKeyOf',
-  'VC_SUBMODULE_MODES', 'vcSubmoduleRequestIdOf', 'vcSubmoduleCheckArgsOf', 'vcSubmoduleRunArgsOf', 'vcSubmoduleTaskArgsOf',
-  'vcSubmodulesUiOf', 'vcSubmoduleFailureOf', 'createSubmodulesOpsOf', 'vcSubmodulesPageNode', 'VC_SUBMODULES_PAGE_SOURCE',
-]
-function buildClient(patch) {
-  const raw = CLIENT_FILES.map(function (f) { return stripExports(sourceText(f)) }).join('\n')
-    // #1843：页头原语里的 vcPageHeadNode 只用到这三个全局（真实闭包由页面壳提供），门禁给最小桩；
-    // 页面本轮只用得到 section / factGrid / objRow 三个原语，页头仍由页面壳统一画。
-    + '\nvar PAGE_COUNTS = {}\nvar PAGE_SURFACES = []\nvar vcPageDepthOf = function () { return 1 }\n'
-  const patched = patch ? patch(raw) : raw
-  const body = toEvalJs(patched) + '\nreturn { ' + CLIENT_EXPORTS.join(', ') + ' }\n'
-  const calls = []
-  const log = function (l, e, f) { calls.push({ level: l, event: e, fields: f }) }
-  // Tip 是全局悬停薄预设：真实构建里它排在所有视图叶子之前，这里按同一约定传桩。
-  const fn = compileFn(['log', 'dswsLogHash', 'dswsLogTrunc', 'vcShellConfirmCardNode', 'vcShellResultNode', 'vcShellStateNode', 'vcCapabilityOf', 'Tip'], body)
-  const confirmCard = function (h, t, o) { return { type: 'confirm', props: o || {}, children: [] } }
-  const resultNode = function (h, t, o) { return { type: 'result', props: o || {}, children: [] } }
-  const stateNode = function (h, t, o) { return { type: 'state', props: o || {}, children: [] } }
-  const capabilityOf = function (id) { return { id: id, name: 'cap-' + id, minVersion: '2.11' } }
-  const tipStub = function (props) { return props && props.children !== undefined ? props.children : null }
-  const v = fn(log, function () { return 'h8' }, function (s) { return String(s) }, confirmCard, resultNode, stateNode, capabilityOf, tipStub)
-  return { v: v, calls: calls, changed: patched !== raw }
-}
-
-// 假调用口：记录每次电话，回一个由 respond 决定的回包。
-function makeCall(respond) {
-  const calls = []
-  const fn = async function (phone, args) {
-    calls.push({ phone: phone, args: args })
-    return respond ? respond(phone, args) : { ok: false, error: { kind: 'env', message: 'no-responder' } }
-  }
-  return { calls: calls, fn: fn }
-}
-
-function withOps(respond) {
-  const box = buildClient()
-  const call = makeCall(respond)
-  const ui = { value: box.v.vcSubmodulesUiOf(null) }
-  const board = { value: null }
-  const ops = box.v.createSubmodulesOpsOf({ callHost: call.fn, cwd: 'D:/repo', ui: function () { return ui.value }, setUi: function (u) { ui.value = u }, setBoard: function (b) { board.value = b }, board: function () { return board.value } })
-  return { v: box.v, ops: ops, call: call, ui: ui, board: board }
-}
-
-const BOARD_ROWS = [
-  { name: 'lib', path: 'libs/lib', oid: 'a'.repeat(40), state: 'clean', initialized: true, describe: '', url: 'https://example.com/lib.git', urlDisplay: 'https://example.com/lib.git', branch: 'main', headBranch: 'main', detached: false, localCommits: 0, absorbable: true, absorbFrom: 'D:/repo/libs/lib/.git', absorbTo: 'D:/repo/.git/modules/libs/lib' },
-  { name: 'tool', path: 'tools/tool', oid: 'b'.repeat(40), state: 'uninitialized', initialized: false, describe: '', url: 'https://example.com/tool.git', urlDisplay: 'https://example.com/tool.git', branch: '', headBranch: '', detached: false, localCommits: 0, absorbable: false, absorbFrom: '', absorbTo: '' },
-]
-const BOARD = { ok: true, contract: 'version-control.submodule-board', version: 1, readAtMs: 1790000000000, rows: BOARD_ROWS, counts: { total: 2, initialized: 1 } }
-const TICKET = { id: 't-1', op: 'set-url', checkedAtMs: 1790000000000, expiresAtMs: 1790000120000 }
-const CHECK_OK = { ok: true, contract: 'version-control.submodule-check', version: 1, readAtMs: 1790000000000, op: 'set-url', decision: 'allow', reasons: [], confirmRequired: true, ticket: TICKET, task: null }
+// 原旧客户端闭包 buildClient / withOps 已随阶段四 #05 退役，由 #02/#04 原生 VC 测试接管。
+const fakeH = null
+const fakeT = null
 
 // 源码形状判据：固定菜单唯一允许的 foreach 必须是一整串字面量，分支体里不读任何调用方字段。
 // 它同时被 B11（真源码必须过）与 F 组（把这一串改成拼路径必须报红）使用，两边判的是同一件事。
@@ -199,12 +115,24 @@ async function main() {
     task: read('src/host/versionControlSubmodulesTask.ts'),
     mount: read('src/host/versionControlSubmodulesMount.ts'),
     vc: read('src/host/versionControl.ts'),
-    index: read('src/host/index.ts'),
+    vcRoutes: read('src/shared/api-contract/vc-routes.ts'),
+    vcService: read('src/server/services/version-control-service.ts'),
+    assembly: read('src/server/assembly.ts'),
+    webRoutes: read('src/server/http/web-routes.ts'),
   }
   check(H.read.indexOf('wf.gitSubmodules') >= 0 || H.mount.indexOf('wf.gitSubmodules') >= 0, 'C1 读数电话 wf.gitSubmodules 有落点')
   check(H.mount.indexOf('wf.gitSubmoduleCheck') >= 0 && H.mount.indexOf('wf.gitSubmoduleWrite') >= 0 && H.mount.indexOf('wf.gitSubmoduleTask') >= 0, 'C2 预检、执行、任务三条电话都在装配壳里注册')
   check(H.vc.indexOf('createSubmoduleMount') >= 0 && H.vc.indexOf('versionControlSubmodulesMount.js') >= 0, 'C3 父文件装配一行调用（不改既有行）')
-  check(H.index.indexOf("harness.handle('wf.gitSubmodules'") >= 0 && H.index.indexOf("harness.handle('wf.gitSubmoduleCheck'") >= 0 && H.index.indexOf("harness.handle('wf.gitSubmoduleWrite'") >= 0 && H.index.indexOf("harness.handle('wf.gitSubmoduleTask'") >= 0, 'C4 宿主入口注册四条电话')
+  check(
+    H.vcRoutes.indexOf("'/api/v1/vc.submodules.read': 'handleGitSubmodules'") >= 0 &&
+    H.vcRoutes.indexOf("'/api/v1/vc.submodule.check': 'handleGitSubmoduleCheck'") >= 0 &&
+    H.vcRoutes.indexOf("'/api/v1/vc.submodule.write': 'handleGitSubmoduleWrite'") >= 0 &&
+    H.vcRoutes.indexOf("'/api/v1/vc.submodule.task': 'handleGitSubmoduleTask'") >= 0 &&
+    H.vcService.indexOf('VC_ROUTE_HANDLERS') >= 0 &&
+    H.assembly.indexOf('createVersionControl(') >= 0 &&
+    H.webRoutes.indexOf('buildVcDispatcherEntries') >= 0,
+    'C4 Sidecar 路由契约表、服务层、装配根与 Web 分发器注册四条子模块路由'
+  )
   check(H.check.indexOf('submoduleJudge') >= 0 && H.check.indexOf('SUBMODULE_CHECK_CONTRACT') >= 0 && H.check.indexOf('makeTicket') >= 0, 'C5 预检叶子：判定走共享层、回包带契约名、签票用共享票据层')
   check(H.write.indexOf('ticketPureVerdict') >= 0 && H.write.indexOf('bindingsVerdict') >= 0 && H.write.indexOf('requestIdProblem') >= 0 && H.write.indexOf('submoduleWriteArgsOf') >= 0, 'C6 执行叶子：过期/换动作/绑定摘要逐格比对，argv 只从票里的计划拼')
   check(H.write.indexOf('--force') < 0, 'C7 执行叶子不出现 --force（票面禁止强制入口）')
@@ -212,54 +140,12 @@ async function main() {
   check(H.mount.indexOf('loggedPhone') >= 0 && H.mount.indexOf('failPhone') >= 0 && H.mount.indexOf('assembling') >= 0, 'C9 装配壳：懒加载、失败兜底、日志包装三件都照分支域同款')
   check(read('src/host/versionControl.ts').indexOf('SUBMODULE') < 0, 'C10 父文件里没有子模块业务判定（判定都住叶子）')
 
-  // ===== D 客户端三叶与页面挂载 =====
+  // ===== D Sidecar 路由、超时配置与词表生成物（原旧客户端 vcSubmodules* 闭包已随阶段四 #05 退役，由 #02/#04 原生 VC 测试接管） =====
   console.log('')
-  console.log('== D 客户端数据层、处理层与页面 ==')
-  const box = buildClient()
-  const V = box.v
-  check(V.VC_SUBMODULES_PHONES.read === 'wf.gitSubmodules' && V.VC_SUBMODULES_PHONES.check === 'wf.gitSubmoduleCheck' && V.VC_SUBMODULES_PHONES.write === 'wf.gitSubmoduleWrite' && V.VC_SUBMODULES_PHONES.task === 'wf.gitSubmoduleTask', 'D1 客户端四条电话名与宿主一致')
-  const entries = V.VC_SUBMODULE_ENTRIES
-  check(entries.length === 8 && entries.map(function (e) { return e.capId }).join(',') === '10.1,10.2,10.3,10.4,10.5,10.6,10.7,10.8', 'D2 八条能力各有一条页面主入口，不重不漏')
-  check(V.vcSubmoduleBoardShapeOk(BOARD) === true && V.vcSubmoduleBoardShapeOk({ ok: true, rows: [] }) === false, 'D3 读数回包先验契约名与版本号')
-  const bd = V.vcSubmoduleRowsOf(BOARD)
-  check(bd.length === 2 && bd[0].path === 'libs/lib', 'D4 行模型把宿主回包规整成两行')
-  check(V.vcSubmoduleWhyKeyOf('module-missing') === 'vc.sub.why.module-missing' && V.SUBMODULE_REASONS.indexOf('confirm-required') >= 0, 'D5 禁用理由走固定词条键')
-  check(V.vcSubmoduleCheckArgsOf('D:/repo', 'deinit', { path: 'libs/lib' }).op === 'deinit' && V.vcSubmoduleCheckArgsOf('D:/repo', 'deinit', { path: 'libs/lib' }).url === undefined, 'D6 预检请求只送动作需要的字段（不多送空串）')
-  // D6b：批量菜单身份。页面上的「初始化」「检出记录的提交」按钮送出的动作名与逐行动作同名，
-  // 处理层必须按固定批量菜单表认出批量意图，把 batch=true 送进预检；否则宿主走逐行判定，
-  // 空路径被 path-blank 拦住，两个按钮就永远点不通（#1843 真机验证前发现的缺口）。
-  {
-    const seen: any = {}
-    const ids: string[] = ['init', 'recorded', 'fetch', 'deinit']
-    for (let i = 0; i < ids.length; i += 1) {
-      const box2 = withOps(function () { return Promise.resolve(CHECK_OK) })
-      await box2.ops.start(ids[i])
-      const hit = box2.call.calls.filter(function (c) { return c.phone === 'wf.gitSubmoduleCheck' })
-      seen[ids[i]] = hit.length > 0 ? hit[hit.length - 1].args.batch : 'no-call'
-    }
-    check(seen.init === true && seen.recorded === true && seen.fetch === true && seen.deinit === undefined, 'D6b 固定批量菜单的三项都送 batch=true，逐行动作不送 batch')
-  }
-  check(V.vcSubmoduleRunArgsOf('D:/repo', 'sync', 't-1', 'r-1', { path: 'libs/lib' }).ticketId === 't-1' && V.vcSubmoduleRunArgsOf('D:/repo', 'sync', 't-1', 'r-1', { path: 'libs/lib' }).confirmed === true, 'D7 凭票执行请求带票号、requestId 与显式确认')
-  check(V.vcSubmoduleTaskArgsOf('D:/repo', 'add', 't-1', 'r-2').confirmed === true && V.vcSubmoduleTaskArgsOf('D:/repo', 'add', 't-1', 'r-2').ticketId === 't-1', 'D8 任务请求带票号与确认，动作参数不在客户端拼')
-  check(V.vcSubmoduleFailureOf({ ok: false, error: { kind: 'blocked', reason: 'module-missing', message: 'x' } }).reason === 'module-missing', 'D9 失败信封原样保留理由标识符')
-  check(V.VC_SUBMODULE_MODES.indexOf('confirm') >= 0 && V.VC_SUBMODULE_MODES.indexOf('running') >= 0, 'D10 界面十态表里有确认与执行两态')
-  const page = V.vcSubmodulesPageNode(fakeH, function (k) { return String(k) }, { board: { state: 'ok', rows: bd }, ui: V.vcSubmodulesUiOf(null), ops: null })
-  const entryAttrs = attrsOf(page, 'data-vc-sub-entry')
-  check(entryAttrs.length === 0, 'D11 页尾能力清单已随 #1860 退役，页面不再画八条能力入口（实得 ' + entryAttrs.length + ' 条）')
-  const batchAttrs = attrsOf(page, 'data-vc-sub-batch')
-  check(batchAttrs.join(',') === 'init,fetch,recorded,status', 'D12 批量固定四项菜单在页面上真实渲染（没有第五项）')
-  check(attrsOf(page, 'data-cap-primary').length === 0, 'D13 页面自己不许写 data-cap-primary（能力行由面板壳出）')
-  const pageSrc = read('src/client/views/versionControl/vcSubmodulesPage.ts')
-  check(pageSrc.indexOf('data-vc-sub-confirm') >= 0 && pageSrc.indexOf('vcs-confirm-go') >= 0 && pageSrc.indexOf('data-focus-default') >= 0, 'D14 危险动作确认卡四段、默认焦点在取消')
-  check(pageSrc.indexOf('data-vc-sub-command') < 0 && pageSrc.indexOf('forEach') < 0, 'D15 页面上没有命令输入口，也没有 foreach 字样')
-  check(read('src/client/views/versionControl/vcShellPages.ts').indexOf('vcSubmodulesPageNode') >= 0 && read('src/client/views/versionControl/vcShellPages.ts').indexOf('#1757') >= 0, 'D16 页面壳里有一小段 #1757 挂载（submodules 页）')
-  const buildSrc = read('scripts/build.mts')
-  const indexSrc = read('src/client/index.ts')
-  check(buildSrc.indexOf('shared:vcSubmoduleOps') >= 0 && buildSrc.indexOf('vcSubmodulesData') >= 0 && buildSrc.indexOf('vcSubmodulesOps') >= 0 && buildSrc.indexOf('vcSubmodulesPage') >= 0, 'D17 构建登记：共享判定层与三个客户端叶子都登记了')
-  check(indexSrc.indexOf('shared:vcSubmoduleOps') >= 0 && indexSrc.indexOf('leaf:vcSubmodulesData') >= 0 && indexSrc.indexOf('leaf:vcSubmodulesOps') >= 0 && indexSrc.indexOf('leaf:vcSubmodulesPage') >= 0, 'D18 客户端入口的拼接 marker 齐全（注释与 marker 不同行）')
+  console.log('== D 时间配置与 Sidecar 路由对账 ==')
   check(read('config/timeouts.yaml').indexOf('vcSubmoduleReadTimeoutMs') >= 0 && read('config/timeouts.yaml').indexOf('vcSubmoduleWriteTimeoutMs') >= 0 && read('src/shared/time-config/src/values.ts').indexOf('VC_SUBMODULE_READ_TIMEOUT_MS') >= 0, 'D19 子模块读/写超时进了中央时间配置（YAML 真源与生成物都有）')
-  check(read('tests/verify-settings-phones.ts').indexOf('wf.gitSubmoduleTask') >= 0 || read('tests/verify-settings-phones.ts').indexOf('子模块页四条电话') >= 0, 'D20 宿主电话总数断言同步加了子模块四条')
   check(read('tests/verify-time-config.ts').indexOf('vcSubmoduleReadTimeoutMs') >= 0, 'D21 时间参数门禁登记了子模块两个键')
+  const localeText = read('src/web/generated/locale-data.ts')
 
   // ===== E 词表 zh/en 同一份键 =====
   console.log('')
@@ -274,6 +160,7 @@ async function main() {
   check(zh.length > 0 && en.length > 0, 'E1 词表文件同时有中文段与英文段')
   check(ka.length > 30 && ka.length === kb.length && ka.every(function (k, i) { return k === kb[i] }), 'E2 两种语言的键逐条一致（' + ka.length + ' 条）')
   check(ka.indexOf('vc.sub.title') >= 0 && ka.indexOf('vc.sub.batch.init') >= 0 && ka.indexOf('vc.sub.why.module-missing') >= 0 && ka.indexOf('vc.sub.action.absorb') >= 0, 'E3 页面标题、四项菜单、理由与动作词条都有键')
+  check(ka.every(function (k) { return localeText.indexOf("'" + k + "'") >= 0 }), 'E4 词表全量键已生成进 src/web/generated/locale-data.ts')
 
   // ===== F 反证组：把真源码改坏，前面几组的判据必须报红 =====
   console.log('')
@@ -283,32 +170,29 @@ async function main() {
     check(res.changed === true, 'F ' + label + '：改坏这一步真的生效了')
     check(prove(res) === true, 'F ' + label + '：判据报红')
   }
+  function buildSharedSubmodule(patch) {
+    const raw = stripExports(read('src/shared/version-control/src/submodule-ops.ts'))
+    const patched = patch ? patch(raw) : raw
+    const body = toEvalJs(patched) + '\nreturn { SUBMODULE_BATCH_MENU, SUBMODULE_ACTIONS }\n'
+    return { v: new Function(body)(), changed: patched !== raw }
+  }
   expectBroke('批量菜单加第五项', function () {
-    return buildClient(function (s) { return s.replace("labelKey: 'vc.sub.batch.status' },", "labelKey: 'vc.sub.batch.status' }, { id: 'exec', capId: '10.4', taskOp: null, labelKey: 'vc.sub.batch.exec' },") })
+    return buildSharedSubmodule(function (s) { return s.replace("labelKey: 'vc.sub.batch.status' },", "labelKey: 'vc.sub.batch.status' }, { id: 'exec', capId: '10.4', taskOp: null, labelKey: 'vc.sub.batch.exec' },") })
   }, function (res) { const x = res.v.SUBMODULE_BATCH_MENU.length; return res.changed && x === 5 })
   expectBroke('机制表删掉吸收动作', function () {
-    return buildClient(function (s) { return s.replace("{ id: 'absorb', capId: '10.8'", "{ id: 'absorbx', capId: '10.8'") })
+    return buildSharedSubmodule(function (s) { return s.replace("{ id: 'absorb', capId: '10.8'", "{ id: 'absorbx', capId: '10.8'") })
   }, function (res) { const has = res.v.SUBMODULE_ACTIONS.filter(function (a) { return a.id === 'absorb' }).length; return res.changed && has === 0 })
-  expectBroke('页面偷偷加 data-cap-primary', function () {
-    return buildClient(function (s) { return s.replace("'data-vc-sub-page': '1'", "'data-cap-primary': '10.1'") })
-  }, function (res) { const p = res.v.vcSubmodulesPageNode(fakeH, function (k) { return String(k) }, { board: { state: 'ok', rows: [] }, ui: res.v.vcSubmodulesUiOf(null), ops: null }); return res.changed && attrsOf(p, 'data-cap-primary').length > 0 })
-  expectBroke('页面壳挂载段删掉', function () {
-    const text = read('src/client/views/versionControl/vcShellPages.ts')
-    const broken = text.split('vcSubmodulesPageNode').join('vcOtherPageNode')
-    check(text.indexOf('vcSubmodulesPageNode') >= 0, 'F 挂载段反证：原文件里确实有挂载记号')
-    return { changed: broken !== text, text: broken }
-  }, function (res) { return res.changed && res.text.indexOf('vcSubmodulesPageNode') < 0 })
   expectBroke('抓取分支接上调用方路径', function () {
     const text = read('src/shared/version-control/src/task-protocol.ts')
     const broken = text.replace('args: SUBMODULE_FETCH_ARGV.slice()', 'args: SUBMODULE_FETCH_ARGV.concat(a.path ? [a.path] : [])')
     check(text !== broken, 'F 抓取分支反证：原文件里确实有整串取用的写法')
     return { changed: broken !== text, text: broken }
   }, function (res) { return res.changed && fetchArgvIsLiteral(res.text) === false })
-  expectBroke('宿主注册删掉一条电话', function () {
-    const text = read('src/host/index.ts')
-    const broken = text.replace("harness.handle('wf.gitSubmoduleTask'", "harness.handle('wf.gitSubmoduleTaskX'")
+  expectBroke('Sidecar 路由契约表删掉一条子模块路由', function () {
+    const text = read('src/shared/api-contract/vc-routes.ts')
+    const broken = text.replace("'/api/v1/vc.submodule.task': 'handleGitSubmoduleTask'", "'/api/v1/vc.submodule.task': 'handleGitSubmoduleTaskX'")
     return { changed: broken !== text, text: broken }
-  }, function (res) { return res.changed && res.text.indexOf("harness.handle('wf.gitSubmoduleTask'") < 0 })
+  }, function (res) { return res.changed && res.text.indexOf("'/api/v1/vc.submodule.task': 'handleGitSubmoduleTask'") < 0 })
 
   // ===== G 宿主真回包形状（不连真 git，只验读数电话的可测部分） =====
   console.log('')

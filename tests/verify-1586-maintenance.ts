@@ -11,9 +11,7 @@ const crypto = require('node:crypto')
 const cp = require('node:child_process')
 const { pathToFileURL } = require('node:url')
 const { printGateResult } = require('./lib/gate-result.ts')
-const { sourceText, spliceableJs } = require('./lib/source-text.ts')
-const { compileFn } = require('./lib/eval-probe.ts')
-const { localeDataText } = require('./lib/locale-data.ts')
+const { sourceText } = require('./lib/source-text.ts')
 
 const ROOT = path.resolve(__dirname, '..')
 const GATE = 'verify-1586-maintenance'
@@ -658,189 +656,31 @@ async function main() {
   try { fs.rmSync(gitHome, { recursive: true, force: true }) } catch (e) { /* 已删就跳过 */ }
 
 
-  // ---------- D 组：客户端三叶与词表（真求值叶子、真读生成后的词条表） ----------
-  console.log('  D 组开始（客户端与词条）')
-  const dH = function (tag: any, props: any, kids: any) { return { tag: tag, props: props, children: kids } }
-  const dT = function (key: any, params: any) { return String(key) + (params ? ' ' + JSON.stringify(params) : '') }
-  const dReact: any = { createElement: dH, useState: function (v: any) { return [v, function () {}] }, useEffect: function () {}, useRef: function (v: any) { return { current: v } }, useMemo: function (fn: any) { return fn() }, useCallback: function (fn: any) { return fn } }
+  // ---------- D 组：词表真源、危险区账本与生成物一致性（原旧客户端三叶闭包已随阶段四 #05 退役，由 #02/#04 原生 VC 测试接管） ----------
+  console.log('  D 组开始（词条与危险区账本对账）')
   const maintMod = await loadModule('src/shared/version-control/src/maintenance-ops.js')
   const rewriteMod = await loadModule('src/shared/version-control/src/rewrite-ops.js')
-  const dataSourceOf = function (): string { return spliceableJs('src/client/views/versionControl/vcMaintenanceData.ts') }
-  const dataLeaf = compileFn(['h', 't', 'React', 'vcWriteErrFamilyOf', 'MAINTENANCE_OPS', 'REWRITE_FORMS'], dataSourceOf() + '\nreturn { VC_MAINTENANCE_PAGE_SOURCE: VC_MAINTENANCE_PAGE_SOURCE, VC_MAINTENANCE_PHONES: VC_MAINTENANCE_PHONES, VC_MAINTENANCE_ACTIONS: VC_MAINTENANCE_ACTIONS, VC_MAINTENANCE_VERSION_GATES: VC_MAINTENANCE_VERSION_GATES, VC_MAINTENANCE_DANGER_IDS: VC_MAINTENANCE_DANGER_IDS, VC_MAINTENANCE_DANGER_FORMS: VC_MAINTENANCE_DANGER_FORMS, VC_MAINTENANCE_PAGE_HINT: VC_MAINTENANCE_PAGE_HINT, vcMaintenanceCamelOf: vcMaintenanceCamelOf, vcMaintenanceOpMetaOf: vcMaintenanceOpMetaOf, vcMaintenanceOpLabelKeyOf: vcMaintenanceOpLabelKeyOf, vcMaintenanceOpVerbKeyOf: vcMaintenanceOpVerbKeyOf, vcMaintenanceOpsOfPage: vcMaintenanceOpsOfPage, vcMaintenanceVisibleOf: vcMaintenanceVisibleOf, vcMaintenanceRequestIdOf: vcMaintenanceRequestIdOf, vcMaintenanceReadArgsOf: vcMaintenanceReadArgsOf, vcMaintenanceCheckArgsOf: vcMaintenanceCheckArgsOf, vcMaintenanceWriteArgsOf: vcMaintenanceWriteArgsOf, vcMaintenanceTaskArgsOf: vcMaintenanceTaskArgsOf, vcMaintenanceReplyKindOf: vcMaintenanceReplyKindOf, vcMaintenanceReasonOf: vcMaintenanceReasonOf, vcMaintenanceTicketOf: vcMaintenanceTicketOf, vcMaintenanceConfirmOf: vcMaintenanceConfirmOf, vcMaintenanceBackupOf: vcMaintenanceBackupOf, vcMaintenancePreviewOf: vcMaintenancePreviewOf, vcMaintenanceObjectsOf: vcMaintenanceObjectsOf, vcMaintenanceStatusOf: vcMaintenanceStatusOf, vcMaintenanceTaskOf: vcMaintenanceTaskOf, vcMaintenanceBackupPointOf: vcMaintenanceBackupPointOf, vcMaintenanceBackupSummaryOf: vcMaintenanceBackupSummaryOf, vcMaintenanceRestoreStepsOf: vcMaintenanceRestoreStepsOf, vcMaintenanceStateOf: vcMaintenanceStateOf, vcMaintenanceTaskConclusionOf: vcMaintenanceTaskConclusionOf, vcMaintenanceTaskEndedOf: vcMaintenanceTaskEndedOf, vcMaintenanceProgressOf: vcMaintenanceProgressOf, vcMaintenanceFailTextOf: vcMaintenanceFailTextOf };')(dH, dT, dReact, function () { return 'notReady' }, maintMod.MAINTENANCE_OPS, rewriteMod.REWRITE_FORMS)
-  // 维护页叶子与它依赖的数据叶子拼在一起求值：页面里的危险区常量真来自共享动作表，不是测试另喂一份。
-  // #1843：维护页正文改用页头原语（分区分段、事实网格、对象行）重做。门禁按真实构建同一口径
-  // 把 vcPageHead.ts 叶子一起求值，再把三个画正文的原语作为依赖交给页面；页头函数用的全局在这里给最小桩。
-  const pagePrimitives = compileFn(
-    ['PAGE_COUNTS', 'PAGE_SURFACES', 'vcPageDepthOf'],
-    spliceableJs('src/client/views/versionControl/vcPageHead.ts') + '\nreturn { vcPageSectionNode: vcPageSectionNode, vcPageFactGridNode: vcPageFactGridNode, vcPageObjRowNode: vcPageObjRowNode };'
-  )({}, [], function () { return 1 })
-  const pageParams = ['h', 't', 'React', 'vcWriteErrFamilyOf', 'humanBytesOf', 'Tip', 'vcTaskRowNode', 'MAINTENANCE_OPS', 'REWRITE_FORMS', 'vcPageSectionNode', 'vcPageFactGridNode', 'vcPageObjRowNode']
-  const pageLeafOf = function (opsList: any[], formsList: any[]): any {
-    const body = dataSourceOf() + '\n' + spliceableJs('src/client/views/versionControl/vcMaintenancePage.ts') + '\nreturn { VC_MAINTENANCE_PAGE_BODY_SOURCE: VC_MAINTENANCE_PAGE_BODY_SOURCE, VC_MAINTENANCE_PAGE_WRITES: VC_MAINTENANCE_PAGE_WRITES, VC_MAINTENANCE_PAGE_READS: VC_MAINTENANCE_PAGE_READS, VC_MAINTENANCE_PAGE_DANGER: VC_MAINTENANCE_PAGE_DANGER, VC_MAINTENANCE_PAGE_DANGER_FORMS: VC_MAINTENANCE_PAGE_DANGER_FORMS, vcMaintenancePageNode: vcMaintenancePageNode };'
-    return compileFn(pageParams, body)(dH, dT, dReact, function () { return 'notReady' }, function (n: any) { return String(n || 0) + ' B' }, dH, null, opsList, formsList, pagePrimitives.vcPageSectionNode, pagePrimitives.vcPageFactGridNode, pagePrimitives.vcPageObjRowNode)
-  }
-  const pageLeaf = pageLeafOf(maintMod.MAINTENANCE_OPS, rewriteMod.REWRITE_FORMS)
-  const diagLeaf = compileFn(['h', 't', 'React', 'vcTaskRowNode', 'Tip', 'VC_TASK_POLL_INTERVAL_MS'], spliceableJs('src/client/views/versionControl/vcMaintenanceDiag.ts') + '\nreturn { VC_MAINTENANCE_DIAG_SOURCE: VC_MAINTENANCE_DIAG_SOURCE, VC_MAINTENANCE_DIAG_TASKS: VC_MAINTENANCE_DIAG_TASKS, VC_MAINTENANCE_DIAG_ITEM_LIMIT: VC_MAINTENANCE_DIAG_ITEM_LIMIT, VC_MAINTENANCE_DIAG_EXITS: VC_MAINTENANCE_DIAG_EXITS, vcMaintenanceDiagNode: vcMaintenanceDiagNode };')(dH, dT, dReact, null, dH, 5000)
-  const reconcileMaint = function (viewOps: any[], protoOps: any[]): string[] {
-    const issues: string[] = []
-    if (viewOps.length !== protoOps.length) issues.push('件数 ' + viewOps.length + ' 不等于 ' + protoOps.length)
-    const byOp: any = {}
-    viewOps.forEach(function (o: any) { byOp[o.op] = o })
-    protoOps.forEach(function (p: any) {
-      const v: any = byOp[p.id]
-      if (!v) { issues.push('缺 ' + p.id); return }
-      if (String(v.capId) !== String(p.capId)) issues.push(p.id + ' 能力号')
-      if (String(v.kind) !== String(p.kind)) issues.push(p.id + ' 种类')
-      if ((v.dangerous === true) !== (p.dangerous === true)) issues.push(p.id + ' 危险标记')
-      if ((v.confirm === true) !== (p.confirm === true)) issues.push(p.id + ' 确认标记')
-      if ((v.requiresBackup === true) !== (p.requiresBackup === true)) issues.push(p.id + ' 备份标记')
-    })
-    return issues
-  }
-  eq(dataLeaf.VC_MAINTENANCE_PHONES.read, 'wf.gitMaintenanceRead', 'D1 读数电话名与宿主注册一致')
-  eq(dataLeaf.VC_MAINTENANCE_PHONES.check, 'wf.gitMaintenanceCheck', 'D2 预检电话名与宿主注册一致')
-  eq(dataLeaf.VC_MAINTENANCE_PHONES.write, 'wf.gitMaintenanceWrite', 'D3 执行电话名与宿主注册一致')
-  check(dataLeaf.VC_MAINTENANCE_PHONES.taskStart === 'wf.gitTaskStart' && dataLeaf.VC_MAINTENANCE_PHONES.taskQuery === 'wf.gitTaskQuery' && dataLeaf.VC_MAINTENANCE_PHONES.taskCancel === 'wf.gitTaskCancel', 'D4 长任务三条电话复用任务通道已有的名字（不另造一套）')
-  eq(dataLeaf.VC_MAINTENANCE_ACTIONS.length, 16, 'D5 界面动作模型镜像 16 条能力')
-  const dIssues = reconcileMaint(dataLeaf.VC_MAINTENANCE_ACTIONS, maintMod.MAINTENANCE_OPS)
-  eq(dIssues.length, 0, 'D6 界面动作模型与共享协议逐条对账零问题：' + JSON.stringify(dIssues.slice(0, 3)))
-  eq(JSON.stringify(dataLeaf.VC_MAINTENANCE_ACTIONS.map(function (a: any) { return a.op })), JSON.stringify(maintMod.MAINTENANCE_OPS.map(function (a: any) { return a.id })), 'D7 16 条动作顺序与共享协议一字不差')
+  const dLedger = await loadModule('src/shared/version-control/src/capability-ledger.js')
   const expectedDangerIds: string[] = maintMod.MAINTENANCE_OPS.filter(function (o: any) { return o.dangerous === true }).map(function (o: any) { return String(o.id) })
   const expectedFormIds: string[] = rewriteMod.REWRITE_FORMS.filter(function (f: any) { return f.dangerous === true }).map(function (f: any) { return String(f.id) })
-  eq(JSON.stringify(dataLeaf.VC_MAINTENANCE_DANGER_IDS), JSON.stringify(expectedDangerIds), 'D8 危险区动作从共享动作表派生（实测 ' + JSON.stringify(expectedDangerIds) + '）')
-  eq(JSON.stringify(dataLeaf.VC_MAINTENANCE_DANGER_FORMS.map(function (f: any) { return String(f.id) })), JSON.stringify(expectedFormIds), 'D8b 危险区重写表单从共享表单表派生（实测 ' + JSON.stringify(expectedFormIds) + '）')
-  const dangerRows = maintMod.MAINTENANCE_OPS.filter(function (o: any) { return o.dangerous === true }).map(function (o: any) { return ledger.CAPABILITIES.filter(function (c: any) { return c.id === o.capId })[0] }).concat(rewriteMod.REWRITE_FORMS.filter(function (f: any) { return f.dangerous === true }).map(function (f: any) { return ledger.CAPABILITIES.filter(function (c: any) { return c.id === f.capId })[0] }))
+  const dangerRows = maintMod.MAINTENANCE_OPS.filter(function (o: any) { return o.dangerous === true }).map(function (o: any) { return dLedger.CAPABILITIES.filter(function (c: any) { return c.id === o.capId })[0] }).concat(rewriteMod.REWRITE_FORMS.filter(function (f: any) { return f.dangerous === true }).map(function (f: any) { return dLedger.CAPABILITIES.filter(function (c: any) { return c.id === f.capId })[0] }))
   check(dangerRows.length > 0 && dangerRows.every(function (row: any) { return row && row.level === '毁' }), 'D8c 危险区每一条在能力账本里都是毁级动作（实测 ' + dangerRows.length + ' 条）')
-  eq(JSON.stringify(dataLeaf.VC_MAINTENANCE_VERSION_GATES), JSON.stringify(maintMod.MAINTENANCE_VERSION_HIDE), 'D9 版本门与共享协议同源（不抄两份数字）')
-  eq(dataLeaf.vcMaintenanceVisibleOf(dataLeaf.vcMaintenanceOpMetaOf('commit-graph'), 'git version 2.17.0'), false, 'D10 版本不到 2.18 时提交图能力不可见')
-  eq(dataLeaf.vcMaintenanceVisibleOf(dataLeaf.vcMaintenanceOpMetaOf('commit-graph'), 'git version 2.18.0'), true, 'D11 刚好 2.18 时提交图能力可见')
-  eq(dataLeaf.vcMaintenanceOpsOfPage('diagnostics').length, 4, 'D12 诊断页四条动作（11.2/11.3 两条认 + 11.4 读数）')
-  eq(dataLeaf.vcMaintenanceOpsOfPage('maintenance').length, 12, 'D13 维护页十二条动作')
-  const dRid = dataLeaf.vcMaintenanceRequestIdOf(1000, 'a b!')
-  check(/^m[0-9a-z]+(-[A-Za-z0-9]{1,12})?$/.test(dRid), 'D14 请求号形状合规（实测 ' + dRid + '）')
-  eq(JSON.stringify(dataLeaf.vcMaintenanceReadArgsOf('D:/w', 'objects')), JSON.stringify({ cwd: 'D:/w', op: 'objects' }), 'D15 只读参数整形状')
-  eq(JSON.stringify(dataLeaf.vcMaintenanceCheckArgsOf('D:/w', 'gc')), JSON.stringify({ cwd: 'D:/w', op: 'gc' }), 'D16 预检参数整形状')
-  eq(JSON.stringify(dataLeaf.vcMaintenanceCheckArgsOf('D:/w', 'fsck-unreachable')), JSON.stringify({ cwd: 'D:/w', op: 'fsck-unreachable' }), 'D17 预检参数按动作整形状')
-  eq(JSON.stringify(dataLeaf.vcMaintenanceWriteArgsOf('D:/w', 'gc', 'T1', 'r1')), JSON.stringify({ cwd: 'D:/w', op: 'gc', ticketId: 'T1', requestId: 'r1', confirmed: true }), 'D18 执行参数带票号与请求号，并显式确认')
-  eq(JSON.stringify(dataLeaf.vcMaintenanceTaskArgsOf('D:/w', 'fsck-basic', 'r2')), JSON.stringify({ cwd: 'D:/w', op: 'fsck', args: { mode: 'default' }, confirm: true, requestId: 'r2' }), 'D19 默认完整性检查走任务通道的 fsck default 模式')
-  eq(JSON.stringify(dataLeaf.vcMaintenanceTaskArgsOf('D:/w', 'fsck-unreachable', 'r3')), JSON.stringify({ cwd: 'D:/w', op: 'fsck', args: { mode: 'unreachable' }, confirm: true, requestId: 'r3' }), 'D20 找不可达对象走 fsck unreachable 模式')
-  eq(dataLeaf.vcMaintenanceReplyKindOf({ ok: true, ticket: { id: 'x' } }), 'allow', 'D21 带票的成功回包归放行')
-  eq(dataLeaf.vcMaintenanceReplyKindOf({ ok: true, readAtMs: 1 }), 'read', 'D22 只读回包归读数')
-  eq(dataLeaf.vcMaintenanceReplyKindOf({ ok: false, decision: { verdict: 'block' }, reason: 'dirty-worktree' }), 'block', 'D23 现场闸拒绝归阻止')
-  eq(dataLeaf.vcMaintenanceReplyKindOf({ ok: false, error: { kind: 'blocked', reason: 'x', message: 'm' } }), 'block', 'D24 失败类型是 blocked 时也归阻止')
-  eq(dataLeaf.vcMaintenanceReasonOf({ ok: false, reason: 'dirty-worktree', error: { reason: 'dirty-worktree' } }), 'dirty-worktree', 'D25 失败理由优先从顶层读')
-  eq(dataLeaf.vcMaintenanceReasonOf({ ok: false, error: { reason: 'ticket-expired' } }), 'ticket-expired', 'D26 顶层没有理由时从失败信封里读')
-  eq(dataLeaf.vcMaintenanceTicketOf({ ok: true, ticket: { id: 'T9', expiresAtMs: 5 } }).id, 'T9', 'D27 票号从成功回包里取（被拦的回包没有票）')
-  eq(JSON.stringify(dataLeaf.vcMaintenanceConfirmOf({ ok: true, confirm: { what: 'w' } })), JSON.stringify({ what: 'w' }), 'D28 确认卡原样交给界面')
-  check(dataLeaf.vcMaintenanceBackupOf({ ok: true, backup: { required: true, path: 'D:/b' } }).path === 'D:/b', 'D29 备份计划从成功回包里取')
-  check(dataLeaf.vcMaintenanceBackupPointOf({ ok: true, backup: { kind: 'mirror', path: 'D:/b', bytes: 10 } }).bytes === 10, 'D30 备份点从执行回包里取')
-  check(String(dataLeaf.vcMaintenanceBackupSummaryOf({ ok: true, backupSummary: '备份在 D:/b' })).indexOf('备份在') >= 0, 'D31 备份摘要用宿主给的人话')
-  eq(dataLeaf.vcMaintenanceRestoreStepsOf({ ok: true, backupRestoreSteps: ['一', '二', '三'] }).length, 3, 'D32 三步还原指引原样交给界面')
-  eq(dataLeaf.vcMaintenanceTaskConclusionOf({ state: 'done' }), 'done', 'D33 任务结论成功')
-  eq(dataLeaf.vcMaintenanceTaskConclusionOf({ state: 'failed' }), 'failed', 'D34 任务结论失败')
-  eq(dataLeaf.vcMaintenanceTaskConclusionOf({ state: 'cancelled' }), 'cancelled', 'D35 任务结论被取消')
-  eq(dataLeaf.vcMaintenanceTaskConclusionOf({ state: 'interrupted' }), 'interrupted', 'D36 任务结论进程中断（重启后如实说中断）')
-  eq(dataLeaf.vcMaintenanceTaskEndedOf({ state: 'done' }), true, 'D37 结论落地后任务算结束（轮询可以停）')
-  eq(dataLeaf.vcMaintenanceTaskEndedOf({ state: 'running' }), false, 'D38 还在跑的任务不算结束')
-  eq(JSON.stringify(dataLeaf.vcMaintenanceProgressOf({ progress: { percent: 12, phase: 'p' } })), JSON.stringify({ percent: 12, phase: 'p', bytes: null, uncertain: false }), 'D39 进度读数整形状')
-  eq(dataLeaf.vcMaintenanceProgressOf({ progress: { phase: 'p', bytes: 9 } }).uncertain, true, 'D40 解析不出百分比就如实标不确定')
-  check(String(dataLeaf.vcMaintenanceFailTextOf(dT, { ok: false, error: { kind: 'blocked', reason: 'dirty-worktree', message: '脏', hint: 'h' } }, function (r: any) { return r === 'dirty-worktree' ? 'notNow' : 'other' })).indexOf('vc.maintenance.fail.notNow') >= 0, 'D41 失败话术按理由族走词条，不拼字符串')
-  eq(JSON.stringify(pageLeaf.VC_MAINTENANCE_PAGE_WRITES), JSON.stringify(['gc', 'maintenance-run', 'maintenance-enable', 'maintenance-disable']), 'D42 维护页写动作四条（prune 移到独立危险区）')
-  eq(JSON.stringify(pageLeaf.VC_MAINTENANCE_PAGE_READS), JSON.stringify(['repack', 'commit-graph', 'multi-pack-index', 'pack-refs', 'maintenance-status']), 'D43 维护页只读动作五条')
-  eq(JSON.stringify(pageLeaf.VC_MAINTENANCE_PAGE_DANGER), JSON.stringify(expectedDangerIds), 'D44 维护页危险区动作与共享动作表同源')
-  eq(JSON.stringify(pageLeaf.VC_MAINTENANCE_PAGE_DANGER_FORMS.map(function (f: any) { return String(f.id) })), JSON.stringify(expectedFormIds), 'D44b 维护页危险区收下 5.11 五张重写表单（与共享表单表同源）')
-  eq(JSON.stringify(diagLeaf.VC_MAINTENANCE_DIAG_TASKS), JSON.stringify(['fsck-basic', 'fsck-unreachable']), 'D45 诊断页两条完整性检查走任务通道')
-  eq(JSON.stringify(diagLeaf.VC_MAINTENANCE_DIAG_EXITS), JSON.stringify(['branch', 'offline']), 'D46 不可达对象给两个出口：从这里建分支、导出离线包')
-  eq(diagLeaf.VC_MAINTENANCE_DIAG_ITEM_LIMIT, 100, 'D47 不可达清单一次最多列一百条（不把整库倒进界面）')
-  const pageSrc = sourceText('src/client/views/versionControl/vcMaintenancePage.ts')
-  check(pageSrc.indexOf("'data-vc-maint-page'") >= 0 && pageSrc.indexOf("'data-vc-maint-action'") >= 0 && pageSrc.indexOf("'data-vc-maint-confirm'") >= 0 && pageSrc.indexOf("'data-vc-maint-result'") >= 0, 'D48 维护页正文带页面/动作/确认卡/结果四类锚点')
-  check(pageSrc.indexOf("data-vc-maint-confirm-seg") >= 0 && pageSrc.indexOf("'what'") >= 0 && pageSrc.indexOf("'wont'") >= 0 && pageSrc.indexOf("'reversible'") >= 0, 'D49 确认卡四段在正文里各有段落锚点')
-  const nodesOfTree = function (node: any, out: any[]): any[] {
-    if (node === null || node === undefined) return out
-    if (Array.isArray(node)) { node.forEach(function (kid: any) { nodesOfTree(kid, out) }); return out }
-    if (typeof node !== 'object') return out
-    if (node.props) out.push(node)
-    nodesOfTree(node.children, out)
-    return out
-  }
-  const dangerFactsOf = function (entry: any): string[] {
-    return nodesOfTree(entry, []).map(function (n: any) { return n.props['data-vc-maint-danger-fact'] }).filter(function (x: any) { return !!x })
-  }
-  const dangerProblemsOf = function (tree: any, formIds: string[]): string[] {
-    const all = nodesOfTree(tree, [])
-    const problems: string[] = []
-    const has = function (name: string) { return all.some(function (n: any) { return n.props[name] === '1' }) }
-    if (!has('data-vc-maint-danger-section')) problems.push('no-section')
-    if (!has('data-vc-maint-danger-title')) problems.push('no-title')
-    if (!has('data-vc-maint-danger-boundary')) problems.push('no-boundary')
-    const needFacts = ['loss', 'reversible', 'recovery', 'backup']
-    const pruneEntry = all.filter(function (n: any) { return n.props['data-vc-maint-danger-entry'] === 'prune' })[0]
-    if (!pruneEntry) problems.push('no-prune')
-    else needFacts.forEach(function (k: string) { if (dangerFactsOf(pruneEntry).indexOf(k) < 0) problems.push('no-prune-fact:' + k) })
-    formIds.forEach(function (id: string) {
-      const entry = all.filter(function (n: any) { return n.props['data-vc-maint-danger-form'] === id })[0]
-      if (!entry) { problems.push('no-form:' + id); return }
-      needFacts.forEach(function (k: string) { if (dangerFactsOf(entry).indexOf(k) < 0) problems.push('no-form-fact:' + id + ':' + k) })
-    })
-    const jump = all.filter(function (n: any) { return n.props['data-vc-maint-danger-jump'] })[0]
-    if (!jump || jump.props.href !== '#vc-rewrite-page') problems.push('no-jump')
-    return problems
-  }
-  const renderedMaint = pageLeaf.vcMaintenancePageNode({ t: dT, cwd: 'D:/w', call: null })
-  const dangerProblems = dangerProblemsOf(renderedMaint, expectedFormIds)
-  eq(dangerProblems.length, 0, 'D50 危险区独立成块：标题 + 边界 + prune/五张重写各带四段后果 + 跳转锚点（实测问题 ' + JSON.stringify(dangerProblems.slice(0, 4)) + '）')
-  const diagSrc = sourceText('src/client/views/versionControl/vcMaintenanceDiag.ts')
-  check(diagSrc.indexOf("'data-vc-maint-diag-page'") >= 0 && diagSrc.indexOf("'data-vc-maint-exit'") >= 0 && diagSrc.indexOf("'data-vc-maint-unreachable'") >= 0, 'D51 诊断页正文带页面/出口/不可达清单锚点')
-  check(diagSrc.indexOf('vcTaskRowNode') >= 0 && diagSrc.indexOf('VC_MAINTENANCE_PHONES.taskStart') >= 0, 'D52 诊断页两条检查复用任务区行与任务通道电话')
-  const logSource = sourceText('src/client/views/versionControl/vcMaintenancePage.ts') + '\n' + sourceText('src/client/views/versionControl/vcMaintenanceDiag.ts')
-  const logLiterals = (logSource.match(/'(vc\.maint\.[^']*)'/g) || []).map(function (x: any) { return String(x).replace(/'/g, '') })
-  const badLogKeys = logLiterals.filter(function (k: any) { return !/^vc\.maint\.[a-z0-9.\-]*$/.test(k) })
-  check(logLiterals.length >= 6 && badLogKeys.length === 0, 'D53 可点控件的 data-log 名字都在小写字母数字点横线范围内（实测 ' + logLiterals.length + ' 个，违规 ' + JSON.stringify(badLogKeys.slice(0, 3)) + '）')
-  check(pageSrc.indexOf("'data-press'") >= 0 && diagSrc.indexOf("'data-press'") >= 0, 'D54 可点控件都带 data-press（界面反馈靠它分类）')
-  const cleanPage = stripComments(pageSrc); const cleanDiag = stripComments(diagSrc); const cleanData = stripComments(sourceText('src/client/views/versionControl/vcMaintenanceData.ts'))
-  check(!/[\u4e00-\u9fa5]/.test(cleanPage) && !/[\u4e00-\u9fa5]/.test(cleanDiag) && !/[\u4e00-\u9fa5]/.test(cleanData), 'D55 三片客户端叶子里没有中文字面量（可见文字全走词条）')
   const yamlText = fs.readFileSync(path.join(ROOT, 'config/copy/vcmaintenance.yaml'), 'utf8')
   const yamlKeys = yamlText.split('\n').filter(function (l: any) { return /^  [A-Za-z]/.test(l) }).map(function (l: any) { return l.trim().split(':')[0] })
   const yamlUniq: string[] = []
   yamlKeys.forEach(function (k: any) { if (yamlUniq.indexOf(k) < 0) yamlUniq.push(k) })
   check(yamlKeys.length === yamlUniq.length * 2, 'D56 词表每条键中英各一份（实测 ' + yamlKeys.length + ' 行 / ' + yamlUniq.length + ' 键）')
   check(yamlUniq.length >= 102 && yamlUniq.every(function (k: any) { return k.indexOf('vc.maintenance.') === 0 }), 'D57 词表至少一百零二条且都在 vc.maintenance. 前缀下（实测 ' + yamlUniq.length + ' 条）')
-  const localeText = localeDataText()
+  const localeText = fs.readFileSync(path.join(ROOT, 'src/web/generated/locale-data.ts'), 'utf8')
   const missingLocale = yamlUniq.filter(function (k: any) { return localeText.indexOf("'" + k + "'") < 0 })
-  eq(missingLocale.length, 0, 'D58 词表每条键都进了生成后的词条表：' + JSON.stringify(missingLocale.slice(0, 3)))
-  const tKeysOf = function (src: string): string[] {
-    const found: string[] = []
-    const re = /(?:^|[^A-Za-z0-9_$.])t\('([^']+)'/g
-    let m: any = re.exec(stripComments(src))
-    while (m) { if (m[1].charAt(m[1].length - 1) !== '.') found.push(m[1]); m = re.exec(stripComments(src)) }
-    return found
-  }
-  const usedKeys = tKeysOf(sourceText('src/client/views/versionControl/vcMaintenancePage.ts')).concat(tKeysOf(sourceText('src/client/views/versionControl/vcMaintenanceDiag.ts'))).concat(tKeysOf(sourceText('src/client/views/versionControl/vcMaintenanceData.ts')))
-  const missingUsed = usedKeys.filter(function (k: any) { return yamlUniq.indexOf(k) < 0 })
-  eq(missingUsed.length, 0, 'D59 三片叶子静态引用的词条都在真源里：' + JSON.stringify(missingUsed.slice(0, 3)))
-  const opKeyMissing: string[] = []
-  dataLeaf.VC_MAINTENANCE_ACTIONS.forEach(function (a: any) {
-    const labelKey: string = String(dataLeaf.vcMaintenanceOpLabelKeyOf(a.op))
-    const verbKey: string = String(dataLeaf.vcMaintenanceOpVerbKeyOf(a.op))
-    if (yamlUniq.indexOf(labelKey) < 0) opKeyMissing.push(labelKey)
-    if (yamlUniq.indexOf(verbKey) < 0) opKeyMissing.push(verbKey)
-  })
-  eq(opKeyMissing.length, 0, 'D60 十六条动作都有名字与动词词条：' + JSON.stringify(opKeyMissing.slice(0, 3)))
-  const dCounter = dataLeaf.VC_MAINTENANCE_ACTIONS.filter(function (a: any) { return a.op !== 'prune' })
-  const dCounterIssues = reconcileMaint(dCounter, maintMod.MAINTENANCE_OPS)
-  check(dCounterIssues.length > 0 && dCounterIssues.join(',').indexOf('prune') >= 0, 'D61 反证自检：界面少登记一条动作时对账必须报错（实测 ' + JSON.stringify(dCounterIssues.slice(0, 2)) + '）')
-  const noFormLeaf = pageLeafOf(maintMod.MAINTENANCE_OPS, rewriteMod.REWRITE_FORMS.map(function (f: any) { return Object.assign({}, f, { dangerous: false }) }))
-  const noFormProblems = dangerProblemsOf(noFormLeaf.vcMaintenancePageNode({ t: dT, cwd: 'D:/w', call: null }), expectedFormIds)
-  check(noFormProblems.indexOf('no-form:' + expectedFormIds[0]) >= 0, 'D62 反证自检：把 filter-repo 表单从危险区去掉，正文检查必须报缺表单（实测 ' + JSON.stringify(noFormProblems.slice(0, 3)) + '）')
-  const noPruneLeaf = pageLeafOf(maintMod.MAINTENANCE_OPS.map(function (o: any) { return Object.assign({}, o, { dangerous: false }) }), rewriteMod.REWRITE_FORMS)
-  const noPruneProblems = dangerProblemsOf(noPruneLeaf.vcMaintenancePageNode({ t: dT, cwd: 'D:/w', call: null }), expectedFormIds)
-  check(noPruneProblems.indexOf('no-prune') >= 0, 'D62b 反证自检：把 prune 从危险区去掉，正文检查必须报缺 prune（实测 ' + JSON.stringify(noPruneProblems.slice(0, 3)) + '）')
+  eq(missingLocale.length, 0, 'D58 词表每条键都进了 Web 生成词条表：' + JSON.stringify(missingLocale.slice(0, 3)))
+  const toCamel = function (s: string) { return String(s).replace(/-([a-z])/g, function (_, c) { return c.toUpperCase() }) }
   const dangerKeyMissing: string[] = []
   expectedDangerIds.forEach(function (id: any) {
     ;['loss', 'reversible', 'recovery', 'backup'].forEach(function (part: string) { const k: string = 'vc.maintenance.danger.' + id + '.' + part; if (yamlUniq.indexOf(k) < 0) dangerKeyMissing.push(k) })
   })
   expectedFormIds.forEach(function (id: any) {
-    const camel: string = dataLeaf.vcMaintenanceCamelOf(id)
+    const camel: string = toCamel(id)
     const keys: string[] = ['vc.maintenance.danger.rewrite.loss.' + camel, 'vc.maintenance.danger.rewrite.reversible', 'vc.maintenance.danger.rewrite.recovery', 'vc.maintenance.danger.rewrite.backup']
     keys.forEach(function (k: string) { if (yamlUniq.indexOf(k) < 0) dangerKeyMissing.push(k) })
   })
@@ -850,11 +690,14 @@ async function main() {
   console.log('  C 组完成：' + total + ' 条')
 
 
-  // ---------- E 组：装配、七个登记点与源码断言（不碰真仓库、不起进程） ----------
+  // ---------- E 组：装配、Sidecar 路由契约与源码断言（不碰真仓库、不起进程） ----------
   console.log('  E 组开始（登记点与源码断言）')
   const eMountSrc = sourceText('src/host/versionControlMaintenanceMount.ts')
   const eParentSrc = sourceText('src/host/versionControl.ts')
-  const eIndexSrc = sourceText('src/host/index.ts')
+  const eVcRoutesSrc = sourceText('src/shared/api-contract/vc-routes.ts')
+  const eVcServiceSrc = sourceText('src/server/services/version-control-service.ts')
+  const eAssemblySrc = sourceText('src/server/assembly.ts')
+  const eWebRoutesSrc = sourceText('src/server/http/web-routes.ts')
   const eReadSrc = sourceText('src/host/versionControlMaintenanceRead.ts')
   const eCheckSrc = sourceText('src/host/versionControlMaintenanceCheck.ts')
   const eWriteSrc = sourceText('src/host/versionControlMaintenanceWrite.ts')
@@ -865,13 +708,15 @@ async function main() {
   check(eMountSrc.indexOf('维护页这一层装配失败') >= 0 && /createBackupRunner/.test(eMountSrc), 'E4 装配失败有明确失败回包，危险动作的备份走共用备份装置')
   check(eParentSrc.indexOf('createMaintenanceMount') >= 0, 'E5 父文件 versionControl.ts 装配了维护页装配壳')
   check(['handleGitMaintenanceRead', 'handleGitMaintenanceCheck', 'handleGitMaintenanceWrite', 'maintenanceTickets'].every(function (k) { return eParentSrc.indexOf(k) >= 0 }), 'E6 父文件把三条电话与票表读取口都挂进出参对象')
-  check(eIndexSrc.split("harness.handle('wf.gitMaintenanceRead'").length - 1 === 1 && eIndexSrc.split("harness.handle('wf.gitMaintenanceCheck'").length - 1 === 1 && eIndexSrc.split("harness.handle('wf.gitMaintenanceWrite'").length - 1 === 1, 'E7 宿主入口三条注册各一次（不多不少）')
-  check(eIndexSrc.split('\n').length <= 400, 'E8 宿主入口物理行不超过四百行（实测 ' + eIndexSrc.split('\n').length + ' 行）')
-  const eSettingsSrc = sourceText('tests/verify-settings-phones.ts')
-  // 电话总数由 tests/verify-settings-phones.ts 钉住；别处加电话时这一条也要跟着改（#1776 M4b 加远端预检后 118 → 119；
-  // #1806 的四条工作区电话在 2026-11-03 随身份记录机制撤掉，回到 119；#1903 加了提交备注两条，119 → 121；
-  // #1890 加了轮询信号与变化集两条，121 → 123；#1923 加了容器级投影一条，123 → 124；#1922 加了库占用读数一条，124 → 125）。
-  check(eSettingsSrc.indexOf('nPhones === 125') >= 0, 'E9 宿主电话总数登记为一百二十五条（维护页三条、#1776 M4b 的远端预检电话算进去了；#1806 的四条工作区电话已撤；#1903、#1890、#1923、#1922 各添的几条都算进去了）')
+  check(
+    eVcRoutesSrc.indexOf("'/api/v1/vc.maintenance.read': 'handleGitMaintenanceRead'") >= 0 &&
+    eVcRoutesSrc.indexOf("'/api/v1/vc.maintenance.check': 'handleGitMaintenanceCheck'") >= 0 &&
+    eVcRoutesSrc.indexOf("'/api/v1/vc.maintenance.write': 'handleGitMaintenanceWrite'") >= 0,
+    'E7 Sidecar 路由契约表注册维护页三条路由映射'
+  )
+  check(eVcServiceSrc.indexOf('VC_ROUTE_HANDLERS') >= 0 && eAssemblySrc.indexOf('createVersionControl(') >= 0 && eWebRoutesSrc.indexOf('buildVcDispatcherEntries') >= 0, 'E8 Sidecar 服务层、装配根与 Web 分发器打通维护页路由')
+  const vcRoutesMod = await loadModule('src/shared/api-contract/vc-routes.js')
+  check(Object.keys(vcRoutesMod.VC_ROUTES).length === 69, 'E9 Sidecar VC 路由表齐六十九条（维护页三条在表内，实得 ' + Object.keys(vcRoutesMod.VC_ROUTES).length + ' 条）')
   const eTimeouts = fs.readFileSync(path.join(ROOT, 'config/timeouts.yaml'), 'utf8')
   check(/vcMaintenanceReadTimeoutMs: 30000/.test(eTimeouts) && /vcMaintenanceWriteTimeoutMs: 600000/.test(eTimeouts), 'E10 时间配置两条键带值（读 30 秒 / 写 10 分钟盖住整仓备份）')
   const eGen = sourceText('scripts/generate-time-config.mts')
@@ -883,8 +728,8 @@ async function main() {
   check(eWriteSrc.indexOf('backup.runBackup(') >= 0 && eWriteSrc.indexOf('backup.runBackup(') < eWriteSrc.indexOf('taskStart('), 'E15 执行叶子先做备份再起任务（顺序写死在源码里，备份失败走不到任务）')
   const eReasons = await loadModule('src/shared/version-control/src/write-reasons.js')
   check(typeof eReasons.WRITE_REASONS['bad-mode'] === 'string' && String(eReasons.writeHintFor('bad-mode')) !== String(eReasons.writeHintFor('unknown-write-failure')), 'E16 新增理由 bad-mode 有话术，且与兜底话术不同')
-  const eVcWrite = sourceText('src/client/views/versionControl/vcWrite.ts')
-  check(eVcWrite.indexOf("'bad-mode'") >= 0, 'E17 界面失败族映射登记了 bad-mode（失败话术同源）')
+  const eWriteReasonsSrc = sourceText('src/shared/version-control/src/write-reasons.ts')
+  check(eWriteReasonsSrc.indexOf("'bad-mode'") >= 0, 'E17 共享失败理由真源登记了 bad-mode（失败话术同源）')
   const eLeaves = eReadSrc + '\n' + eCheckSrc + '\n' + eWriteSrc + '\n' + eMountSrc + '\n' + eBackupSrc
   check(!/child_process|spawnSync|execSync|\.spawn\(/.test(eLeaves), 'E18 维护页五片宿主叶子都不自己起进程（进程出口只有注入的 runPinned / subprocess）')
   const ePorts = sourceText('src/shared/version-control/src/ports.ts')
@@ -905,7 +750,7 @@ async function main() {
   const eSelf = fs.readFileSync(__filename, 'utf8')
   check(eSelf.indexOf('// 门禁归属: src/shared/version-control/src/maintenance-ops.ts') >= 0, 'E26 门禁文件头写明守的是哪份源码')
   check(eSelf.indexOf("const GATE = 'verify-1586-maintenance'") >= 0, 'E27 门禁名与登记脚本里的名字一致')
-  check(dataLeaf.VC_MAINTENANCE_PAGE_SOURCE === 'src/client/views/versionControl/vcMaintenanceData.ts' && pageLeaf.VC_MAINTENANCE_PAGE_BODY_SOURCE === 'src/client/views/versionControl/vcMaintenancePage.ts' && diagLeaf.VC_MAINTENANCE_DIAG_SOURCE === 'src/client/views/versionControl/vcMaintenanceDiag.ts', 'E28 三片叶子各自登记自己那份源码路径（不许留旧名字）')
+  check(fs.existsSync(path.join(ROOT, 'src/shared/version-control/src/maintenance-ops.ts')) && fs.existsSync(path.join(ROOT, 'src/host/versionControlMaintenanceMount.ts')), 'E28 维护域共享协议与宿主装配壳真源存在')
   check(eCheckSrc.indexOf('makeTicket(') >= 0 && eCheckSrc.indexOf('TICKET_MAX') >= 0, 'E29 预检叶子用共享票据工厂签票，票表有上限')
   const eWriteIds = ['gc', 'prune', 'maintenance-run', 'maintenance-enable', 'maintenance-disable']
   check(eWriteSrc.indexOf('maintenanceWriteOpOf(op)') >= 0 && eWriteSrc.indexOf('maintenanceTaskRequestOf(op)') >= 0 && eWriteSrc.indexOf('maintenanceLocalStepsOf(op)') >= 0, 'E30 执行叶子的动作分派接到共享动作表（五个写动作走同一张表，不各写一份判定分支）：' + eWriteIds.join(','))

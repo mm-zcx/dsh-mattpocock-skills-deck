@@ -1079,8 +1079,9 @@ async function main(): Promise<void> {
   check(qmFailLog.length === 1 && qmOnlyFour, 'R20 写失败也经统一出口落 host.call.fail，全过程只出现 git.exec / git.exec.fail / host.call / host.call.fail 四种事件')
   const qmLeafSources = ['src/host/versionControlDiagnosticsRead.ts', 'src/host/versionControlDiagnosticsCheck.ts', 'src/host/versionControlDiagnosticsWrite.ts', 'src/host/versionControlDiagnosticsMount.ts'].map((f) => fs.readFileSync(path.join(ROOT, f), 'utf8')).join('\n')
   check(!/child_process|spawnSync|execSync/.test(qmLeafSources), 'R21 诊断页的四片宿主叶子都不自己起进程：进程出口只有注入的 runPinned / runGit 那一条')
-  const qmIndexSrc = fs.readFileSync(path.join(ROOT, 'src/host/index.ts'), 'utf8')
-  check(qmIndexSrc.indexOf("harness.handle('wf.gitDiagnosticsRead'") >= 0 && qmIndexSrc.indexOf("harness.handle('wf.gitDiagnosticsCheck'") >= 0 && qmIndexSrc.indexOf("harness.handle('wf.gitDiagnosticsWrite'") >= 0, 'R22 三条诊断电话都登记在宿主入口：漏一条界面就永远拿不到回包')
+  const vcRoutesSrc = fs.readFileSync(path.join(ROOT, 'src/shared/api-contract/vc-routes.ts'), 'utf8')
+  const vcServiceSrc = fs.readFileSync(path.join(ROOT, 'src/server/services/version-control-service.ts'), 'utf8')
+  check(vcRoutesSrc.indexOf("'/api/v1/vc.diagnostics.read': 'handleGitDiagnosticsRead'") >= 0 && vcRoutesSrc.indexOf("'/api/v1/vc.diagnostics.check': 'handleGitDiagnosticsCheck'") >= 0 && vcRoutesSrc.indexOf("'/api/v1/vc.diagnostics.write': 'handleGitDiagnosticsWrite'") >= 0 && vcServiceSrc.indexOf('VC_ROUTE_HANDLERS') >= 0, 'R22 三条诊断路由与服务分发已登记在 Sidecar 契约真源')
 
   // S 组：#1750 维护页整仓重写三电话（预览 / 预检签票 / 凭票执行）。这一组守「预览不签票、签票只读现场、
   //   伪造与过期票零进程、执行前必须先真做出整仓备份」。重写本体走长任务通道，本组只断言备份与任务交接，

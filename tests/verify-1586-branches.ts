@@ -6,15 +6,15 @@
 // 门禁归属: src/host/versionControlBranchCheck.ts
 // 门禁归属: src/host/versionControlBranchWrite.ts
 // 门禁归属: src/host/versionControlBranchMount.ts
-// 门禁归属: src/client/views/versionControl/vcBranches.ts
+// 门禁归属: src/shared/api-contract/vc-routes.ts
 //
-// 守什么：域 4 十三条能力（4.1–4.13）在面板上各有一条唯一主入口，命令原文与共享层一致；写动作走
-// 三段式（预检 wf.gitBranchCheck 签 120 秒票 → block 直接拒 / warn 要确认 → 凭票执行 wf.gitBranchWrite）；
+// 守什么：域 4 十三条能力（4.1–4.13）命令原文与共享层一致；写动作走
+// 三段式（预检 /api/v1/vc.branch.check 签 120 秒票 → block 直接拒 / warn 要确认 → 凭票执行 /api/v1/vc.branch.write）；
 // 4.6 删除与 4.3 切换的未保存改动保护；4.13 分支说明只改本地配置（不推送）；4.12 验签退出码非零照实报。
 // 返工后新增：票过期 / 换动作 / 目标变了三种零进程拒绝、同一 requestId 重放只执行一次，
-// 以及七处登记点（预检判定分支、执行 argv 分支、宿主注册、电话表、超时配置）逐项断言。
-// 五组断言：A 共享判定与取名规则、B 命令 argv、C 解析器、D 客户端数据层与业务面板、
-// E 真宿主假路由（预检→执行）、F 反证组、G 七登记点。
+// 以及七处登记点（预检判定分支、执行 argv 分支、Sidecar 路由契约、挂载壳、超时配置）逐项断言。
+// 注：原 D 组与 F 组旧客户端 DOM 闭包（src/client/views/versionControl/vcBranches.ts 等）随阶段四 #05 退役，由 #02/#04 原生 VC 测试接管。
+// 四组断言：A 共享判定与取名规则、B 命令 argv、C 解析器、E 真宿主假路由（预检→执行）、F 共享层反证组、G 七登记点。
 //
 // 用法：node --import ./scripts/ts-hook.mts tests/verify-1586-branches.ts
 const fs = require('fs')
@@ -22,7 +22,6 @@ const os = require('os')
 const path = require('path')
 const { spawnSync } = require('child_process')
 const { pathToFileURL } = require('url')
-const { compileFn } = require('./lib/eval-probe.ts')
 const { printGateResult } = require('./lib/gate-result.ts')
 const { sourceText } = require('./lib/source-text.ts')
 const { TRANSPILE_OPTIONS } = require('../scripts/lib/transpile-unit.mts')
@@ -40,77 +39,14 @@ let failed = false
 let total = 0
 const check = (ok, msg) => { total += 1; console.log((ok ? '  PASS ' : '  FAIL ') + msg); if (!ok) failed = true }
 
-// #1829 阶段 3：面板画法搬到视图叶子（vcBranchPage.ts），vcBranchBoardNode 改为转调它的纯函数 vcBranchTreeOf；
-//   这里仍只拼数据层 + 视图叶子，断言一条不动。
-// #1858：页面正文改用页面骨架原语（分区 / 事实网格 / 对象行）画三段，所以把 vcPageHead 这一叶也拼进来；
-//   叶子里的 vcPageHeadNode 只在渲染期被调用，静态拼接不影响本文件的其它断言。
-// #1881：后两段正文（标签、上游跟踪）搬到 vcBranchSections.ts，拼在视图叶子之前；不带上它，
-//   渲染那一棵静态树时会读到未定义的 vcBranchTagsSectionOf，D27 一类的行断言会当成页面没画出来。
-const CLIENT_FILES = ['src/shared/version-control/src/branch-decisions.ts', 'src/client/views/versionControl/vcBranches.ts', 'src/client/views/versionControl/vcPageHead.ts', 'src/client/views/versionControl/vcBranchSections.ts', 'src/client/views/versionControl/vcBranchPage.ts']
-const CLIENT_EXPORTS = ['BRANCH_REASONS', 'BRANCH_REASON_IDS', 'BRANCH_OP_IDS', 'BRANCH_WRITE_KINDS', 'branchNameProblem', 'tagNameProblem',
-  'upstreamNameProblem', 'descriptionTextProblem', 'decideBranchSwitch', 'decideBranchDelete', 'decideBranchCreate', 'decideTagCreate',
-  'decideDescriptionWrite', 'branchReasonText', 'VC_BRANCHES_PHONE', 'VC_BRANCH_CHECK_PHONE', 'VC_BRANCH_WRITE_PHONE', 'VC_BRANCH_BOARD_CONTRACT',
-  'VC_BRANCH_BOARD_VERSION', 'VC_BRANCH_CHECK_CONTRACT', 'VC_BRANCH_CHECK_VERSION', 'VC_BRANCH_OP_IDS', 'VC_BRANCH_WRITE_OPS', 'VC_BRANCH_ACTIONS',
-  'vcNewBranchRead', 'vcBranchShapeOk', 'vcBranchCheckShapeOk', 'vcReadBranches', 'vcBranchBoardOf', 'vcBranchDegradedOf', 'vcBranchStateOf', 'vcBranchCheckOf',
-  'vcBranchWriteResultOf', 'vcBranchTicketOf', 'vcBranchCheckDecisionOf', 'vcBranchRequestOf', 'vcBranchCheck', 'vcBranchWrite',
-  'vcBranchCheckKindOf', 'vcBranchReplyKindOf', 'vcBranchReasonsOf', 'vcBranchConfirmOf', 'vcBranchResultOf', 'vcBranchBoardNode', 'VC_BRANCHES_SOURCE']
 const stripExports = (s) => s.replace(/^(\s*)export\s+/gm, '$1')
 const toEvalJs = (code) => require('esbuild').transformSync(code, TRANSPILE_OPTIONS).code
-function buildClient(patch) {
-  const raw = CLIENT_FILES.map(function (f) { return stripExports(sourceText(f)) }).join('\n')
+function buildSharedDecisions(patch) {
+  const raw = stripExports(sourceText('src/shared/version-control/src/branch-decisions.ts'))
   const patched = patch ? patch(raw) : raw
-  const body = toEvalJs(patched) + '\nreturn { ' + CLIENT_EXPORTS.join(', ') + ' }\n'
-  const logs = []
-  // #1858：页面段用的三个骨架原语由这里注入（与真机闭包里 vcPageHead 提供的是同一份实现），
-  //   注入的是被拼接的真源码求值出来的函数，不是替身，所以断言的对象仍是真渲染。
-  const fn = compileFn(['log', 'dswsLogHash', 'dswsLogTrunc', 'vcShellConfirmCardNode', 'vcShellResultNode'], body)
-  const v = fn(function (l, e, f) { logs.push({ level: l, event: e, fields: f }) }, function () { return 'h8' }, function (s) { return String(s) },
-    function (h, t, o) { return { type: 'confirm', props: o || {}, children: [] } },
-    function (h, t, o) { return { type: 'result', props: o || {}, children: [] } })
-  return { v: v, logs: logs, changed: patched !== raw }
+  const body = toEvalJs(patched) + '\nreturn { branchNameProblem, tagNameProblem, decideBranchSwitch, decideBranchDelete }\n'
+  return { v: new Function(body)(), changed: patched !== raw }
 }
-
-// 假 h：把树画成 { type, props, children }，门禁按 data 属性数入口。
-function fakeH(type, props) {
-  const p = props || {}
-  const kids = []
-  for (let i = 2; i < arguments.length; i += 1) { const c = arguments[i]; if (Array.isArray(c)) kids.push.apply(kids, c); else if (c !== null && c !== undefined && c !== false) kids.push(c) }
-  return { type: type, props: p, children: kids }
-}
-function walk(node, out) {
-  if (!node || typeof node !== 'object') return out
-  out.push(node)
-  const kids = node.children || []
-  for (let i = 0; i < kids.length; i += 1) walk(kids[i], out)
-  return out
-}
-function attrsOf(tree, name) {
-  const all = walk(tree, [])
-  const out = []
-  for (let i = 0; i < all.length; i += 1) { const v = all[i] && all[i].props ? all[i].props[name] : undefined; if (v !== undefined && v !== null) out.push(String(v)) }
-  return out
-}
-// #1883：一条分支行里全部 .obj-sub 的文字，按 DOM 顺序。第三行是「时间 · 提交主题」，
-//   有分支说明时第二行才是说明——两件事要按行分开读，不能只看整棵树里有没有这几串字。
-function subLinesOf(tree, name) {
-  const out = []
-  const all = walk(tree, [])
-  for (let i = 0; i < all.length; i += 1) {
-    const node = all[i]
-    if (!node || !node.props || String(node.props['data-vc-branch-row'] || '') !== name) continue
-    const inner = walk(node, [])
-    for (let j = 0; j < inner.length; j += 1) {
-      const p = inner[j] && inner[j].props
-      if (!p || String(p.className || '').split(' ').indexOf('obj-sub') < 0) continue
-      const kids = inner[j].children || []
-      let text = ''
-      for (let k = 0; k < kids.length; k += 1) if (typeof kids[k] === 'string') text += kids[k]
-      out.push(text)
-    }
-  }
-  return out
-}
-const tZh = function (key) { return String(key) }
 
 // ---------- 快照与假电话 ----------
 const BOARD = {
@@ -351,78 +287,7 @@ async function main() {
   check(PB.parseDescriptionText('一行\n').ok === true && PB.parseDescriptionText('一行\n').text === '一行', 'C8 说明文本只去一个行尾换行')
   check(PB.PARSE_BRANCH_SOURCE === 'src/shared/version-control/src/parse-branch.ts', 'C9 解析器文件报出自己的真源路径')
 
-  // D 组：客户端数据层与业务面板（返工后的三段式协议）
-  const built = buildClient(null)
-  const V = built.v
-  check(V.VC_BRANCHES_PHONE === 'wf.gitBranches' && V.VC_BRANCH_CHECK_PHONE === 'wf.gitBranchCheck' && V.VC_BRANCH_WRITE_PHONE === 'wf.gitBranchWrite', 'D1 三条电话名与宿主注册一致')
-  const idle = V.vcNewBranchRead()
-  check(idle.state === 'idle' && idle.data === null && idle.check === null && idle.write === null, 'D2 新读数：读/预检/执行三块都留空位')
-  check(V.VC_BRANCH_WRITE_OPS.length === 9 && V.VC_BRANCH_WRITE_OPS.indexOf('verify') < 0, 'D3 客户端写动作表九个、验签不在凭票执行里')
-  check(V.VC_BRANCH_ACTIONS.length === 10 && V.VC_BRANCH_ACTIONS[8].checkOnly === true, 'D4 面板十个动作、验签标成只读（走预检电话）')
-  check(V.vcBranchShapeOk(BOARD) === true, 'D5 形状判据：契约/版本/两个清单齐放行')
-  check(V.vcBranchShapeOk(Object.assign({}, BOARD, { version: 2 })) === false && V.vcBranchShapeOk(Object.assign({}, BOARD, { branches: null })) === false, 'D6 版本不对或分支清单缺失判红')
-  const readReply = Object.assign({ ok: true }, BOARD)
-  const readCall = fakeCall(readReply)
-  const rRead = await V.vcReadBranches({}, readCall.call, 'D:/假工作区/repo')
-  check(readCall.calls.length === 1 && readCall.calls[0].phone === V.VC_BRANCHES_PHONE, 'D7 读面板：只发一次读电话')
-  check(V.vcBranchStateOf(rRead) === 'ok' && V.vcBranchBoardOf(rRead).branches.length === 2, 'D8 读成功：整份读数落成 ok')
-  const failRead = await V.vcReadBranches(rRead, fakeCall({ ok: false, error: { kind: 'env', message: '找不到 git' } }).call, 'D:/假工作区/repo')
-  check(V.vcBranchStateOf(failRead) === 'err' && V.vcBranchBoardOf(failRead) !== null, 'D9 读失败保留旧数据（失败绝不清空）')
-  check(V.vcBranchRequestOf('4.6', { name: 'feature' }).op === 'delete' && V.vcBranchRequestOf('4.13', { branch: 'main', text: 'x' }).op === 'describe', 'D10 能力号到写动作 kind 的映射')
-  check(V.vcBranchRequestOf('4.1', {}).op === '', 'D11 只读能力号不发写请求（kind 为空）')
-  const reqOf = V.vcBranchRequestOf('4.6', { name: 'feature', confirmed: true, ticketId: 't', requestId: 'r', dryRun: true })
-  check(reqOf.confirmed === undefined && reqOf.ticketId === undefined && reqOf.requestId === undefined && reqOf.dryRun === undefined, 'D12 预检请求只带动作参数：票号/requestId/confirmed/dryRun 都不混进来')
-  const checkCall = fakeCall(Object.assign({ ok: true }, CHECK_OK))
-  const rCheck = await V.vcBranchCheck({}, checkCall.call, 'D:/假工作区/repo', '4.6', { name: 'feature', force: true })
-  check(checkCall.calls.length === 1 && checkCall.calls[0].phone === V.VC_BRANCH_CHECK_PHONE && checkCall.calls[0].args.op === 'delete' && checkCall.calls[0].args.force === true, 'D13 预检：发一次预检电话并带上动作参数')
-  check(V.vcBranchCheckKindOf(Object.assign({ ok: true }, CHECK_OK)) === 'checked' && V.vcBranchCheckKindOf(CHECK_BLOCKED) === 'blocked' && V.vcBranchCheckKindOf({ ok: false, error: { kind: 'env' } }) === 'fail', 'D14 预检回包分类：拿到票 / 不能做 / 读不回现场')
-  const t = V.vcBranchTicketOf(rCheck)
-  check(!!t && t.id === 't-1' && t.op === 'delete' && t.expiresAtMs - t.checkedAtMs === 120000, 'D15 预检成功：手里有一张 120 秒的票（id/动作/到期时刻齐全）')
-  const decision = V.vcBranchCheckDecisionOf(rCheck)
-  check(!!decision && decision.verdict === 'warn' && decision.reasons.join(',') === 'force-delete', 'D16 预检判定与理由：warn + 固定理由标识符')
-  const rBlocked = await V.vcBranchCheck({}, fakeCall(CHECK_BLOCKED).call, 'D:/假工作区/repo', '4.6', { name: 'main' })
-  check(V.vcBranchCheckOf(rBlocked).state === 'err' && !!V.vcBranchCheckOf(rBlocked).data && V.vcBranchCheckDecisionOf(rBlocked).reasons[0] === 'cannot-delete-current', 'D17 block 回包也保留现场：界面能画「为什么不能点」')
-  check(V.vcBranchTicketOf({}) === null && V.vcBranchTicketOf(rBlocked) === null, 'D18 没签票时取票返回 null（不冒充有票）')
-  const writeCall = fakeCall({ ok: true, op: 'delete', kind: 'delete', command: 'branch -D feature', branch: 'feature' })
-  const rWrite = await V.vcBranchWrite({}, writeCall.call, 'D:/假工作区/repo', '4.6', { ticketId: 't-1', requestId: 'req-1', confirmed: true, name: 'feature' })
-  check(writeCall.calls.length === 1 && writeCall.calls[0].phone === V.VC_BRANCH_WRITE_PHONE && writeCall.calls[0].args.ticketId === 't-1' && writeCall.calls[0].args.requestId === 'req-1' && writeCall.calls[0].args.confirmed === true, 'D19 执行：凭票 + requestId + confirmed 发一次写电话')
-  check(V.vcBranchReplyKindOf(writeCall.calls[0] && { ok: true }) === 'done' && V.vcBranchReplyKindOf({ ok: false, error: { kind: 'need-confirm' }, reason: 'need-confirm' }) === 'need-confirm', 'D20 执行回包：完成与待确认两种')
-  check(V.vcBranchReplyKindOf({ ok: false, error: { kind: 'blocked' }, reason: 'ticket-expired' }) === 'stale' && V.vcBranchReplyKindOf({ ok: false, error: { kind: 'blocked' }, reason: 'target-changed' }) === 'stale' && V.vcBranchReplyKindOf({ ok: false, error: { kind: 'blocked' }, reason: 'ticket-op-mismatch' }) === 'stale', 'D21 票过期 / 目标变了 / 换动作都归「要重新预检」')
-  check(V.vcBranchReplyKindOf({ ok: false, error: { kind: 'git-failed' } }) === 'fail' && V.vcBranchReplyKindOf({ reused: true, ok: true, result: { ok: true } }) === 'done', 'D22 git 失败按失败显示、requestId 重放按原结论显示')
-  check(V.vcBranchReasonsOf({ ok: false, reasons: ['mid-operation'] }).join(',') === 'mid-operation' && V.vcBranchReasonsOf({ ok: false, decision: { reasons: ['unsaved-changes'] } }).join(',') === 'unsaved-changes', 'D23 理由标识符从回包原样带出（界面不造理由）')
-  check(V.vcBranchConfirmOf(CHECK_OK).verb.indexOf('删除分支') === 0 && V.vcBranchConfirmOf({}) === null, 'D24 确认卡素材：有就带、没有就不画')
-  const resultOk = V.vcBranchResultOf({ ok: true, command: 'branch -D feature' })
-  const resultFail = V.vcBranchResultOf({ ok: false, error: { kind: 'git-failed' }, git: 'fatal: 写失败', step: '删除分支这一步', expected: 'e', actual: 'a', cause: 'c' })
-  check(resultOk.state === 'ok' && resultOk.cmd === 'branch -D feature' && resultFail.state === 'fail' && resultFail.error === true && resultFail.git === 'fatal: 写失败' && resultFail.step === '删除分支这一步', 'D25 结果贴点：成功贴命令、失败贴 git 原话与环节（附加字段在顶层也认）')
-  const tree = V.vcBranchBoardNode(fakeH, tZh, { board: BOARD })
-  const ops = attrsOf(tree, 'data-vc-op')
-  const uniq = Array.from(new Set(ops)).sort()
-  check(uniq.join(',') === '4.10,4.11,4.12,4.13,4.2,4.3,4.4,4.5,4.6,4.7', 'D26 面板十条写动作各有 data-vc-op（实得 ' + uniq.join(',') + '）')
-  check(attrsOf(tree, 'data-vc-branch-row').join(',') === 'main,feature' && attrsOf(tree, 'data-vc-tag-row').join(',') === 'v1.0.0,v1.1.0', 'D27 面板逐分支、逐标签画行')
-  check(attrsOf(tree, 'data-vc-branch-merged')[0] === '1' && attrsOf(tree, 'data-vc-branch-notmerged')[0] === '1', 'D28 4.8 两张名单一起画')
-  check(tree.props['data-vc-branch-ops'] === '13' && tree.props['data-vc-branch-writes'] === '9' && tree.props['data-vc-branch-checks'] === '1', 'D29 面板声明十三能力 / 九个凭票写动作 / 一条预检电话')
-  const empty = V.vcBranchBoardNode(fakeH, tZh, { board: null })
-  check(attrsOf(empty, 'data-vc-branch2-empty').length === 1 && attrsOf(empty, 'data-vc-branch-row').length === 0, 'D30 没读数时画空态与重试，不画假分支')
-  const logsBox = buildClient(null)
-  await logsBox.v.vcBranchCheck({}, fakeCall(Object.assign({ ok: true }, CHECK_OK)).call, 'D:/假工作区/repo', '4.6', { name: 'feature' })
-  await logsBox.v.vcBranchCheck({}, fakeCall(CHECK_BLOCKED).call, 'D:/假工作区/repo', '4.6', { name: 'main' })
-  const evs = logsBox.logs.map(function (l) { return l.event })
-  check(evs.indexOf('host.call') >= 0 && evs.indexOf('host.call.fail') >= 0, 'D31 预检成功与 block 都落在既有日志事件上（host.call / host.call.fail）')
-  const okLog = logsBox.logs.filter(function (l) { return l.event === 'host.call' })[0]
-  check(!!okLog && !!okLog.fields && okLog.fields.kind === 'delete', 'D32 预检成功日志带 kind=动作名（git-branch-check 由宿主那层加）')
-  const degradedBoard = Object.assign({}, BOARD, { capabilities: { gitVersion: 'git version 2.20.1', tier: 'degraded', actions: [
-    { op: 'create', capId: '4.2', state: 'degraded', needed: '2.23', alternative: '2.23 以下改用 git checkout -b 新建并切换分支' },
-    { op: 'switch', capId: '4.3', state: 'full', needed: '2.23', alternative: null },
-  ] } })
-  const dTree = V.vcBranchBoardNode(fakeH, tZh, { board: degradedBoard })
-  check(attrsOf(dTree, 'data-vc-branch-degraded').join(',') === '1' && attrsOf(dTree, 'data-vc-branch-git-version')[0] === 'git version 2.20.1', 'D33 降级现场画一行说明：带 git 版本与降级动作条数')
-  check(V.vcBranchDegradedOf(degradedBoard).length === 1 && V.vcBranchDegradedOf(BOARD).length === 0 && attrsOf(tree, 'data-vc-branch-degraded').length === 0, 'D34 只列降级动作；完整档不画这一行')
-  // #1883：第三行按原型 38 是「时间 · 提交主题」。这扇门禁的闭包里没有 vcText，时间如实不画，
-  //   所以主分支那一行只剩主题；分支说明另起一行（两条 .obj-sub），不跟主题拼成一句。
-  const mainSubs = subLinesOf(tree, 'main')
-  check(mainSubs.length === 2 && mainSubs[0] === '主干上的提交主题' && mainSubs[1] === '主干；发布从这里切', 'D35 分支行第三行是提交主题，分支说明另起一行（实得 ' + JSON.stringify(mainSubs) + '）')
-  check(subLinesOf(tree, 'feature').length === 0, 'D36 没有主题也没有说明时不画第三行，不画占位（实得 ' + JSON.stringify(subLinesOf(tree, 'feature')) + '）')
-
+  // D 组旧客户端视图闭包的断言已随阶段四 #05 删除 src/client/ 退役（由 #02/#04 原生 VC 测试接管）。
   // E 组：真宿主假路由（预检签票 → 凭票执行）
   const clock = { t: T0 }
   const happy = makeRoute({})
@@ -495,7 +360,7 @@ async function main() {
   const delCheck = await vc.handleGitBranchCheck({ cwd: 'D:/假工作区/repo', op: 'delete', name: 'feature', force: true })
   check(delCheck.ok === true && delCheck.decision.verdict === 'warn' && delCheck.decision.reasons[0] === 'force-delete' && delCheck.confirmRequired === true, 'E21 4.6 强制删未并入分支：warn force-delete 要确认')
   const delCurrent = await vc.handleGitBranchCheck({ cwd: 'D:/假工作区/repo', op: 'delete', name: 'main', force: true })
-  check(delCurrent.ok === false && delCurrent.error.kind === 'blocked' && delCurrent.decision.reasons[0] === 'cannot-delete-current' && !!delCurrent.scene && V.vcBranchCheckShapeOk(delCurrent) === true, 'E22 4.6 当前分支不能删：block 带理由与现场，回包形状与成功回包同一套（界面读得到）')
+  check(delCurrent.ok === false && delCurrent.error.kind === 'blocked' && delCurrent.decision.reasons[0] === 'cannot-delete-current' && !!delCurrent.scene && delCurrent.contract === BT.BRANCH_CHECK_CONTRACT && delCurrent.version === BT.BRANCH_CHECK_VERSION, 'E22 4.6 当前分支不能删：block 带理由与现场，回包形状与成功回包同一套（界面读得到）')
   const delRun = await vc.handleGitBranchWrite({ cwd: 'D:/假工作区/repo', ticketId: delCheck.ticket.id, requestId: 'req-del-1', op: 'delete', name: 'feature', force: true, confirmed: true })
   check(delRun.ok === true && String(delRun.command).indexOf('branch -D') === 0, 'E23 4.6 确认后凭票真用 -D 删')
   // 4.10 建标签 / 4.7 上游 / 4.13 说明 / 4.12 验签（验签走预检电话的只读分支，不签票）
@@ -570,27 +435,22 @@ async function main() {
   check(!!WR.WRITE_REASONS[failedWrite.reason], 'E47 写失败的理由落在共享理由表里（不出现门禁不认识的自由文本）')
   fs.rmSync(real.dir, { recursive: true, force: true })
 
-  // F 组：反证组（把被守的东西改坏，原判据必须当场判红）
-  const antiConfirm = buildClient(function (s) { return s.replace('if (f.confirmed === true) body.confirmed = true', 'if (false) body.confirmed = true') })
-  const antiConfirmCall = fakeCall({ ok: true, kind: 'switch' })
-  await antiConfirm.v.vcBranchWrite({}, antiConfirmCall.call, 'D:/假工作区/repo', '4.3', { ticketId: 't', requestId: 'r', confirmed: true, name: 'feature' })
-  check(antiConfirm.changed === true && antiConfirmCall.calls[0].args.confirmed === undefined, 'F1 反证：确认字段那一行被改坏后，执行请求不再带 confirmed——D19 那条判据当场判红')
-  const antiShape = buildClient(function (s) { return s.replace('if (Number(board.version) !== VC_BRANCH_BOARD_VERSION) return false', 'if (false) return false') })
-  check(antiShape.changed === true && antiShape.v.vcBranchShapeOk(Object.assign({}, BOARD, { version: 9 })) === true, 'F2 反证：版本判据被改坏后，版本不对的读回包被放行——D6 那条判据当场判红')
-  const antiStale = buildClient(function (s) { return s.replace("reason === 'target-changed'", "reason === 'target-changed-x'") })
-  check(antiStale.changed === true && antiStale.v.vcBranchReplyKindOf({ ok: false, error: { kind: 'blocked' }, reason: 'target-changed' }) !== 'stale', 'F3 反证：目标变了那条理由被改名后不再归「要重新预检」——D21 那条判据当场判红')
-  const falseWithTicket = Object.assign({}, rBlocked, { branch: Object.assign({}, rBlocked.branch, { check: { state: 'ok', data: Object.assign({}, CHECK_OK, { ok: false }), error: null } }) })
-  const antiTicket = buildClient(function (s) { return s.replace('if (!d || d.ok !== true', 'if (!d') })
-  check(antiTicket.changed === true && V.vcBranchTicketOf(falseWithTicket) === null && antiTicket.v.vcBranchTicketOf(falseWithTicket) !== null, 'F4 反证：票判据被改坏后，ok:false 的回包也被当成有票——D18 那条判据当场判红')
+  // F 组：共享判定反证组（把被守的东西改坏，原判据必须当场判红）
+  const antiSwitch = buildSharedDecisions(function (s) { return s.replace("return decide('block', ['mid-operation'])", "return decide('allow', ['ok'])") })
+  check(antiSwitch.changed === true && antiSwitch.v.decideBranchSwitch({ merging: true }).verdict === 'allow', 'F1 反证：把进行中操作拦截改坏后，切换不再被挡——A 组判据当场判红')
+  const antiDel = buildSharedDecisions(function (s) { return s.replace("return decide('block', ['cannot-delete-current'])", "return decide('allow', ['ok'])") })
+  check(antiDel.changed === true && antiDel.v.decideBranchDelete({ current: true, merged: true, force: true }).verdict === 'allow', 'F2 反证：把当前分支删除拦截改坏后，删当前分支不再被挡——A 组判据当场判红')
 
-  // G 组：七登记点（预检判定分支 / 执行 argv 分支 / 宿主注册 / 电话表 / 装配壳 / 超时配置 / 票据契约）
+  // G 组：七登记点（预检判定分支 / 执行 argv 分支 / Sidecar 路由契约 / 服务装配 / 装配壳 / 超时配置 / 票据契约）
   const checkSrc = sourceText('src/host/versionControlBranchCheck.ts')
   const writeSrc = sourceText('src/host/versionControlBranchWrite.ts')
   const mountSrc = sourceText('src/host/versionControlBranchMount.ts')
   const readSrc = sourceText('src/host/versionControlBranch.ts')
   const parentSrc = sourceText('src/host/versionControl.ts')
-  const indexSrc = sourceText('src/host/index.ts')
-  const clientSrc = sourceText('src/client/views/versionControl/vcBranches.ts')
+  const vcRoutesSrc = sourceText('src/shared/api-contract/vc-routes.ts')
+  const vcServiceSrc = sourceText('src/server/services/version-control-service.ts')
+  const assemblySrc = sourceText('src/server/assembly.ts')
+  const webRoutesSrc = sourceText('src/server/http/web-routes.ts')
   check(BT.BRANCH_TICKET_OPS.every(function (op) { return checkSrc.indexOf("'" + op + "'") >= 0 }), 'G1 预检叶子认识全部九个写动作（票据动作表每个 op 都在源码里出现）')
   const decideHits = ['decideBranchCreate', 'decideBranchSwitch', 'decideBranchDelete', 'decideTagCreate', 'decideDescriptionWrite', 'branchPlanOf', 'confirmOf'].every(function (n) { return checkSrc.indexOf(n) >= 0 })
   check(decideHits, 'G2 预检判定走共享层五个判定函数 + 计划规范化 + 确认卡素材（没有第二套判定）')
@@ -600,10 +460,10 @@ async function main() {
   check(BT.BRANCH_TICKET_OPS.every(function (op) { return argvBlock.indexOf("op === '" + op + "'") >= 0 }) && argvBlock.indexOf("plan.tier === 'degraded'") >= 0 && argvBlock.indexOf('branchDescriptionSetArgs') >= 0 && argvBlock.indexOf('branchDescriptionUnsetArgs') >= 0 && argvBlock.indexOf("reason: 'bad-target'") >= 0, 'G4 执行叶子九个动作各有显式 argv 分支、未知动作显式拒绝、版本档从计划里取（不再静默兜底当写说明）')
   check(['branchCreateArgs', 'branchSwitchArgs', 'branchDetachArgs', 'branchRenameArgs', 'branchDeleteArgs', 'setUpstreamArgs', 'tagCreateArgs', 'tagDeleteArgs', 'branchDescriptionSetArgs'].every(function (n) { return writeSrc.indexOf(n) >= 0 }), 'G5 执行叶子只从共享层 commands.ts 取 argv（九种动作一个不少）')
   check(parentSrc.indexOf('createBranchMount') >= 0 && parentSrc.indexOf('handleGitBranchCheck') >= 0 && parentSrc.indexOf('handleGitBranchWrite') >= 0 && parentSrc.indexOf('handleGitBranches') >= 0, 'G6 宿主父文件登记了读/预检/执行三条电话（装配走 Mount 一层）')
-  check(indexSrc.indexOf("'wf.gitBranches'") >= 0 && indexSrc.indexOf("'wf.gitBranchCheck'") >= 0 && indexSrc.indexOf("'wf.gitBranchWrite'") >= 0, 'G7 宿主入口把三条电话注册成 wf.* 方法')
+  check(vcRoutesSrc.indexOf("'/api/v1/vc.branches.read': 'handleGitBranches'") >= 0 && vcRoutesSrc.indexOf("'/api/v1/vc.branch.check': 'handleGitBranchCheck'") >= 0 && vcRoutesSrc.indexOf("'/api/v1/vc.branch.write': 'handleGitBranchWrite'") >= 0, 'G7 Sidecar 路由契约表把三条路由映射到对应 handleGit* 方法')
   check(mountSrc.indexOf('createBranchCheck(host)') >= 0 && mountSrc.indexOf('tickets: check.tickets') >= 0 && mountSrc.indexOf('results: check.results') >= 0, 'G8 装配壳让预检与执行共用同一张票表与同一张 requestId 结果表')
   check(['git-branches', 'git-branch-check', 'git-branch-write'].every(function (k) { return mountSrc.indexOf("'" + k + "'") >= 0 }), 'G9 三条电话都用宿主注入的 loggedPhone 包一层（日志口径与别的域一致）')
-  check(clientSrc.indexOf("'wf.gitBranches'") >= 0 && clientSrc.indexOf("'wf.gitBranchCheck'") >= 0 && clientSrc.indexOf("'wf.gitBranchWrite'") >= 0, 'G10 客户端电话表与宿主注册的三个方法名逐字一致')
+  check(vcServiceSrc.indexOf('VC_ROUTE_HANDLERS') >= 0 && assemblySrc.indexOf('createVersionControl(versionControlDeps)') >= 0 && webRoutesSrc.indexOf('buildVcDispatcherEntries') >= 0, 'G10 Sidecar 服务、唯一装配点与 Web 路由分发全部打通')
   const timeoutsYaml = read('config/timeouts.yaml')
   const valuesTs = read('src/shared/time-config/src/values.ts')
   check(timeoutsYaml.indexOf('vcBranchReadTimeoutMs') >= 0 && timeoutsYaml.indexOf('vcBranchWriteTimeoutMs') >= 0 && valuesTs.indexOf('VC_BRANCH_READ_TIMEOUT_MS') >= 0 && valuesTs.indexOf('VC_BRANCH_WRITE_TIMEOUT_MS') >= 0, 'G11 分支域读/写超时进了中央时间配置（YAML 真源与生成物都有）')

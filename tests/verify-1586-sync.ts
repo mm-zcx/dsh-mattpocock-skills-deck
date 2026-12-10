@@ -240,17 +240,17 @@ async function hGroup() {
 }
 
 function rGroup() {
-  const hostIndex = fs.readFileSync(path.join(ROOT, 'src', 'host', 'index.ts'), 'utf8')
-  check(hostIndex.indexOf("'wf.gitSyncCheck'") >= 0 && hostIndex.indexOf("'wf.gitSyncWrite'") >= 0, 'R1 宿主注册表里有预检与执行两条电话（wf.gitSyncCheck / wf.gitSyncWrite）')
-  const clientData = fs.readFileSync(path.join(ROOT, 'src', 'client', 'views', 'versionControl', 'vcSyncData.ts'), 'utf8')
-  check(clientData.indexOf("wf.gitSyncCheck") >= 0 && clientData.indexOf("wf.gitSyncWrite") >= 0, 'R2 客户端电话表与宿主同名（两处各写一份名单就会各说各话）')
-  const build = fs.readFileSync(path.join(ROOT, 'scripts', 'build.mts'), 'utf8')
-  check(build.indexOf('shared:vcSyncActions') >= 0 && build.indexOf('shared:vcSyncRules') >= 0, 'R3 构建拼接清单登记了两份共享真源（sync-actions / sync-rules）')
-  check(build.indexOf("id: 'vcSyncData'") >= 0 && build.indexOf("id: 'vcSyncPage'") >= 0, 'R4 构建叶子清单登记了数据层与页面叶（排在页面壳之前）')
-  const clientIndex = fs.readFileSync(path.join(ROOT, 'src', 'client', 'index.ts'), 'utf8')
-  check(clientIndex.indexOf('leaf:vcSyncData') >= 0 && clientIndex.indexOf('leaf:vcSyncPage') >= 0, 'R5 客户端入口有对应拼接标记（漏登记会静默不编译）')
-  const shell = fs.readFileSync(path.join(ROOT, 'src', 'client', 'views', 'versionControl', 'vcRemotePage.ts'), 'utf8')
-  check(shell.indexOf('vcSyncPageNode') >= 0, 'R6 远端与同步页正文挂上了同步段（没有这一挂，十个动作在界面上不可达）')
+  const vcRoutes = fs.readFileSync(path.join(ROOT, 'src', 'shared', 'api-contract', 'vc-routes.ts'), 'utf8')
+  check(vcRoutes.indexOf("'/api/v1/vc.sync.check': 'handleGitSyncCheck'") >= 0 && vcRoutes.indexOf("'/api/v1/vc.sync.write': 'handleGitSyncWrite'") >= 0, 'R1 Sidecar 路由契约表里有预检与执行两条同步路由（/api/v1/vc.sync.check / write）')
+  const vcService = fs.readFileSync(path.join(ROOT, 'src', 'server', 'services', 'version-control-service.ts'), 'utf8')
+  const assembly = fs.readFileSync(path.join(ROOT, 'src', 'server', 'assembly.ts'), 'utf8')
+  check(vcService.indexOf('VC_ROUTE_HANDLERS') >= 0 && assembly.indexOf('createVersionControl(') >= 0, 'R2 Sidecar 服务层与唯一装配点已接入同步域宿主实例')
+  const hostVc = fs.readFileSync(path.join(ROOT, 'src', 'host', 'versionControl.ts'), 'utf8')
+  const syncMount = fs.readFileSync(path.join(ROOT, 'src', 'host', 'versionControlSyncMount.ts'), 'utf8')
+  check(hostVc.indexOf('createSyncMount') >= 0 && syncMount.indexOf('wf.gitSyncCheck') >= 0 && syncMount.indexOf('wf.gitSyncWrite') >= 0, 'R3 宿主父装配与同步装配壳登记了两条日志化电话（wf.gitSyncCheck / wf.gitSyncWrite）')
+  const timeouts = fs.readFileSync(path.join(ROOT, 'config', 'timeouts.yaml'), 'utf8')
+  check(timeouts.indexOf('vcBranchReadTimeoutMs:') >= 0 && timeouts.indexOf('vcPullTimeoutMs:') >= 0 && timeouts.indexOf('vcPushTimeoutMs:') >= 0, 'R4 超时配置 YAML 登记了同步域读/拉/推三项超时')
+  check(fs.existsSync(path.join(ROOT, 'src', 'shared', 'version-control', 'src', 'sync-actions.ts')) && fs.existsSync(path.join(ROOT, 'src', 'shared', 'version-control', 'src', 'sync-rules.ts')), 'R5 共享层两份真源（sync-actions / sync-rules）就位')
 }
 
 async function main() {

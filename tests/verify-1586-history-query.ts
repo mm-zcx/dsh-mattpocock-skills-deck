@@ -2,12 +2,10 @@
 // 门禁归属: src/shared/version-control/src/parse-history-query.ts
 // 门禁归属: src/host/versionControlHistory.ts
 // 门禁归属: src/host/versionControl.ts
-// 门禁归属: src/client/views/versionControl/vcQuery.ts
-// 门禁归属: src/client/views/versionControl/vcQueryView.ts
-// 门禁归属: src/client/views/versionControl/vcShellPages.ts
+// 门禁归属: src/shared/api-contract/vc-routes.ts
 // 历史高级查询与追溯（#1745 T10，规格 #1586 能力 3.4–3.13）的参数口径与回包解析门禁。
-// 这里只查「拼出来的 argv 是不是那一条」与「真 git 输出能不能读成对的结构」；
-// 界面与宿主接线在同一个门禁的后半段（同一份文件，按 A/B/C/D/E 五段）。
+// 这里只查「拼出来的 argv 是不是那一条」与「真 git 输出能不能读成对的结构」，以及宿主与 Sidecar 路由接线；
+// 注：原 C 组旧客户端闭包（vcQuery.ts 等）随阶段四 #05 删除 src/client/ 退役，由 #02/#04 原生 VC 测试接管。
 //
 // 真样本来源：tests/fixtures/version-control/live-history-query-shapes.json，
 // 由本机 git 2.49.0.windows.1 在临时样本仓库上采样（采样脚本与命令见该文件 source 字段）。
@@ -129,31 +127,25 @@ function makeQueryHostDeps(route, opts) {
   return { deps: deps, logs: logs }
 }
 
-// ---------- 客户端闭包：能力账本 + 页面注册表 + 读数层 + 查询数据层 ----------
-// 与 scripts/build.mts 同一个拼装次序、同一份转译参数；源码树里没有构建产物之外的副本。
-const Q_STRIP_EXPORTS = function (s) { return s.replace(/^(\s*)export\s+/gm, '$1') }
-const Q_CLIENT_FILES = [
-  '.build/shared/version-control/capability-ledger.js',
-  'src/client/views/versionControl/vcCapabilityPages.ts',
-  'src/client/views/versionControl/vcData.ts',
-  'src/client/views/versionControl/vcQuery.ts',
-]
-const Q_CLIENT_EXPORTS = [
-  'VC_QUERY_PHONE', 'VC_QUERY_COUNT_MAX', 'VC_QUERY_BLAME_SPAN_MAX', 'VC_QUERY_COMPARE_MAX', 'VC_QUERY_RANGE_MAX',
-  'vcQueryCatalogOf', 'vcQueryEntriesOf', 'vcQueryEntryOf', 'vcQueryDefaultsOf', 'vcQueryInputsOf', 'vcQueryInputValueOf',
-  'vcNewQueries', 'vcQueryStateOf', 'vcMarkQueryLoading', 'vcApplyQueryReply', 'vcQueryParamsOf', 'vcQueryShapeOk',
-  'vcReadHistoryQuery', 'vcQueryEmptyOf', 'vcQueryTruncatedOf', 'vcQueryShownOf', 'vcFailureOf', 'vcShouldRead',
-]
-function queryClientSourceOf(patch) {
-  let src = Q_CLIENT_FILES.map(function (rel) { return Q_STRIP_EXPORTS(fs.readFileSync(path.join(ROOT, rel), 'utf8')) }).join('\n')
-  if (patch) src = patch(src)
-  return src
+// ---------- 共享层反证构造器：直接从 src/shared/version-control/src/ 源码编译 ----------
+const Q_STRIP_MODULES = function (s) {
+  return s.replace(/^(\s*)import\s+[^\n]*\n/gm, '').replace(/^(\s*)export\s+/gm, '$1')
 }
-function buildQueryClient(patch) {
-  const js = require('esbuild').transformSync(queryClientSourceOf(patch), require('../scripts/lib/transpile-unit.mts').TRANSPILE_OPTIONS).code
-  const body = js + '\nreturn { ' + Q_CLIENT_EXPORTS.join(', ') + ' }\n'
-  const fn = require('./lib/eval-probe.ts').compileFn(['log', 'dswsLogHash', 'dswsLogTrunc'], body)
-  return fn(function () {}, function () { return 'h8' }, function (s) { return String(s) })
+function buildSharedQueryCommands(patch) {
+  let src = fs.readFileSync(path.join(ROOT, 'src/shared/version-control/src/history-query-commands.ts'), 'utf8')
+  if (patch) src = patch(src)
+  src = Q_STRIP_MODULES(src)
+  const js = require('esbuild').transformSync(src, require('../scripts/lib/transpile-unit.mts').TRANSPILE_OPTIONS).code
+  const fn = new Function('commandFor', js + '\nreturn { historyQueryCommandFor }\n')
+  return fn(function () { return { ok: true, args: ['log'] } })
+}
+function buildSharedQueryParsers(patch) {
+  let src = fs.readFileSync(path.join(ROOT, 'src/shared/version-control/src/parse-history-query.ts'), 'utf8')
+  if (patch) src = patch(src)
+  src = Q_STRIP_MODULES(src)
+  const js = require('esbuild').transformSync(src, require('../scripts/lib/transpile-unit.mts').TRANSPILE_OPTIONS).code
+  const fn = new Function(js + '\nreturn { parseRangeDiff, parseReflog, parseFileContent }\n')
+  return fn()
 }
 
 
@@ -362,89 +354,13 @@ async function main() {
   check(textOf(fx.blameBadRange.err).indexOf('has only 3 lines') >= 0, '3.5 行号超出文件时 git 原话在 stderr')
 
 
-  // ---- C 组：客户端数据层（目录与账本同源、上限同值、本地校验四类、空/截断/形状判定） ----
-  // 闭包拼的是构建同一份拼装次序与同一份转译参数；这里只查数据层算出来的读数，不重复画界面
-  //   （界面那一层在 verify-818 的 Q 组里按真渲染查）。
-  const LH = await import(base + 'capability-ledger.ts')
-  const CV = buildQueryClient()
-  check(CV.VC_QUERY_PHONE === 'wf.gitHistoryQuery', 'C1 客户端只发一条历史查询电话 wf.gitHistoryQuery（实测 ' + CV.VC_QUERY_PHONE + '）')
-  check(CV.VC_QUERY_COUNT_MAX === CR.HISTORY_QUERY_COUNT_MAX && CV.VC_QUERY_BLAME_SPAN_MAX === CR.HISTORY_QUERY_BLAME_LINES_MAX && CV.VC_QUERY_COMPARE_MAX === CR.HISTORY_QUERY_COMPARE_FILES_MAX && CV.VC_QUERY_RANGE_MAX === CR.HISTORY_QUERY_RANGE_PAIRS_MAX, 'C2 客户端四条上限与共享层常量逐条相等（实测 ' + [CV.VC_QUERY_COUNT_MAX, CV.VC_QUERY_BLAME_SPAN_MAX, CV.VC_QUERY_COMPARE_MAX, CV.VC_QUERY_RANGE_MAX].join('/') + '，共享层 ' + [CR.HISTORY_QUERY_COUNT_MAX, CR.HISTORY_QUERY_BLAME_LINES_MAX, CR.HISTORY_QUERY_COMPARE_FILES_MAX, CR.HISTORY_QUERY_RANGE_PAIRS_MAX].join('/') + '）')
-  const qCat = CV.vcQueryCatalogOf()
-  check(qCat.length === 10, 'C3 客户端目录恰好十条（实测 ' + qCat.length + ' 条）')
-  let qCatOk = qCat.length === 10
-  qCat.forEach(function (e) {
-    const cap = LH.CAPABILITIES.filter(function (c) { return c.id === e.capId })[0]
-    if (!cap || e.page !== cap.page || e.name !== cap.name || e.command !== cap.command || e.primaryEntry !== cap.primaryEntry) qCatOk = false
-  })
-  check(qCatOk, 'C4 十条的名称 / 页面 / 命令原文 / 主入口逐条回能力账本取（界面不另写一份命令清单）')
-  check(CV.vcQueryEntriesOf('commits').map(function (e) { return e.capId }).join(',') === '3.4,3.6,3.7,3.8,3.10,3.12' && CV.vcQueryEntriesOf('diagnostics').map(function (e) { return e.capId }).join(',') === '3.5,3.9,3.11,3.13', 'C5 按账本的页面归属分组：提交历史页六条（3.4/3.6/3.7/3.8/3.10/3.12）、管理·诊断页四条（3.5/3.9/3.11/3.13）')
-  check(CV.vcQueryEntryOf('blame').diagnostic === true && CV.vcQueryEntryOf('file-history').diagnostic === false && CV.vcQueryEntryOf('没有这种查询') === null, 'C6 单条：诊断页那条标着诊断页来源，提交历史页那条不标，不认识的回 null（不造空壳）')
-  const qIn = CV.vcQueryInputsOf()
-  check(CV.vcQueryInputValueOf(qIn, 'file-history', 'count') === '50' && CV.vcQueryInputValueOf(qIn, 'compare', 'mode') === 'two-dot' && CV.vcQueryInputValueOf(qIn, 'pickaxe', 'mode') === 'occurrence' && CV.vcQueryInputValueOf(qIn, 'describe', 'count') === '', 'C7 输入初值：条数 50、两种下拉各自的初值、没有的字段回空串（不凭空造一个值）')
-  check(qCat.filter(function (e) { return e.limit > 0 }).length === 7 && CV.vcQueryEntryOf('describe').limit === 0 && CV.vcQueryEntryOf('notes').limit === 0 && CV.vcQueryEntryOf('show-file').limit === 0, 'C8 七条有显式条数上限、三条只有一条读数（limit 0，不放假上限）')
-  const qBadCases = [
-    ['file-history', { path: '' }, 'path', 'required-missing'],
-    ['file-history', { path: 'a', count: '不少' }, 'count', 'not-number'],
-    ['blame', { path: 'a', lineStart: '9', lineEnd: '3' }, 'lineEnd', 'range-order'],
-    ['blame', { path: 'a', lineStart: '1', lineEnd: '501' }, 'lineEnd', 'range-span'],
-    ['grep', { pattern: '' }, 'pattern', 'required-missing'],
-    ['compare', { left: 'main' }, 'right', 'required-missing'],
-    ['range-diff', { base: 'main', left: 'a' }, 'right', 'required-missing'],
-    ['show-file', { rev: 'HEAD' }, 'path', 'required-missing'],
-  ]
-  let qBadOk = true
-  const qBadDetail = []
-  qBadCases.forEach(function (c) {
-    const r = CV.vcQueryParamsOf(c[0], c[1])
-    if (!(r.ok === false && r.field === c[2] && r.reason === c[3])) { qBadOk = false; qBadDetail.push(c[0] + ':' + JSON.stringify(r)) }
-  })
-  check(qBadOk, 'C9 本地预检四类错误各指到具体字段（必填没填 / 整数写歪 / 行号颠倒 / 跨度超限；不符的 ' + (qBadDetail.join('；') || '无') + '）')
-  const qGood = {
-    'file-history': { path: 'a', count: '10' }, blame: { path: 'a', lineStart: '1', lineEnd: '2' },
-    grep: { pattern: 'x' }, pickaxe: { text: 'x', mode: 'change' }, compare: { left: 'a', right: 'b' },
-    'range-diff': { base: 'a', left: 'b', right: 'c' }, describe: {}, reflog: { ref: 'HEAD', count: '5' },
-    notes: { rev: 'HEAD' }, 'show-file': { rev: 'HEAD', path: 'a.txt' },
-  }
-  const qWantKeys = { 'file-history': 'count,path', blame: 'lineEnd,lineStart,path', grep: 'pattern', pickaxe: 'mode,text', compare: 'left,right', 'range-diff': 'base,left,right', describe: '', reflog: 'count,ref', notes: 'rev', 'show-file': 'path,rev' }
-  let qGoodOk = true
-  const qGoodDetail = []
-  Object.keys(qGood).forEach(function (kind) {
-    const r = CV.vcQueryParamsOf(kind, qGood[kind])
-    if (!r.ok || Object.keys(r.params).sort().join(',') !== qWantKeys[kind]) { qGoodOk = false; qGoodDetail.push(kind + ':' + JSON.stringify(r)) }
-  })
-  check(qGoodOk, 'C10 十条的合法输入各自拼出宿主要的那份参数（键名与能力目录同源；不符的 ' + (qGoodDetail.join('；') || '无') + '）')
-  check(CV.vcQueryParamsOf('没有这种', {}).ok === false && CV.vcQueryParamsOf('没有这种', {}).reason === 'unknown-kind', 'C11 不认识的查询种类：当场拒（不猜成最近的一条）')
-  check(CV.vcQueryParamsOf('file-history', { path: 'a', count: '10' }).params.count === 10 && CV.vcQueryParamsOf('blame', { path: 'a', lineStart: '1', lineEnd: '2' }).params.lineEnd === 2, 'C12 条数与行号到宿主那一侧已经是数字（不是字符串 "10"）')
-  check(CV.vcQueryEmptyOf('notes', { note: null }) === 'no-note' && CV.vcQueryEmptyOf('file-history', { reason: 'empty', commits: [] }) === 'commits' && CV.vcQueryEmptyOf('compare', { reason: 'same', files: [] }) === 'same' && CV.vcQueryEmptyOf('range-diff', { reason: 'same', pairs: [] }) === 'rangeSame' && CV.vcQueryEmptyOf('show-file', { text: '', binary: false }) === 'content' && CV.vcQueryEmptyOf('reflog', { reason: 'ok', entries: [{}] }) === '', 'C13 空结果的五种说法各按宿主 reason 说（没有提交 / 两边一样 / 两组对照一样 / 没有备注 / 这个版本里这个文件是空的），不猜成「没有历史」')
-  const qTr1 = CV.vcQueryTruncatedOf({ truncated: true, files: [1, 2, 3], total: 9 })
-  const qTr2 = CV.vcQueryTruncatedOf({ truncated: true, pairs: [1], total: 4 })
-  check(!!qTr1 && qTr1.shown === 3 && qTr1.total === 9 && !!qTr2 && qTr2.shown === 1 && qTr2.total === 4 && CV.vcQueryTruncatedOf({ truncated: false, files: [1] }) === null, 'C14 截断读数：给「已显示几条 / 一共几条」，没截断回 null（不把「没截断」画成上限）')
-  check(CV.vcQueryShownOf('file-history', { commits: [1, 2] }) === 2 && CV.vcQueryShownOf('blame', { lines: [1] }) === 1 && CV.vcQueryShownOf('reflog', { entries: [1, 2, 3] }) === 3 && CV.vcQueryShownOf('describe', { text: 'v1' }) === 0, 'C15 清单条数按各类型真读出来的数组算（单条读数的类型算 0 条）')
-  const qShapes = {
-    'file-history': { ok: true, kind: 'file-history', commits: [{}], count: 1 },
-    blame: { ok: true, kind: 'blame', lines: [{}], count: 1 },
-    grep: { ok: true, kind: 'grep', commits: [], count: 0 },
-    pickaxe: { ok: true, kind: 'pickaxe', commits: [], count: 0 },
-    compare: { ok: true, kind: 'compare', files: [], total: 0, truncated: false },
-    'range-diff': { ok: true, kind: 'range-diff', pairs: [], extraLines: [], truncated: false },
-    describe: { ok: true, kind: 'describe', text: 'v1', dirty: false },
-    reflog: { ok: true, kind: 'reflog', entries: [], count: 0 },
-    notes: { ok: true, kind: 'notes', note: null, reason: 'no-note' },
-    'show-file': { ok: true, kind: 'show-file', text: 'x', binary: false },
-  }
-  const qShapeBad = Object.keys(qShapes).filter(function (k) { return CV.vcQueryShapeOk(k, qShapes[k]) !== true })
-  check(qShapeBad.length === 0, 'C16 十类回包的形状判据逐类放行各自的真形状（判红的 ' + (qShapeBad.join(',') || '无') + '）')
-  let qShapeCutOk = true
-  const qShapeCutDetail = []
-  Object.keys(qShapes).forEach(function (k) {
-    const broken = Object.assign({}, qShapes[k])
-    const first = Object.keys(broken).filter(function (f) { return f !== 'ok' && f !== 'kind' })[0]
-    delete broken[first]
-    if (CV.vcQueryShapeOk(k, broken) !== false) { qShapeCutOk = false; qShapeCutDetail.push(k + ' 缺 ' + first) }
-  })
-  check(qShapeCutOk, 'C17 十类回包各缺一个字段都判形状失败（不拿半份数据冒充成功；漏判的 ' + (qShapeCutDetail.join('；') || '无') + '）')
-  const qFailEnv = CV.vcFailureOf({ ok: false, error: { kind: 'exit', message: 'git 说不行' } })
-  check(qFailEnv.kind === 'exit' && qFailEnv.message === 'git 说不行' && CV.vcFailureOf({ ok: true }).kind === 'shape', 'C18 失败归一：真失败信封照原 kind 与原文；ok:true 却缺字段的一律记 shape（与读数层同一个判据）')
+  // ---- C 组：Sidecar 路由契约与共享层上限同源检验（原旧客户端 vcQuery 闭包已随阶段四 #05 退役） ----
+  const vcRoutesSrc = fs.readFileSync(path.join(ROOT, 'src/shared/api-contract/vc-routes.ts'), 'utf8')
+  const vcServiceSrc = fs.readFileSync(path.join(ROOT, 'src/server/services/version-control-service.ts'), 'utf8')
+  check(vcRoutesSrc.indexOf("'/api/v1/vc.history.query': 'handleGitHistoryQuery'") >= 0 && vcServiceSrc.indexOf('VC_ROUTE_HANDLERS') >= 0,
+    'C1 Sidecar 路由契约表与服务层登记了 /api/v1/vc.history.query -> handleGitHistoryQuery')
+  check(CR.HISTORY_QUERY_COUNT_MAX === 200 && CR.HISTORY_QUERY_BLAME_LINES_MAX === 500 && CR.HISTORY_QUERY_COMPARE_FILES_MAX === 2000 && CR.HISTORY_QUERY_RANGE_PAIRS_MAX === 300,
+    'C2 共享层四条查询上限真源数值不变（200/500/2000/300）')
 
   // ---- D 组：宿主电话（真 createVersionControl + 假 subprocess，回路线都按真样本） ----
   const hostMod = await import(pathToFileURL(path.join(ROOT, 'src', 'host', 'versionControl.js')).href)
@@ -551,35 +467,15 @@ async function main() {
   const dFailLogsText = JSON.stringify(dFailRun.logs)
   check(dFailExecBad.length >= 4 && dFailPhoneFails.length >= 4 && dFailLogsText.indexOf('Invalid regular expression') < 0 && dFailLogsText.indexOf('文件 一.txt') < 0, 'D26 失败那一趟逐次落 git.exec（记退出码）与 host.call.fail，只记哈希不记 stderr 原文与路径原文（实测非零退出日志 ' + dFailExecBad.length + ' 行、电话失败日志 ' + dFailPhoneFails.length + ' 行；规格第 8 节字段白名单）')
 
-  // ---- E 组：反证（把本门依赖的判据改坏，原判据必须当场变红） ----
-  const eBaseSrc = queryClientSourceOf(null)
-  const eAntiCases = [
-    {
-      name: '本地必填校验被放行',
-      patch: function (s) { return s.replace("if (f.required && text === '') return bad(f.name, 'required-missing')", "if (false) return bad(f.name, 'required-missing')") },
-      judge: function (v) { const r = v.vcQueryParamsOf('file-history', { path: '' }); return r.ok === false && r.reason === 'required-missing' && r.field === 'path' },
-      what: 'C9',
-    },
-    {
-      name: '回包形状判据放行缺字段',
-      patch: function (s) { return s.replace("if (kind === 'file-history' || kind === 'grep' || kind === 'pickaxe') return Array.isArray(reply.commits) && typeof reply.count === 'number'", "if (kind === 'file-history' || kind === 'grep' || kind === 'pickaxe') return true") },
-      judge: function (v) { return v.vcQueryShapeOk('file-history', { ok: true, kind: 'file-history', commits: [] }) === false && v.vcQueryShapeOk('file-history', { ok: true, kind: 'file-history', commits: [], count: 0 }) === true },
-      what: 'C16/C17',
-    },
-    {
-      name: '截断读数不再判',
-      patch: function (s) { return s.replace("if (!reply || reply.truncated !== true) return null", "return null") },
-      judge: function (v) { const t = v.vcQueryTruncatedOf({ truncated: true, files: [1, 2], total: 5 }); return !!t && t.shown === 2 && t.total === 5 },
-      what: 'C14',
-    },
-  ]
-  eAntiCases.forEach(function (c) {
-    const eBrokenSrc = c.patch(eBaseSrc)
-    check(eBrokenSrc !== eBaseSrc, 'E 反证自证：' + c.name + ' 的改法真的改得到源码')
-    let eBroke = false
-    try { eBroke = c.judge(buildQueryClient(c.patch)) === false } catch (e) { eBroke = false }
-    check(eBroke, 'E 反证：' + c.name + ' 之后 ' + c.what + ' 那条当场变红')
-  })
+  // ---- E 组：共享层反证（把本门依赖的判据改坏，原判据必须当场变红） ----
+  const cmdBaseSrc = fs.readFileSync(path.join(ROOT, 'src/shared/version-control/src/history-query-commands.ts'), 'utf8')
+  const cmdPatched = cmdBaseSrc.replace('if (b - a + 1 > HISTORY_QUERY_BLAME_LINES_MAX)', 'if (false)')
+  check(cmdPatched !== cmdBaseSrc && buildSharedQueryCommands(function () { return cmdPatched }).historyQueryCommandFor('blame', { path: 'a', lineStart: 1, lineEnd: 501 }).ok === true,
+    'E1 反证：把 blame 500 行上限校验拿掉后，超限输入不再被拒')
+  const parserBaseSrc = fs.readFileSync(path.join(ROOT, 'src/shared/version-control/src/parse-history-query.ts'), 'utf8')
+  const parserPatched = parserBaseSrc.replace("if (text.indexOf('\\u0000') >= 0)", 'if (false)')
+  check(parserPatched !== parserBaseSrc && buildSharedQueryParsers(function () { return parserPatched }).parseFileContent('a\u0000b').file.binary === false,
+    'E2 反证：把文件内容 NUL 二进制识别拿掉后，含 NUL 字节的内容不再被判为 binary')
 
   printGateResult(GATE, total, failed)
   process.exit(failed ? 1 : 0)

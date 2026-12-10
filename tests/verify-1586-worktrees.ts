@@ -40,82 +40,36 @@ const codeOnly = (text: string): string => raw(text).replace(/\/\*[\s\S]*?\*\//g
 }).join('\n')
 const FORCE_TOKEN_RE = /['"](?:--force|-f|-ff|--force-with-lease)['"]/
 
-/** 页面 / 处理层 / 数据层 / 宿主叶子 / 挂载点 / 构建登记 / 词表：全部读真源文本，不读产物。 */
+/** 宿主叶子 / 挂载点 / Sidecar 路由与装配 / 词表：全部读真源文本，不读旧客户端闭包与产物。 */
 const SRC = {
-  page: raw(read('src/client/views/versionControl/vcWorktreesPage.ts')),
-  ops: raw(read('src/client/views/versionControl/vcWorktreesOps.ts')),
-  data: raw(read('src/client/views/versionControl/vcWorktreesData.ts')),
   hostLeaf: raw(read('src/host/versionControlWorktrees.ts')),
   host: raw(read('src/host/versionControl.ts')),
   mount: raw(read('src/host/versionControlWorktreesMount.ts')),
-  hostIndex: raw(read('src/host/index.ts')),
-  shell: raw(read('src/client/views/versionControl/vcShellPages.ts')),
-  ui: raw(read('src/client/views/versionControl/vcWorktreesUi.ts')),
-  formOps: raw(read('src/client/views/versionControl/vcWorktreesFormOps.ts')),
-  view: raw(read('src/client/views/versionControl/vcWorktreesView.ts')),
-  formView: raw(read('src/client/views/versionControl/vcWorktreesFormView.ts')),
-  rows: raw(read('src/client/views/versionControl/vcWorktreesRows.ts')),
-  build: raw(read('scripts/build.mts')),
-  entry: raw(read('src/client/index.ts')),
+  vcRoutes: raw(read('src/shared/api-contract/vc-routes.ts')),
+  vcService: raw(read('src/server/services/version-control-service.ts')),
+  assembly: raw(read('src/server/assembly.ts')),
+  webRoutes: raw(read('src/server/http/web-routes.ts')),
   yaml: raw(read('config/copy/vcworktrees.yaml')),
 }
 
 /** 每一条判定：给一份源码表，回「这一组是否真的守住了」。反证靠把它们逐个改坏来验证。 */
 const J = {
-  // 八条能力各有入口，四条行内动作挂在清单行上。
-  entries: (s: any): boolean => ['9.1', '9.2', '9.3', '9.4', '9.5', '9.6', '9.7', '9.8'].every(function (id: string): boolean {
-    return s.page.indexOf("capId: '" + id + "'") >= 0
-  }),
-  rowActions: (s: any): boolean => ["{ capId: '9.4', op: 'remove', row: true },", "{ capId: '9.6', op: 'lock', row: true },", "{ capId: '9.7', op: 'move', row: true },", "{ capId: '9.8', op: 'sparse-list', row: true },"].every(function (t: string): boolean { return s.page.indexOf(t) >= 0 }),
-  // 两条电话：预检与执行，名字与宿主注册一致；界面只走这两条。
-  phones: (s: any): boolean => s.ops.indexOf("check: 'wf.gitWorktreeCheck'") >= 0 && s.ops.indexOf("run: 'wf.gitWorktreeRun'") >= 0 &&
-    s.hostIndex.indexOf("harness.handle('wf.gitWorktreeCheck'") >= 0 && s.hostIndex.indexOf("harness.handle('wf.gitWorktreeRun'") >= 0,
-  // 执行必须带票据、请求号与显式确认；预检与执行都只从 VC_WORKTREE_PHONES 取电话名。
-  runArgs: (s: any): boolean => s.ops.indexOf('confirm: true,') >= 0 && s.ops.indexOf('ticketId: vcWtStr(ticketId)') >= 0 && s.ops.indexOf('requestId: vcWtStr(requestId)') >= 0 &&
-    s.ops.indexOf('call(VC_WORKTREE_PHONES.check') >= 0 && s.ops.indexOf('call(VC_WORKTREE_PHONES.run') >= 0,
+  // 两条电话：预检与执行，名字在 Sidecar 路由契约与挂载点一致，并完成服务层、装配根与 Web 分发器接线。
+  phones: (s: any): boolean =>
+    s.vcRoutes.indexOf("'/api/v1/vc.worktree.check': 'handleGitWorktreeCheck'") >= 0 &&
+    s.vcRoutes.indexOf("'/api/v1/vc.worktree.run': 'handleGitWorktreeRun'") >= 0 &&
+    s.vcService.indexOf('VC_ROUTE_HANDLERS') >= 0 &&
+    s.assembly.indexOf('createVersionControl(') >= 0 &&
+    s.webRoutes.indexOf('buildVcDispatcherEntries') >= 0 &&
+    s.mount.indexOf("'wf.gitWorktreeCheck'") >= 0 &&
+    s.mount.indexOf("'wf.gitWorktreeRun'") >= 0,
   // 长任务走 T05 的通道（wf.gitTask*），工作树这八条是本地短写，一条都不许落过去。
-  noLongTask: (s: any): boolean => codeOnly(s.ops).indexOf('wf.gitTask') < 0 && codeOnly(s.hostLeaf).indexOf('wf.gitTask') < 0 && codeOnly(s.page).indexOf('wf.gitTask') < 0,
-  // 页面与首屏共用同一份片：worktrees 片出清单、version 片出开关。
-  sameSlice: (s: any): boolean => s.data.indexOf("vcFirstScreenSliceOf(reads, 'worktrees')") >= 0 && s.data.indexOf("vcFirstScreenSliceOf(reads, 'version')") >= 0 && s.data.indexOf('switches') >= 0,
-  // 判定只有一个真源：界面与宿主都调共享层的 worktreeJudge。
-  oneJudge: (s: any): boolean => s.data.indexOf('worktreeJudge(op, ctx)') >= 0 && s.hostLeaf.indexOf('worktreeJudge(op, ctx)') >= 0,
-  // 数据层只读快照，不自己发电话（那是首屏聚合的活）。
-  dataNoPhone: (s: any): boolean => s.data.indexOf('wf.git') < 0 && s.data.indexOf('call(') < 0,
-  // 危险动作的确认卡借页面壳的四段固定画法，不自己拼一套。
-  confirmCard: (s: any): boolean => codeOnly(s.page).indexOf('vcShellConfirmCardNode') >= 0 && codeOnly(s.page).indexOf("'data-wt-confirm'") >= 0,
-  // 版本门说明常驻画出来（hidden / degraded 两种），并带替代做法。
-  versionHint: (s: any): boolean => s.page.indexOf("'data-wt-version'") >= 0 && s.page.indexOf('vcWorktreesVersionHintOf') >= 0,
-  // 页面绝不用主入口标记 data-cap-primary（每条能力的唯一主入口由能力行负责，818 逐条数）。
-  noPrimary: (s: any): boolean => codeOnly(s.page).indexOf('data-cap-primary') < 0,
-  // #1904：三条入口按原型 93–97 落到页脚与展开行，旧的能力入口清单与稀疏计划面整块消失。
-  //   判据看的是「新表单真的在画 / 旧计划面真的没了」，不是只看常量还在。
-  forms: (s: any): boolean => s.formView.indexOf('vcWtCreateFormNode') >= 0 && s.formView.indexOf('vcWtMoveFormNode') >= 0 &&
-    s.formView.indexOf('vcWtSparsePanelNode') >= 0 && s.formView.indexOf("'data-wt-create-form': '1'") >= 0 &&
-    s.formView.indexOf("'data-wt-move-form': path") >= 0 && s.formView.indexOf("'data-wt-sparse-form': path") >= 0,
-  oldPlanGone: (s: any): boolean => codeOnly(s.page).indexOf('vcWtEntriesNode') < 0 && codeOnly(s.page).indexOf('vcWtSparsePlanNode') < 0 &&
-    codeOnly(s.view).indexOf('vcWtEntriesNode') < 0 && s.page.indexOf("'data-wt-entry'") < 0 && s.page.indexOf("'data-wt-plan'") < 0,
-  // 表单提交后直接预检并凭票执行：三张表单各自带 auto 标记，runNow 一定存在；三条错误键留在处理层。
-  autoRun: (s: any): boolean => s.formOps.indexOf('auto: true') >= 0 && s.formOps.indexOf('onSuccess') >= 0 &&
-    s.formOps.indexOf('onFailure') >= 0 && s.ops.indexOf('const runNow') >= 0 && s.ops.indexOf('o.auto === true') >= 0 &&
-    ['vc.wt.create.emptyPath', 'vc.wt.create.emptyBranch', 'vc.wt.create.noBranch', 'vc.wt.create.taken'].every(function (k: string): boolean { return s.formOps.indexOf(k) >= 0 }),
-  // 结果条在页脚之后（原型 97 的位置），新建表单在页脚之前（原型 93 的页底浮层）。
-  resultOrder: (s: any): boolean => {
-    const list = s.view.indexOf('Array.prototype.push.apply(kids, vcWtListNodesOf')
-    const create = s.view.indexOf("if (ui.create && ui.create.open === true) kids.push(vcWtCreateFormNode")
-    const foot = s.view.indexOf('kids.push(vcWtFootNode')
-    const banner = s.view.indexOf('const banner: any = vcWtResultBannerNode')
-    return list >= 0 && create > list && foot > create && banner > foot && s.formView.indexOf("'data-wt-result': tone") >= 0
-  },
+  noLongTask: (s: any): boolean => codeOnly(s.hostLeaf).indexOf('wf.gitTask') < 0,
   // 宿主叶子只借父文件的 runPinned 起进程，不自己碰 subprocess。
   pinnedOnly: (s: any): boolean => s.hostLeaf.indexOf('runPinned(') >= 0 && s.hostLeaf.indexOf('child_process') < 0 && s.hostLeaf.indexOf('spawn(') < 0,
   // 票据：有上限、有到期、六类过期与变化理由都翻成人话而不是静默重跑。
   ticketFlow: (s: any): boolean => ['TICKET_MAX', 'expiresAtMs', 'ticket-missing', 'ticket-expired', 'worktrees-changed', 'target-changed'].every(function (t: string): boolean { return s.hostLeaf.indexOf(t) >= 0 }),
-  // 页面壳挂载点：只给工作树页加一段，且把读数与处理函数透传下去。
-  shellMount: (s: any): boolean => s.shell.indexOf('#1752') >= 0 && s.shell.indexOf("page === 'worktrees'") >= 0 && s.shell.indexOf('vcWorktreesPageNode(h, t') >= 0 && s.shell.indexOf('reads: opts.reads') >= 0 && s.shell.indexOf('ops: opts.ops') >= 0,
-  // 构建登记：共享层片段一处、客户端三叶按依赖次序各一行。
-  buildReg: (s: any): boolean => s.build.indexOf('shared:vcWorktreeOps (spliced by build)') >= 0 && s.build.indexOf("id: 'vcWorktreesData'") >= 0 && s.build.indexOf("id: 'vcWorktreesOps'") >= 0 && s.build.indexOf("id: 'vcWorktreesPage'") >= 0,
-  entryReg: (s: any): boolean => s.entry.indexOf('shared:vcWorktreeOps') >= 0 && s.entry.indexOf('leaf:vcWorktreesData') >= 0 && s.entry.indexOf('leaf:vcWorktreesOps') >= 0 && s.entry.indexOf('leaf:vcWorktreesPage') >= 0,
-  // 词表：中英两段都得有这些键（理由标识符 / 动作名 / 替代做法）。
+  // 词表：中英两段都得有这些键（理由标识符 / 动作名 / 替代做法 / 三张表单与结果条）。
   words: (s: any): boolean => {
     const at = s.yaml.indexOf('\nen:')
     if (at < 0) return false
@@ -164,7 +118,7 @@ const ROWS: any[] = [rowOf({ path: 'D:/w/repo', display: 'repo', branch: 'main',
 
 async function main(): Promise<void> {
   const mod = await import(pathToFileURL(path.join(ROOT, 'src/shared/version-control/src/worktree-ops.ts')).href)
-  const loc = await import(pathToFileURL(path.join(ROOT, 'src/client/kernel/locale-data.ts')).href)
+  const loc = await import(pathToFileURL(path.join(ROOT, 'src/web/generated/locale-data.ts')).href)
   console.log('工作树页域九八条门禁（#1752：入口与真实动作 / 危险确认 / 版本门 / 一份数据 / 构建挂载 / 反证）')
 
   // ---------- 一、共享动作层：八条能力 → 十个动作 → 真实 argv ----------
@@ -262,7 +216,7 @@ async function main(): Promise<void> {
   check(mod.worktreeSamePathOf('D:/w/x/', 'd:/w/x') === true && mod.worktreeSamePathOf('D:/w/x', 'D:/w/X') === false, '三·7 路径比较只归一盘符大小写与末尾斜杠，其余按原样比（免得把两棵不同的树认成一棵）')
 
   // ---------- 四、宿主电话：真进程只走 runPinned，票据与重验一个不少 ----------
-  for (const name of ['phones', 'runArgs', 'noLongTask', 'pinnedOnly', 'ticketFlow']) check((J as any)[name](SRC), '四·' + name + ' 宿主与处理层的约定守住了（' + name + '）')
+  for (const name of ['phones', 'noLongTask', 'pinnedOnly', 'ticketFlow']) check((J as any)[name](SRC), '四·' + name + ' 宿主与 Sidecar 路由约定守住了（' + name + '）')
   check(SRC.hostLeaf.indexOf('createWorktreePhones') >= 0 && SRC.hostLeaf.indexOf('handleGitWorktreeCheck: handleGitWorktreeCheck') >= 0 && SRC.hostLeaf.indexOf('handleGitWorktreeRun: handleGitWorktreeRun') >= 0, '四·6 宿主叶子导出两条处理函数并原样装配返回（定义了却没装配出去也算缺）')
   check(SRC.host.indexOf('createWorktreesMount(') >= 0 && SRC.host.indexOf('versionControlWorktreesMount.js') >= 0, '四·7 父文件把两条电话的装配壳接进返回对象（父文件只留一行调用，实现搬去同层壳）')
   check(SRC.mount.indexOf("import('./versionControlWorktrees.js')") >= 0 && SRC.mount.indexOf('handleGitWorktreeCheck') >= 0 && SRC.mount.indexOf('handleGitWorktreeRun') >= 0 && SRC.mount.indexOf("'wf.gitWorktreeCheck'") >= 0 && SRC.mount.indexOf("'wf.gitWorktreeRun'") >= 0 && SRC.mount.indexOf('loggedPhone') >= 0, '四·7b 装配壳首次调用时才 import 叶子，两条电话都包上日志再交出去（载入失败回明确失败）')
@@ -329,22 +283,9 @@ async function main(): Promise<void> {
   const mid: any = await runWt(phonesB, capIds[100], 'req-new-100', 'D:/w/repo/.wt/new-100')
   check(second.ok === true && mid.ok === true, '四·10b 第 2 张与第 101 张仍在表里、照常执行（容量若退回 64，这两张早被淘汰）')
 
-  // ---------- 五、界面三层：数据层 / 处理层 / 页面体 ----------
-  for (const name of ['entries', 'rowActions', 'phones', 'runArgs', 'noLongTask', 'sameSlice', 'oneJudge', 'dataNoPhone', 'confirmCard', 'versionHint', 'noPrimary', 'forms', 'oldPlanGone', 'autoRun', 'resultOrder']) check((J as any)[name](SRC), '五·' + name + ' 界面三层的约定守住了（' + name + '）')
-  check(SRC.ops.indexOf("'idle', 'checking', 'plan', 'confirm', 'blocked', 'running', 'done', 'failed'") >= 0, '五·12 处理层的八个状态齐全（预检 / 计划 / 确认 / 拦下 / 执行 / 完成 / 失败各有落点）')
-  check(SRC.ops.indexOf('vcWorktreesActionDecisionOf(model, opName, input)') >= 0, '五·13 发电话之前先按首屏模型判一次（同一判定在界面先拦，不靠宿主兜底）')
-  check(SRC.ops.indexOf('vcReadFirstScreenOnManual') >= 0, '五·14 动作完成后用首屏的手动刷新时机重读同一份片（不另发一条清单电话）')
-  check(SRC.ops.indexOf("kind: 'git-worktree'") >= 0 && SRC.ops.indexOf('host.call.fail') >= 0, '五·15 两条电话的成败都记在既有的 host.call / host.call.fail 上（多一个 git-worktree 种类区分来源）')
-  check(SRC.formView.indexOf('data-wt-create-path') >= 0 && SRC.formView.indexOf('data-wt-create-branch-input') >= 0 && SRC.formView.indexOf('data-wt-move-input') >= 0 && SRC.formView.indexOf("name: 'dirs'") < 0, '五·16 新建表单给了目录与分支两栏、移动表单给了新目录输入框（稀疏目录仍用勾选，不手填）')
-  check(SRC.formView.indexOf('data-wt-sparse-dir') >= 0 && SRC.formView.indexOf('data-wt-sparse-form') >= 0 && SRC.rows.indexOf("'data-wt-sparse-current': path") >= 0, '五·17 稀疏检出在展开行里列出候选目录，保存后常驻「当前规则」一句（不让人盲写）')
-  check(SRC.formView.indexOf("'data-wt-create-error': '1'") >= 0 && SRC.formView.indexOf('wt-form-error') >= 0 && SRC.formView.indexOf('vc.wt.result.tag') >= 0, '五·20 新建表单的错误画在自己的 wt-form-error 里，结果条另有一条来源标记（错误不跳到页底）')
-  check(SRC.rows.indexOf("op: 'move-open'") >= 0 && SRC.rows.indexOf("op: 'sparse-open'") >= 0 && SRC.rows.indexOf('vc.wt.action.sparse-list') >= 0, '五·21 移动与稀疏检出各有一颗行内入口，按钮位置在动作行里（原型 95 / 96）')
-  check(SRC.rows.indexOf("vcWorktreesActionDecisionOf(model, 'move-open', { path: path })") >= 0 && SRC.rows.indexOf("vcWorktreesActionDecisionOf(model, 'move', { path: path })") < 0, '五·21b 行内「移动」按「能不能开表单」判，不拿空的新目录去判（否则按钮一上来就是禁用）')
-  check(SRC.page.indexOf('dirtyCount') >= 0 && SRC.page.indexOf('vc.wt.plan.stashPath') >= 0, '五·18 删脏工作树前把「先贮藏再移除」的路径讲清楚（不传 --force）')
-  check(SRC.page.indexOf("'data-vc-wt-page': '1'") >= 0 && SRC.page.indexOf('data-vc-wt-mode') >= 0 && SRC.page.indexOf('data-vc-wt-state') >= 0, '五·19 页面根节点带页面 / 模式 / 整体状态三个标记（四态与禁用原因都有落点）')
-
-  // ---------- 六、挂载点、构建登记与词表 ----------
-  for (const name of ['shellMount', 'buildReg', 'entryReg', 'words']) check((J as any)[name](SRC), '六·' + name + ' 登记与词表守住了（' + name + '）')
+  // ---------- 五、旧客户端三层渲染检查已随阶段四 #05 退役，由 #02/#04 原生 VC 测试接管 ----------
+  // ---------- 六、Sidecar 路由契约与词表生成物 ----------
+  check(J.words(SRC), '六·words 工作树词表约定守住了')
   const LOCW = loc.L_VCWORKTREES
   const need: string[] = REASONS.map(function (r: string): string { return 'vc.wt.why.' + r })
   const missZh = need.filter(function (k: string): boolean { return !LOCW.zh[k] || String(LOCW.zh[k]).length === 0 })
@@ -369,22 +310,11 @@ async function main(): Promise<void> {
   }
   check(placeholderKeys.every(function (k: string): boolean { return placeholdersOf(String(LOCW.zh[k] || '')) === placeholdersOf(String(LOCW.en[k] || '')) }), '六·9 表单与结果词条的中英占位符一字不差（少一个占位符，切到英文就会把原文里的花括号印出来）')
 
-  // ---------- 七、反证：把每一组的一处故意改坏，对应判据必须当场变红 ----------
+  // ---------- 七、反证：把宿主/Sidecar/词表的一处故意改坏，对应判据必须当场变红 ----------
   const ANTI: any[] = [
-    ['页面删掉 9.7 移动的入口', 'page', function (t: string): string { return t.replace("  { capId: '9.7', op: 'move', row: true },\n", '') }, 'entries'],
-    ['页面偷偷挂一枚 data-cap-primary（主入口标记不许抢）', 'page', function (t: string): string { return t + '\nconst vcWtStolenPrimary = "data-cap-primary"\n' }, 'noPrimary'],
-    ['页面又把旧能力入口清单画回来（同一件事两条路）', 'page', function (t: string): string { return t + '\nconst vcWtEntriesNode = 1\n' }, 'oldPlanGone'],
-    ['视图把新建表单的标记改名（三张表单少一张）', 'formView', function (t: string): string { return t.replace("'data-wt-create-form': '1'", "'data-wt-create-form': '0'") }, 'forms'],
-    ['表单处理层把新建分支的自动执行关掉（又回去等确认卡）', 'formOps', function (t: string): string { return t.split('auto: true').join('auto: false') }, 'autoRun'],
-    ['执行电话改名成 wf.gitTaskStart（落回长任务通道）', 'ops', function (t: string): string { return t.replace("run: 'wf.gitWorktreeRun'", "run: 'wf.gitTaskStart'") }, 'phones'],
-    ['执行时不带显式确认', 'ops', function (t: string): string { return t.replace('confirm: true,', 'confirm: false,') }, 'runArgs'],
-    ['数据层不再读 worktrees 片（另起一份清单）', 'data', function (t: string): string { return t.replace("vcFirstScreenSliceOf(reads, 'worktrees')", "vcFirstScreenSliceOf(reads, 'otherWorktrees')") }, 'sameSlice'],
-    ['数据层不再调共享判定（界面自己判）', 'data', function (t: string): string { return t.replace('worktreeJudge(op, ctx)', 'vcOwnJudge(op, ctx)') }, 'oneJudge'],
-    ['页面不再借壳的四段确认卡（自己拼一句「确定吗」）', 'page', function (t: string): string { return t.split('vcShellConfirmCardNode').join('vcOwnConfirm') }, 'confirmCard'],
+    ['Sidecar 路由契约表删掉工作树执行路由', 'vcRoutes', function (t: string): string { return t.replace("'/api/v1/vc.worktree.run': 'handleGitWorktreeRun'", "'/api/v1/vc.worktree.run': 'handleGitWorktreeBroken'") }, 'phones'],
     ['宿主叶子自己起进程（绕过 runPinned）', 'hostLeaf', function (t: string): string { return t.split('runPinned(').join('spawnGit(') }, 'pinnedOnly'],
     ['宿主不再区分「预检之后清单变了」', 'hostLeaf', function (t: string): string { return t.split("'worktrees-changed'").join("'changed'") }, 'ticketFlow'],
-    ['页面壳删掉工作树页的挂载段', 'shell', function (t: string): string { return t.split("page === 'worktrees'").join("page === 'never'") }, 'shellMount'],
-    ['构建登记里删掉动作层那一叶', 'build', function (t: string): string { return t.replace("shared:vcWorktreeOps (spliced by build)", 'shared:vcNoWorktrees (spliced by build)') }, 'buildReg'],
     ['词表中文段删掉一条判定理由', 'yaml', function (t: string): string { return t.replace('\n  vc.wt.why.ok:', '\n  vc.wt.why.removed:') }, 'words'],
   ]
   for (const a of ANTI) {

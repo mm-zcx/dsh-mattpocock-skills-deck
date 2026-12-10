@@ -117,7 +117,8 @@ check(skipHooksOk(mut1) === false && multiLineOk(mut2) === false, 'B7 反证装�
 const FORM_SOURCE = 'src/host/versionControlCommitForm.ts'
 const MOUNT_SOURCE = 'src/host/versionControlCommitFormMount.ts'
 const HOST_SOURCE = 'src/host/versionControl.ts'
-const INDEX_SOURCE = 'src/host/index.ts'
+const VC_ROUTES_SOURCE = 'src/shared/api-contract/vc-routes.ts'
+const VC_SERVICE_SOURCE = 'src/server/services/version-control-service.ts'
 const CWD = 'C:/repo'
 
 /** 造一个只读电话的宿主替身：记录每次 git 调用的 argv、每次文件解析的路径，按 route 回假结果。 */
@@ -253,7 +254,7 @@ async function formGroup() {
   // C23 源码断言：读电话的叶子不自己起进程；装配线三处都在。
   const formSrc = sourceText(FORM_SOURCE)
   check(!/child_process|spawnSync|execSync/.test(formSrc), 'C23 源码断言：读电话叶子不自己起进程（只走注入的 git 出口）')
-  check(sourceText(HOST_SOURCE).indexOf('createCommitFormMount') >= 0 && sourceText(INDEX_SOURCE).indexOf("harness.handle('wf.gitCommitForm'") >= 0, 'C24 父文件与宿主注册表都已接上 wf.gitCommitForm 电话')
+  check(sourceText(HOST_SOURCE).indexOf('createCommitFormMount') >= 0 && sourceText(VC_ROUTES_SOURCE).indexOf("'/api/v1/vc.commit.form': 'handleGitCommitForm'") >= 0 && sourceText(VC_SERVICE_SOURCE).indexOf('VC_ROUTE_HANDLERS') >= 0, 'C24 父文件与 Sidecar 路由契约都已接上 /api/v1/vc.commit.form -> handleGitCommitForm')
   check(sourceText(MOUNT_SOURCE).indexOf("loggedPhone('wf.gitCommitForm'") >= 0, 'C25 装配壳用同一套 loggedPhone 日志口径包住这条电话')
 }
 
@@ -461,161 +462,8 @@ async function commitGroup() {
   check(!/child_process|spawnSync|execSync/.test(sourceText('src/host/versionControlWrite.ts')), 'E17 源码断言：写层不自己起进程，提交只经安全执行层那一个出口')
 }
 
-// ---------- F 组：客户端提交面板（多行输入 / 签名分开 / 模板 / 确认卡 / 结果贴触发点） ----------
-// 做法与 A 组同一套：把 commit-plan 与 vcCommitPage 两份真源原文拼成闭包求值，再用 react-dom/server
-// 渲成静态 HTML 读外部行为。反证（F11 起）把真源文本改坏，同一套判据必须判红。
-const PAGE_SOURCE = 'src/client/views/versionControl/vcCommitPage.ts'
-// #1877：提交选项四组（形态 / 内容来源 / 说明模板 / 记录方式）住在这份新叶子里，闭包要把它一起拼进来，
-// 否则 vcCommitPageNode 渲染到展开区就 ReferenceError —— 那样测出来的只是「页面画不出来」。
-const OPTIONS_SOURCE = 'src/client/views/versionControl/vcCommitOptions.ts'
-const PAGE_EXPORTS = ['vcCommitPanelOf', 'vcCommitPageNode', 'vcCommitConfirmNode', 'commitBlockKeyOf']
-const React = require('react')
-const renderToStaticMarkup = require('react-dom/server').renderToStaticMarkup
-
-/** 界面词条桩：把键与占位符参数都摊在文本里，断言才能看到「将写入的原文」这类内容。 */
-const tStub = function (key, params) {
-  const extra = (params && typeof params === 'object') ? Object.keys(params).map(function (k) { return k + '=' + String(params[k]) }).join(',') : ''
-  return extra ? String(key) + ' ' + extra : String(key)
-}
-
-/** 把三份真源原文（可先按 patch 改坏）求值成页面模块：反证装置就靠 patch 这个入口。 */
-function evalPage(patch) {
-  let src = stripExports(sourceText(PLAN_SOURCE)) + '\n' + stripExports(sourceText(OPTIONS_SOURCE)) + '\n' + stripExports(sourceText(PAGE_SOURCE))
-  if (patch) src = patch(src)
-  src = toEvalJs(src)
-  // 真实构建里全局提示叶子 Tip 排在所有视图叶子之前；求值闭包要给它一份垫片，否则渲染到提交按钮时会拿到 ReferenceError。
-  const tipStub = 'const Tip = function (props) { return (props && props.children !== undefined) ? props.children : null }\n'
-  const body = tipStub + src + '\nreturn { ' + PAGE_EXPORTS.join(', ') + ', commitPlanOf, commitTrailerOf }\n'
-  return compileFn(['unused'], body)(null)
-}
-
-const PAGE_FORM = {
-  identity: { name: '张三', email: 'z@example.com' },
-  signing: { key: 'ABC123', format: 'ssh', gpgsign: true },
-  template: { configured: true, path: '.gitmessage', text: '模板第一行\n- 模板第二行', problem: '', truncated: false },
-  trailer: 'Signed-off-by: 张三 <z@example.com>',
-  amend: { available: true, short: 'abc1234', subject: '上一条提交', message: '原说明' },
-}
-// #1877：改动页读数要带一份已暂存与一份未暂存（一个已跟踪 + 一个未跟踪），
-// 「一起提交」的份数只数已跟踪那一行 —— 未跟踪的新文件不在 git commit -a 的范围里。
-const PAGE_CHANGES = {
-  counts: { staged: 1, unstaged: 1, untracked: 1, conflicts: 0 },
-  files: {
-    staged: [{ path: 'a.txt' }],
-    unstaged: [{ path: 'b.txt', change: 'modified', untracked: false }, { path: 'new.txt', change: 'untracked', untracked: true }],
-  },
-}
-
-function pageUi(over) {
-  const commit = Object.assign({
-    plan: { mode: 'staged', all: false, target: '', skipHooks: false, sign: false, signoff: false },
-    message: '标题\n\n正文第一段', state: 'idle', form: PAGE_FORM,
-    decision: null, result: null, confirm: null, formProblem: '', menuOpen: false, templateApplied: false,
-  }, over || {})
-  return { commit: commit }
-}
-
-function renderPanel(ui, module) {
-  const M = module || PAGE
-  return renderToStaticMarkup(M.vcCommitPageNode(React.createElement, tStub, { ui: ui, changes: PAGE_CHANGES }))
-}
-
-const countOf = function (html, token) { return html.split(token).length - 1 }
-/** 读出 HTML 里某个属性的全部取值（按出现次序）：形态按钮、能力编号这类「逐个元素」的判据用它。 */
-const attrValuesOf = function (html, attr) {
-  const out = []
-  const re = new RegExp(attr + '="([^"]*)"', 'g')
-  let hit = re.exec(html)
-  while (hit) { out.push(hit[1]); hit = re.exec(html) }
-  return out
-}
-
-/** F2 的判据本体：说明输入必须是多行 textarea（反证会把 textarea 改回单行 input）。 */
-const multiLineOkUi = function (html) {
-  return /<textarea[^>]*data-vc-commit-msg="1"/.test(html) && !/<input[^>]*data-vc-commit-msg="1"/.test(html)
-}
-/** F3 的判据本体：签名提交与追加签名行各占一枚 2.6 勾选框（反证会把其中一枚挂到 2.5）。 */
-const signSplitOk = function (html) {
-  return countOf(html, 'data-cap-control="2.6"') === 2 && countOf(html, 'data-cap-control="2.5"') === 1 &&
-    html.indexOf('data-vc-commit-opt="sign"') >= 0 && html.indexOf('data-vc-commit-opt="signoff"') >= 0
-}
-/** F5 的判据本体：八条能力恰好十颗控件（反证会把内容来源的编号挪走，让 2.1 变成两颗）。 */
-const capCountsOk = function (html) {
-  const counts = {}
-  ;['2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.7', '2.8'].forEach(function (cap) { counts[cap] = countOf(html, 'data-cap-control="' + cap + '"') })
-  return counts['2.1'] === 1 && counts['2.2'] === 1 && counts['2.3'] === 1 && counts['2.4'] === 2 &&
-    counts['2.5'] === 1 && counts['2.6'] === 2 && counts['2.7'] === 1 && counts['2.8'] === 1
-}
-/** F6 的判据本体：确认卡固定四段（反证会删掉可逆性与恢复路径那一段）。 */
-const confirmSegsOk = function (html) {
-  return ['what', 'wont', 'reversible', 'verb'].every(function (seg) { return html.indexOf('data-vc-commit-seg="' + seg + '"') >= 0 })
-}
-
-const PAGE = evalPage(null)
-
-function pageGroup() {
-  const html = renderPanel(pageUi())
-  check(html.indexOf('data-vc-commit-panel="1"') >= 0 && html.indexOf('data-vc-page="changes"') >= 0, 'F1 提交面板挂在改动页上：面板根节点带 data-vc-commit-panel 与 data-vc-page=changes')
-  check(multiLineOkUi(html), 'F2 2.7 提交说明是面板内多行输入框（textarea，rows=2），不是单行输入框，也没有把用户推给外部编辑器')
-  check(html.indexOf('正文第一段') >= 0, 'F2b 多行说明的换行内容原样出现在 textarea 的值里（长文与换行不被压成一行）')
-  check(signSplitOk(html), 'F3 2.6 签名提交（sign）与追加签名行（signoff）是两枚独立开关，各自 data-cap-control=2.6；2.5 跳过提交钩子单独一枚（三件事不合并）')
-  check(html.indexOf('data-vc-commit-template="1"') >= 0 && html.indexOf('data-cap-control="2.8"') >= 0 && html.indexOf('vc.commit.templateHint path=.gitmessage') >= 0, 'F4 2.8 套用提交说明模板：链接在提交选项的「提交说明」一组里，旁边写明模板来自哪个配置项')
-  check(html.indexOf('data-vc-commit-opt="signoff"') >= 0 && html.indexOf('Signed-off-by: 张三') >= 0, 'F4b 2.6 追加签名行的原文写在开关的后果里（悬停与读屏都能拿到「将写入这一行」，确认之前就能核对）')
-  check(capCountsOk(html), 'F5 八条能力各自恰好一个主入口：2.1 提交按钮、2.2 内容来源开关、2.3 / 2.4 形态按钮、2.5 / 2.6 三个记录方式、2.7 说明输入、2.8 模板链接，共 10 个 data-cap-control')
-  // #1877：内容来源（2.2）从「第五种形态」挪成独立开关；形态只剩四种，按钮上的字与原型一致。
-  const modes = attrValuesOf(html, 'data-vc-commit-mode')
-  const allTag = (/<button[^>]*data-vc-commit-all="1"[^>]*>/.exec(html) || [''])[0]
-  const allSwitch = allTag !== '' && allTag.indexOf('role="switch"') >= 0 && allTag.indexOf('aria-checked="false"') >= 0
-  check(modes.join(',') === 'staged,amend,fixup,squash' && allSwitch, 'F5b 提交形态只有四种（新提交 / 修订上一条 / fixup / squash）、内容来源是另一颗独立开关（aria-checked=false）：-a 不再冒充一种形态')
-  check(html.indexOf('data-vc-commit-options="1"') >= 0 && html.indexOf('aria-expanded="false"') >= 0 && html.indexOf('commit-split') >= 0 && html.indexOf('commit-options-caret') >= 0, 'F5c 提交选项的入口是贴在提交按钮右侧的一枚箭头（commit-split 里、默认 aria-expanded=false），不占一行')
-  check(html.indexOf('data-vc-commit-menu="closed"') >= 0 && /<div[^>]*commit-options[^>]*hidden/.test(html), 'F5d 提交选项默认收起：浮层带 hidden，控件留在页面里（收起不等于丢入口）')
-  const openHtml = renderPanel(pageUi({ menuOpen: true }))
-  check(openHtml.indexOf('data-vc-commit-menu="open"') >= 0 && !/<div[^>]*commit-options[^>]*hidden/.test(openHtml), 'F5e 点开箭头后浮层展开（data-vc-commit-menu=open、hidden 去掉）')
-
-  const confirmHtml = renderPanel(pageUi({ confirm: {} }))
-  check(confirmSegsOk(confirmHtml) && confirmHtml.indexOf('data-focus-default="cancel"') >= 0 && confirmHtml.indexOf('data-vc-commit-confirm="1"') >= 0, 'F6 危险动作的确认卡贴面板内（不是居中模态）：四段「会动什么/不会动什么/可逆性与恢复路径/动词写后果」齐全，默认焦点在取消')
-  check(confirmHtml.indexOf('data-vc-commit-confirm-trailer') >= 0 && confirmHtml.indexOf('data-vc-commit-confirm-msg') >= 0, 'F6b 确认卡显示将写入的签名行与提交说明原文（提交前能核对到底写什么）')
-
-  const okHtml = renderPanel(pageUi({ result: { state: 'ok', ms: 12, cmd: 'commit' } }))
-  const okIdx = okHtml.indexOf('data-vc-commit-result="ok"')
-  const okRoot = okHtml.indexOf('data-vc-commit-panel="1"')
-  const okCount = okHtml.indexOf('data-vc-staged-count')
-  check(okRoot >= 0 && okIdx > okRoot && okCount > okIdx, 'F7 成功回执贴在提交区顶部（原型 composer 的第一块）：结果节点在本面板里、排在已暂存计数之前，不是全局横幅')
-
-  const failHtml = renderPanel(pageUi({ result: { state: 'fail', reason: 'signing-failed', message: 'gpg: signing failed', hint: '检查签名配置', ms: 3 } }))
-  check(failHtml.indexOf('data-vc-commit-result="fail"') >= 0 && failHtml.indexOf('role="alert"') >= 0 && failHtml.indexOf('vc.block.signingFailed') >= 0 && failHtml.indexOf('gpg: signing failed') >= 0, 'F8 失败回执也贴触发点：分类词条（signing-failed 那一族）与 git 原话一起显示，读屏用 role=alert')
-
-  // #1877 原型：fixup / squash 的说明由面板按前缀自动写成，输入框换成一行只读说明。
-  const fixHtml = renderPanel(pageUi({ plan: { mode: 'fixup', all: false, target: '', skipHooks: false, sign: false, signoff: false } }))
-  check(fixHtml.indexOf('data-vc-commit-auto="fixup"') >= 0 && fixHtml.indexOf('fixup! 上一条提交') >= 0 && fixHtml.indexOf('data-vc-commit-msg') < 0, 'F9 2.4 fixup 形态：说明自动写成 fixup! <上一条提交的主题>，输入框换成只读说明（人不该手写这条说明）')
-  const squashHtml = renderPanel(pageUi({ plan: { mode: 'squash', all: false, target: '', skipHooks: false, sign: false, signoff: false } }))
-  check(squashHtml.indexOf('data-vc-commit-auto="squash"') >= 0 && squashHtml.indexOf('squash! 上一条提交') >= 0, 'F9b 2.4 squash 形态：自动说明是 squash! <上一条提交的主题>（变基时与上一条并成一条）')
-
-  const noHeadHtml = renderPanel(pageUi({ form: Object.assign({}, PAGE_FORM, { amend: { available: false, short: '', subject: '', message: '' } }), plan: { mode: 'amend', all: false, target: '', skipHooks: false, sign: false, signoff: false } }))
-  check(noHeadHtml.indexOf('data-cap-why="vc.block.nothingToAmend"') >= 0 && /<button[^>]*data-vc-commit-mode="amend"[^>]*disabled/.test(noHeadHtml) && noHeadHtml.indexOf('data-vc-commit-submit-tip') >= 0, 'F10 2.3 分支还没有任何提交时：修订按钮禁用，理由挂在按钮上，提交按钮一并给出同一条原因')
-  const noHeadFixup = renderPanel(pageUi({ form: Object.assign({}, PAGE_FORM, { amend: { available: false, short: '', subject: '', message: '' } }), plan: { mode: 'fixup', all: false, target: '', skipHooks: false, sign: false, signoff: false } }))
-  check(noHeadFixup.indexOf('vc.block.nothingToAmend') >= 0 && noHeadFixup.indexOf('vc.block.needCommitTarget') < 0, 'F10b 2.4 没有上一条提交时：理由说「没有可以修订的提交」，不再说「先选一条要吸收进去的提交」（原型已把吸收目标固定为上一条）')
-  // 空仓库里第一条提交不能被「没有上一条提交」挡住：那条理由只属于修订与吸收提交。
-  const noHeadNew = renderPanel(pageUi({ form: Object.assign({}, PAGE_FORM, { amend: { available: false, short: '', subject: '', message: '' } }) }))
-  const noHeadNewBtn = (/<button[^>]*data-vc-commit-submit="1"[^>]*>/.exec(noHeadNew) || [''])[0]
-  check(noHeadNewBtn !== '' && !/(?:^|\s)disabled(?:="")?(?:\s|>)/.test(noHeadNewBtn) && noHeadNew.indexOf('data-vc-commit-submit-tip') < 0, 'F10c 分支还没有提交时「新提交」照样能提交（没有上一条提交只挡住修订 / fixup / squash 三颗按钮，不挡第一条提交）')
-  // 2.2 没有可一起提交的改动时，原因写在「内容来源」那一组的常驻说明里，不只在悬停提示里。
-  const noTrackedHtml = renderToStaticMarkup(PAGE.vcCommitPageNode(React.createElement, tStub, { ui: pageUi(), changes: { counts: { staged: 1, unstaged: 0, untracked: 0, conflicts: 0 }, files: { staged: [{ path: 'a.txt' }], unstaged: [] } } }))
-  check(noTrackedHtml.indexOf('vc.commit.content.allTrackedEmpty') >= 0, 'F5f 2.2 工作区没有未暂存改动时，「内容来源」那一组常驻写着「没有未暂存的改动可以加进来」（不把原因只藏在悬停里）')
-  const amendResult = renderPanel(pageUi({ plan: { mode: 'staged', all: false, target: '', skipHooks: false, sign: false, signoff: false }, result: { state: 'ok', mode: 'amend', ms: 5, cmd: 'commit', headAfter: 'abcdef1234567' } }))
-  check(amendResult.indexOf('vc.commit.result.okAmend') >= 0 && amendResult.indexOf('vc.commit.result.headShort oid=abcdef1') >= 0, 'F7b 回执按「刚才那一下的形态」写：修订成功后说明是「已修订上一条提交」，并写出新的提交短号（成功后形态已归零，不能拿当前形态冒充）')
-
-  // F11–F14 反证：把真源文本改坏，上面同一套判据必须判红（证明这扇门禁会咬，不是永远绿）。
-  const broken1 = evalPage(function (s) { return s.replace("h('textarea'", "h('input'") })
-  check(multiLineOkUi(renderPanel(pageUi(), broken1)) === false, 'F11 反证：把多行 textarea 改回单行 input，F2 同一套判据判红（多行输入不是摆设）')
-  const broken2 = evalPage(function (s) { return s.replace("{ key: 'signoff', cap: '2.6',", "{ key: 'signoff', cap: '2.5',") })
-  check(signSplitOk(renderPanel(pageUi(), broken2)) === false, 'F12 反证：把追加签名行的能力标号挂到 2.5 上，F3 同一套判据判红（签名与追加签名行不许混成一条）')
-  const broken3 = evalPage(function (s) { return s.replace(/\s*\{ seg: 'reversible'[^\n]*\n/, '\n') })
-  check(confirmSegsOk(renderPanel(pageUi({ confirm: {} }), broken3)) === false, 'F13 反证：删掉确认卡的可逆性与恢复路径那一段，F6 同一套判据判红（四段少一段就挡住）')
-  // #1877：内容来源的编号从 2.2 挪到 2.1，会让 2.1 变成两颗、2.2 一颗不剩 —— F5 必须判红。
-  const broken4 = evalPage(function (s) { return s.replace("key: 'all', label: t('vc.commit.content.allTracked'), cap: '2.2',", "key: 'all', label: t('vc.commit.content.allTracked'), cap: '2.1',") })
-  check(capCountsOk(renderPanel(pageUi(), broken4)) === false, 'F14 反证：把内容来源开关的能力标号改成 2.1，F5 同一套判据判红（形态与内容来源各有各的编号）')
-}
+// 原 F 组（旧 src/client/views/versionControl/vcCommitPage.ts 与 vcCommitOptions.ts 闭包 DOM 渲染）
+// 已随阶段四 #05 删除 src/client/ 退役，由 #02/#04 原生前端 VC 测试接管。
 
 // C 组起是异步的（要真的拨宿主电话、等回包）：汇总与 GATE-RESULT 等它们跑完再打。
 main().catch(function (e) { console.error('门禁执行异常：' + String((e && e.stack) || e)); process.exit(1) })
@@ -623,7 +471,6 @@ main().catch(function (e) { console.error('门禁执行异常：' + String((e &&
 async function main() {
   await formGroup()
   await commitGroup()
-  pageGroup()
   console.log('')
   console.log('汇总：' + total + ' 条断言，' + failed + ' 条失败')
   printGateResult(GATE, total, failed)

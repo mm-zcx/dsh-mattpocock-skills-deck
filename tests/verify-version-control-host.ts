@@ -599,26 +599,30 @@ async function main() {
   const wins = await basisOf(reflogWinsRoute, { statMs: { 'refs/remotes/origin/main': CF.loose.looseRefMtimeMs } })
   check(wins.ok && wins.basisMs === Date.parse('2026-09-29T08:30:00+08:00'), '两条路都有时以 reflog 末条时间为准（那是这个引用真被写入的时刻）')
 
-  // ---------- 电话注册表：源码里写下的每一条 wf.* 都要活着出现在转译产物里（#1860 真机抓到的漏注册） ----------
-  // 2026-11-04 真机：贮藏页「查看内容」一律回 unknown endpoint: gitStash。查下来是宿主入口那一行写成了
-  //   `... handleGitUndoWrite(args) }) // #1748 …` —— 少一个分号、又用行注释收尾，于是同一物理行里它后面的
-  //   十几条注册（工作树、改动页、贮藏、分支、同步、冲突、诊断、维护、平台、历史改写、子模块、变基、迁移）
-  //   全被注释吞掉：源码里看着都在、编译器眼里一条不剩。静态读源码的判据抓不住这类，必须看转译产物。
-  //   判据：源码里每一处 harness.handle('wf.X' 的 X，都要在转译产物里以完整字符串出现。
-  const hostEntrySrc = readText('src/host/index.ts')
-  const handleNames = Array.from(hostEntrySrc.matchAll(/harness\.handle\('([^']+)'/g)).map((m) => m[1])
-  const hostEntryOut = require('esbuild').transformSync(hostEntrySrc, { loader: 'ts', target: 'es2020' }).code
-  // 认「注册调用本身」，不是裸名字：名字只出现在注释或文档字符串里时，裸名字也会命中，判据会假绿。
-  const registeredIn = (out, n) => out.indexOf('harness.handle("' + n + '"') >= 0 || out.indexOf("harness.handle('" + n + "'") >= 0
-  const swallowed = handleNames.filter((n) => !registeredIn(hostEntryOut, n))
-  check(handleNames.length > 60 && swallowed.length === 0, '电话注册表：源码里 ' + handleNames.length + ' 条 wf.* 电话全部活着进了转译产物（被吞掉的：' + (swallowed.join('、') || '无') + '）')
-  check(swallowed.indexOf('wf.gitStash') < 0 && handleNames.indexOf('wf.gitStash') >= 0, 'wf.gitStash 在注册名单里且没有被注释吞掉（真机那一轮就是它回 unknown endpoint）')
-  // 反证：把那一处改回「少分号 + 行注释」的原样，同一套判据必须当场判红。
-  const brokenEntrySrc = hostEntrySrc.replace('}); /* #1748', '}) // #1748')
-  const brokenOut = require('esbuild').transformSync(brokenEntrySrc, { loader: 'ts', target: 'es2020' }).code
-  const brokenSwallowed = handleNames.filter((n) => !registeredIn(brokenOut, n))
-  check(brokenEntrySrc !== hostEntrySrc && brokenSwallowed.indexOf('wf.gitStash') >= 0,
-    '反证：把那一处改回「少分号 + 行注释」，wf.gitStash 立刻从转译产物里消失（这条判据抓得住这类漏注册）')
+  // ---------- 路由与宿主方法注册表：源码里写下的每一条 /api/v1/vc.* 都要活着出现在转译产物里（#1860 防漏注册 + 阶段四 Sidecar 契约适配） ----------
+  // 2026-11-04 真机曾发生行注释吞掉后续注册的事故；阶段四起真源已收敛至 src/shared/api-contract/vc-routes.ts 与 Sidecar 服务层。
+  // 判据：vc-routes.ts 里声明的每一条 '/api/v1/vc.*' 路由及对应 handleGit* 方法，都必须在 esbuild 转译产物中完整存活，且接入 version-control-service / web-routes / assembly。
+  const vcRoutesSrc = readText('src/shared/api-contract/vc-routes.ts')
+  const vcServiceSrc = readText('src/server/services/version-control-service.ts')
+  const webRoutesSrc = readText('src/server/http/web-routes.ts')
+  const assemblySrc = readText('src/server/assembly.ts')
+  const routeNames = Array.from(vcRoutesSrc.matchAll(/'(\/api\/v1\/vc\.[^']+)':\s*'(handleGit[^']+)'/g)).map((m) => [m[1], m[2]])
+  const vcRoutesOut = require('esbuild').transformSync(vcRoutesSrc, { loader: 'ts', target: 'es2020', minifyWhitespace: true }).code
+  const routeRegisteredIn = (out, routePath, handlerName) =>
+    (out.indexOf('"' + routePath + '":"' + handlerName + '"') >= 0 ||
+      out.indexOf('"' + routePath + '": "' + handlerName + '"') >= 0 ||
+      out.indexOf("'" + routePath + "': '" + handlerName + "'") >= 0)
+  const swallowed = routeNames.filter(([r, h]) => !routeRegisteredIn(vcRoutesOut, r, h)).map(([r]) => r)
+  check(routeNames.length === 69 && swallowed.length === 0, '路由注册表：源码里 ' + routeNames.length + ' 条 /api/v1/vc.* -> handleGit* 全部活着进了转译产物（被吞掉的：' + (swallowed.join('、') || '无') + '）')
+  check(swallowed.indexOf('/api/v1/vc.stash.write') < 0 && routeNames.some(([r, h]) => r === '/api/v1/vc.stash.write' && h === 'handleGitStash'), '/api/v1/vc.stash.write -> handleGitStash 在路由契约里且没有被注释吞掉')
+  check(vcServiceSrc.indexOf('VC_ROUTE_HANDLERS') >= 0 && vcServiceSrc.indexOf('assembly.getVersionControl()') >= 0 && webRoutesSrc.indexOf('buildVcDispatcherEntries') >= 0 && assemblySrc.indexOf('createVersionControl(versionControlDeps)') >= 0,
+    'Sidecar 装配接线：assembly.getVersionControl() -> version-control-service -> web-routes 全部打通')
+  // 反证：模拟行注释吞掉 '/api/v1/vc.stash.write' 那一行，同一套判据必须当场判红。
+  const brokenRoutesSrc = vcRoutesSrc.replace("  '/api/v1/vc.stash.write': 'handleGitStash',", "  // '/api/v1/vc.stash.write': 'handleGitStash',")
+  const brokenOut = require('esbuild').transformSync(brokenRoutesSrc, { loader: 'ts', target: 'es2020', minifyWhitespace: true }).code
+  const brokenSwallowed = routeNames.filter(([r, h]) => !routeRegisteredIn(brokenOut, r, h)).map(([r]) => r)
+  check(brokenRoutesSrc !== vcRoutesSrc && brokenSwallowed.indexOf('/api/v1/vc.stash.write') >= 0,
+    '反证：把 /api/v1/vc.stash.write 吞进注释后立刻从转译产物里消失（这条判据抓得住这类漏注册）')
 
   console.log(failed ? '\n存在失败 — verify-version-control-host 未通过' : '\n全部通过 — 宿主取数层门禁生效（' + total + ' 项断言）')
   process.exit(failed ? 1 : 0)

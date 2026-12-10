@@ -327,25 +327,20 @@ async function main(): Promise<void> {
   check(repoRun.ok === false && repoRun.error.reason === 'stale-repo' && startedCount(leaf) === 0, 'H42 换了一个仓库用同一张票：拒绝，零任务')
   check(repoRun.error && typeof repoRun.error.kind === 'string' && typeof repoRun.error.message === 'string' && typeof repoRun.error.reason === 'string', 'H43 拒绝信封始终是 {kind, message, reason} 三段')
 
-  console.log('R 组：登记点（宿主、客户端、构建、页面壳、词表与电话条数）')
+  console.log('R 组：Sidecar 路由契约、服务装配、宿主挂载与词表')
   const readText = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8')
-  const hostIndex = readText('src/host/index.ts')
-  check(hostIndex.indexOf("'wf.gitMigrateCheck'") >= 0 && hostIndex.indexOf("'wf.gitMigrateWrite'") >= 0, 'R1 宿主入口注册了两条迁移电话')
-  const clientData = readText('src/client/views/versionControl/vcMigrateData.ts')
-  check(clientData.indexOf("check: 'wf.gitMigrateCheck'") >= 0 && clientData.indexOf("write: 'wf.gitMigrateWrite'") >= 0, 'R2 客户端电话表与宿主同一个名字')
-  const buildSrc = readText('scripts/build.mts')
-  check(buildSrc.indexOf('shared:vcMigrateActions') >= 0 && buildSrc.indexOf('vcMigrateData') >= 0 && buildSrc.indexOf('vcMigratePage') >= 0, 'R3 构建清单登记了共享拼接与两张客户端叶子')
-  const clientIndex = readText('src/client/index.ts')
-  check(clientIndex.indexOf('leaf:vcMigrateData') >= 0 && clientIndex.indexOf('leaf:vcMigratePage') >= 0 && clientIndex.indexOf('shared:vcMigrateActions') >= 0, 'R4 客户端入口的拼接标记与构建清单同序同项')
-  const shellPages = readText('src/client/views/versionControl/vcShellPages.ts')
-  check(shellPages.indexOf('vcMigratePageNode') >= 0 && shellPages.indexOf("page === 'migrate'") >= 0, 'R5 页面壳把迁移页正文挂进 migrate 分区，没有另开一层')
+  const vcRoutes = readText('src/shared/api-contract/vc-routes.ts')
+  const vcService = readText('src/server/services/version-control-service.ts')
+  const assembly = readText('src/server/assembly.ts')
+  const hostVc = readText('src/host/versionControl.ts')
+  const mount = readText('src/host/versionControlMigrateMount.ts')
+  check(vcRoutes.indexOf("'/api/v1/vc.migrate.check': 'handleGitMigrateCheck'") >= 0 && vcRoutes.indexOf("'/api/v1/vc.migrate.write': 'handleGitMigrateWrite'") >= 0, 'R1 Sidecar 路由契约注册了两条迁移路由')
+  check(vcService.indexOf('VC_ROUTE_HANDLERS') >= 0 && assembly.indexOf('createVersionControl(') >= 0, 'R2 Sidecar 服务与唯一装配点接入迁移宿主实现')
+  check(hostVc.indexOf('createMigrateMount') >= 0 && mount.indexOf("'wf.gitMigrateCheck'") >= 0 && mount.indexOf("'wf.gitMigrateWrite'") >= 0, 'R3 宿主父装配与迁移挂载壳登记两条日志化电话')
   const copy = readText('config/copy/vcshell.yaml')
-  check(copy.indexOf('vc.migrate.action.fastImport') >= 0 && copy.indexOf('vc.migrate.confirmLabel') >= 0, 'R6 界面文字走词表，键名成对存在')
-  const settings = readText('tests/verify-settings-phones.ts')
-  // 电话总数随并行票一起涨，所以这格不写死历史数字：从宿主入口数真实注册条数，再要求电话表里的期望数与它一致，并确认本票两条在表里。
-  const phoneCount = (hostIndex.match(/harness\.handle\(/g) || []).length
-  const declaredPhones = (settings.match(/check\(nPhones === (\d+),/) || [])[1]
-  check(declaredPhones !== undefined && Number(declaredPhones) === phoneCount && settings.indexOf('wf.gitMigrateCheck') >= 0 && settings.indexOf('wf.gitMigrateWrite') >= 0, 'R7 宿主电话表与本票两条同名同数（当前 ' + phoneCount + ' 条；写死旧数字会被并行票误伤）')
+  check(copy.indexOf('vc.migrate.action.fastImport') >= 0 && copy.indexOf('vc.migrate.confirmLabel') >= 0, 'R4 界面文字走词表，键名成对存在')
+  const routeCount = (vcRoutes.match(/\/api\/v1\/vc\.[a-zA-Z0-9.]+':\s*'handleGit/g) || []).length
+  check(routeCount === 69, 'R5 Sidecar 路由契约表覆盖全部 69 条 VC 路由（含本票两条，实得 ' + routeCount + ' 条）')
 
   printGateResult(GATE, total, failed ? 1 : 0)
   if (failed) process.exit(1)

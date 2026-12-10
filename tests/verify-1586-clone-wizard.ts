@@ -2,16 +2,17 @@
 // 门禁归属: src/shared/version-control/src/clone-options.ts
 // 门禁归属: src/shared/version-control/src/clone-ticket.ts
 // 门禁归属: src/host/versionControlClone.ts
-// 门禁归属: src/client/views/versionControl/vcClonePage.ts
+// 门禁归属: src/shared/api-contract/vc-routes.ts
 //
 // 守什么：克隆向导走到「真克隆」这一层，三条票面口径一条都不能少：
 //   1) 目标目录必须为空或不存在，非空/是文件/读不出来一律拒绝并给原因；
 //   2) 深度、分支、子模块、离线四项可配，离线只接受本机路径与 .bundle，离线下本机路径硬链接只是警告；
-//   3) 写动作走三段式（预检 wf.gitCloneCheck 签 120 秒票 → 凭票执行 wf.gitCloneWrite），
+//   3) 写动作走三段式（预检 /api/v1/vc.clone.check 签 120 秒票 → 凭票执行 /api/v1/vc.clone.write），
 //      伪造票 / 过期票 / 换动作 / 目标变了四种情况零进程拒绝；同一 requestId 重放只执行一次；
 //      真克隆交给 T05 长任务通道（取消后残留说明与清理入口来自那条通道与本页）。
-// 五组断言：A 共享选项口径、B 票据与计划摘要、C 长任务 argv、D 客户端数据层与界面、
-//   E 真宿主假路由（预检 → 凭票执行 → 清理），F 反证组（改坏一处必须变红）。
+// 注：原 D 组旧客户端 DOM 闭包（src/client/views/versionControl/vcClonePage.ts）随阶段四 #05 退役，由 #02/#04 原生 VC 测试接管。
+// 断言：A 共享选项口径、B 票据与计划摘要、C 长任务 argv、
+//   E 真宿主假路由（预检 → 凭票执行 → 清理）与 Sidecar 路由登记，F 共享层反证组（改坏一处必须变红）。
 //
 // 用法：node --import ./scripts/ts-hook.mts tests/verify-1586-clone-wizard.ts
 const fs = require('fs')
@@ -19,7 +20,6 @@ const fsp = require('node:fs/promises')
 const os = require('node:os')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
-const { compileFn } = require('./lib/eval-probe.ts')
 const { printGateResult } = require('./lib/gate-result.ts')
 const { sourceText } = require('./lib/source-text.ts')
 const { TRANSPILE_OPTIONS } = require('../scripts/lib/transpile-unit.mts')
@@ -42,24 +42,14 @@ function check(ok, msg) {
 }
 function mkTmp(tag) { return fs.mkdtempSync(path.join(os.tmpdir(), 'dsws1756-' + tag + '-')) }
 
-// ---------- 客户端闭包：共享选项/票据 + 克隆页叶子 ----------
-const CLIENT_FILES = [
-  'src/shared/version-control/src/clone-options.ts',
-  'src/shared/version-control/src/clone-ticket.ts',
-  'src/client/views/versionControl/vcClonePage.ts',
-]
-const CLIENT_EXPORTS = ['VC_CLONE_PAGE_SOURCE', 'VC_CLONE_PHONES', 'VC_CLONE_FORM_DEFAULT', 'VC_CLONE_STEPS', 'VC_CLONE_REASON_KEYS',
-  'vcCloneRequestIdOf', 'vcCloneFormOf', 'vcCloneCheckArgsOf', 'vcCloneWriteArgsOf', 'vcCloneCleanupCheckArgsOf', 'vcCloneCleanupWriteArgsOf',
-  'vcCloneCallOf', 'vcCloneTicketOf', 'vcCloneSceneOf', 'vcCloneDecisionOf', 'vcCloneReasonOf', 'vcCloneReplyKindOf', 'vcCloneTaskOf',
-  'vcCloneProgressOf', 'vcCloneResidualOf', 'vcCloneTaskEndedOf', 'vcClonePageNode', 'VC_CLONE_PAGE_HINT']
 const stripExports = (s) => s.replace(/^(\s*)export\s+/gm, '$1')
 const toEvalJs = (code) => require('esbuild').transformSync(code, TRANSPILE_OPTIONS).code
-function buildClient(patch, React) {
-  const raw = CLIENT_FILES.map(function (f) { return stripExports(sourceText(f)) }).join('\n')
+function buildSharedClone(patch) {
+  const raw = stripExports(sourceText('src/shared/version-control/src/clone-options.ts')) + '\n' +
+    stripExports(sourceText('src/shared/version-control/src/clone-ticket.ts'))
   const patched = patch ? patch(raw) : raw
-  const body = toEvalJs(patched) + '\nreturn { ' + CLIENT_EXPORTS.join(', ') + ' }\n'
-  const fn = compileFn(['React', 'host'], body)
-  return fn(React, { call: function () { return Promise.resolve({ ok: false, error: { kind: 'shape', message: '' } }) } })
+  const body = toEvalJs(patched) + '\nreturn { cloneOfflineProblem, cloneTargetProblem, cloneUrlProblem }\n'
+  return { v: new Function(body)(), changed: patched !== raw }
 }
 
 // ---------- 假 subprocess / 假 git 路由（克隆只用到仓库确认、仓库根、origin、HEAD 与 clone 本体） ----------
@@ -146,9 +136,6 @@ async function main() {
   const CT = await import(sharedUrl('clone-ticket.js'))
   const TP = await import(sharedUrl('task-protocol.js'))
   const hostMod = await import(pathToFileURL(path.join(ROOT, 'src', 'host', 'versionControl.js')).href)
-  const React = require('react')
-  const { renderToStaticMarkup } = require('react-dom/server')
-  const V = buildClient(null, React)
 
   // ---- A 组：共享选项口径（clone-options.ts）----
   check(CO.CLONE_OPTIONS_SOURCE === 'src/shared/version-control/src/clone-options.ts', 'A1 选项口径文件报出自己的真源路径')
@@ -199,49 +186,12 @@ async function main() {
   check(TP.taskArgsFor('clone', { url: 'u', dir: 'd', shallowSubmodules: true }).ok === false, 'C3 浅克隆子模块缺深度提前给人话，不等 git 报错')
   check(TP.taskArgsFor('clone', { url: '-x', dir: 'd' }).ok === false && TP.taskArgsFor('clone', { url: 'u', dir: '-d' }).ok === false, 'C4 地址与目录以短横线开头被拒（防选项注入）')
 
-  // ---- D 组：客户端数据层与界面 ----
-  check(V.VC_CLONE_PAGE_SOURCE === 'src/client/views/versionControl/vcClonePage.ts' && V.VC_CLONE_PAGE_HINT === 'migrate', 'D1 克隆页报出真源路径并挂在迁移页')
-  check(V.VC_CLONE_PHONES.check === 'wf.gitCloneCheck' && V.VC_CLONE_PHONES.write === 'wf.gitCloneWrite' && V.VC_CLONE_PHONES.query === 'wf.gitTaskQuery' && V.VC_CLONE_PHONES.cancel === 'wf.gitTaskCancel', 'D2 本页四条电话：预检 / 凭票执行 / 查询 / 取消')
-  check(V.VC_CLONE_STEPS.join(',') === 'form,checking,checked,running,done,failed,cancelled,cleanup', 'D3 向导八步齐全（表单→预检→已签票→执行→完成/失败/取消→清理）')
-  const form = V.vcCloneFormOf({ url: '  https://x/a.git  ', dir: ' d ', depth: ' 3 ', branch: ' dev ', recurseSubmodules: true, shallowSubmodules: 1, offline: 'yes' })
-  check(form.url === 'https://x/a.git' && form.dir === 'd' && form.depth === '3' && form.recurseSubmodules === true && form.shallowSubmodules === false && form.offline === false, 'D4 表单收敛：去空白、只认真正的 true（1 与字符串不算）')
-  const checkArgs = V.vcCloneCheckArgsOf('/w', { url: 'https://x/a.git', dir: 'd', depth: '3', branch: 'dev', recurseSubmodules: true, shallowSubmodules: true, offline: false })
-  check(checkArgs.cwd === '/w' && checkArgs.op === 'start' && checkArgs.depth === 3 && checkArgs.branch === 'dev' && checkArgs.recurseSubmodules === true && checkArgs.shallowSubmodules === true && checkArgs.offline === undefined, 'D5 预检参数：深度数字化、只有真选项才出现、没有 confirmed/ticketId')
-  check(V.vcCloneCheckArgsOf('/w', { url: 'u', dir: 'd', depth: '' }).depth === undefined, 'D6 空深度不出现在预检参数里')
-  const writeArgs = V.vcCloneWriteArgsOf('/w', { url: 'u', dir: 'd' }, 't-1', 'rq-1', true)
-  check(writeArgs.op === 'start' && writeArgs.ticketId === 't-1' && writeArgs.requestId === 'rq-1' && writeArgs.confirmed === true, 'D7 凭票执行参数：票号、请求号、动作与确认都在')
-  check(V.vcCloneWriteArgsOf('/w', { url: 'u', dir: 'd' }, 't-1', 'rq-1', false).confirmed === undefined, 'D8 没确认就不带 confirmed 字段（宿主据它回 need-confirm）')
-  const cleanCheck = V.vcCloneCleanupCheckArgsOf('/w', ' d ')
-  const cleanWrite = V.vcCloneCleanupWriteArgsOf('/w', 'd', 't-2', 'rq-2', true)
-  check(cleanCheck.op === 'cleanup' && cleanCheck.dir === 'd' && cleanWrite.ticketId === 't-2' && cleanWrite.op === 'cleanup', 'D9 清理参数：动作 cleanup、票号与确认照走同一套')
-  check(V.vcCloneTicketOf({ ticket: { id: 't', op: 'start', checkedAtMs: T0, expiresAtMs: T0 + 120000 } }).expiresAtMs === T0 + 120000, 'D10 票据四段取出来（含过期时刻）')
-  check(V.vcCloneTicketOf({}) === null && V.vcCloneTicketOf({ ticket: {} }) === null, 'D11 没有票据时回 null，绝不用空串冒充')
-  check(V.vcCloneReplyKindOf({ ok: true, ticket: { id: 't' } }) === 'checked' && V.vcCloneReplyKindOf({ ok: true, task: { taskId: 'x' } }) === 'done', 'D12 回包分类：签了票是 checked、起了任务是 done')
-  check(V.vcCloneReplyKindOf({ ok: false, error: { kind: 'blocked' }, reason: 'target-not-empty' }) === 'blocked' && V.vcCloneReplyKindOf({ ok: false, error: { kind: 'need-confirm' }, reason: 'need-confirm' }) === 'need-confirm', 'D13 回包分类：blocked 与 need-confirm 分开画')
-  check(V.vcCloneReplyKindOf({ ok: false, error: { kind: 'blocked' }, reason: 'ticket-expired' }) === 'stale' && V.vcCloneReplyKindOf({ ok: false, error: { kind: 'blocked' }, reason: 'target-changed' }) === 'stale', 'D14 票过期与目标变了都归 stale（重新预检这一档）')
-  check(V.vcCloneReplyKindOf({ ok: false, error: { kind: 'env', message: 'x' } }) === 'fail' && V.vcCloneReplyKindOf(null) === 'unknown', 'D15 真失败归 fail、空回包归 unknown')
-  check(V.vcCloneReasonOf({ reason: 'a', decision: { reasons: ['b'] }, error: { reason: 'c' } }) === 'a' && V.vcCloneReasonOf({ decision: { reasons: ['b'] }, error: { reason: 'c' } }) === 'b' && V.vcCloneReasonOf({ error: { reason: 'c' } }) === 'c', 'D16 原因标识符优先级：顶层 > 判定 > 错误')
-  const prog = V.vcCloneProgressOf({ state: 'running', percent: 55, phase: 'Receiving objects' })
-  check(prog.percent === 55 && prog.phase === 'Receiving objects' && prog.uncertain === false, 'D17 进度读真实百分比与阶段')
-  check(V.vcCloneProgressOf({ state: 'running' }).uncertain === true && V.vcCloneProgressOf({ state: 'running', percent: 140 }).percent === null, 'D18 在途但报不出百分比时标 uncertain，越界数字不冒充')
-  check(V.vcCloneResidualOf({ state: 'running', residual: 'x' }) === '' && V.vcCloneResidualOf({ state: 'done', conclusion: 'cancelled', residual: '目标目录可能只写了一半' }) === '目标目录可能只写了一半', 'D19 残留说明只在结束的任务上出现')
-  check(V.vcCloneTaskEndedOf({ state: 'done', conclusion: 'succeeded' }) === true && V.vcCloneTaskEndedOf({ state: 'running' }) === false, 'D20 四种结论之一才算结束（结束了就不再轮询）')
-  check(V.vcCloneTaskOf({ tasks: [{ taskId: 'a' }, { taskId: 'b' }] }, 'b').taskId === 'b' && V.vcCloneTaskOf({ tasks: [] }, 'x') === null, 'D21 按 taskId 从查询回包里找那一条')
-  const hostSrc = sourceText('src/host/versionControlClone.ts')
-  const blockStart = hostSrc.indexOf('const CLONE_REASONS')
-  const blockEnd = hostSrc.indexOf('把理由标识符翻成一句人话')
-  const hostReasons = []
-  const re = /'([a-z][a-z-]+)':/g
-  let m
-  const reasonBlock = hostSrc.slice(blockStart, blockEnd)
-  while ((m = re.exec(reasonBlock)) !== null) hostReasons.push(m[1])
-  const uncovered = hostReasons.filter(function (id) { return !Object.prototype.hasOwnProperty.call(V.VC_CLONE_REASON_KEYS, id) })
-  check(hostReasons.length >= 20 && uncovered.length === 0, 'D22 宿主每个理由标识符在界面词条表里都有对应词条（缺的：' + uncovered.join('、') + '）')
-  const markup = renderToStaticMarkup(React.createElement(V.vcClonePageNode, { t: function (k) { return k }, cwd: '/w', call: function () { return Promise.resolve({}) } }))
-  check(markup.indexOf('data-vc-clone="1"') >= 0 && markup.indexOf('data-vc-clone-step="form"') >= 0, 'D23 进入页面先把表单画出来（不自动发电话、不给半份进度）')
-  check(['url', 'dir', 'depth', 'branch'].every(function (n) { return markup.indexOf('data-vc-clone-field="' + n + '"') >= 0 }), 'D24 表单四个字段齐全：地址 / 目录 / 深度 / 分支')
-  check(['recurseSubmodules', 'shallowSubmodules', 'offline'].every(function (n) { return markup.indexOf('data-vc-clone-checkbox="' + n + '"') >= 0 }), 'D25 三个复选项齐全：递归子模块 / 浅克隆子模块 / 离线')
-  check(markup.indexOf('data-vc-clone-action="check"') >= 0 && markup.indexOf('data-vc-clone-action="start"') < 0, 'D26 初态只有「预检」按钮，没有票就不给「开始克隆」')
+  // ---- D 组旧客户端 DOM 闭包已随阶段四 #05 退役，此处改为校验 Sidecar 路由契约登记与服务装配 ----
+  const vcRoutesSrc = read('src/shared/api-contract/vc-routes.ts')
+  const vcServiceSrc = read('src/server/services/version-control-service.ts')
+  const assemblySrc = read('src/server/assembly.ts')
+  check(vcRoutesSrc.indexOf("'/api/v1/vc.clone.check': 'handleGitCloneCheck'") >= 0 && vcRoutesSrc.indexOf("'/api/v1/vc.clone.write': 'handleGitCloneWrite'") >= 0, 'D1 Sidecar 路由契约表登记克隆预检与凭票执行两条路由')
+  check(vcServiceSrc.indexOf('VC_ROUTE_HANDLERS') >= 0 && assemblySrc.indexOf('createVersionControl(') >= 0, 'D2 Sidecar 服务层与唯一装配点接入克隆宿主实现')
 
   // ---- E 组：真宿主（假路由）----
   const cacheDir = mkTmp('cache')
@@ -360,18 +310,13 @@ async function main() {
   check(run.logs.some(function (one) { return one.event === 'host.call' && one.fields && one.fields.method === 'wf.gitCloneWrite' }), 'E41 凭票执行电话也记 host.call')
   finishAll(run.spawns)
 
-  // ---- F 组：反证组（把一处改坏，必须变红）----
-  const baseKind = V.vcCloneReplyKindOf({ ok: false, error: { kind: 'blocked' }, reason: 'target-not-empty' })
-  const badKind = buildClient(function (s) { return s.replace(/if \(kind === 'blocked' \|\|[^\n]*\) return 'blocked'/, "if (false) return 'blocked'") }, React)
-  const patchedKind = badKind.vcCloneReplyKindOf({ ok: false, error: { kind: 'blocked' }, reason: 'target-not-empty' })
-  check(baseKind === 'blocked' && patchedKind !== 'blocked', 'F1 反证：把 blocked 分支改坏，非空目录的拒绝就不再被识别（基线 ' + baseKind + '，改坏后 ' + patchedKind + '）')
-  const baseStale = V.vcCloneReplyKindOf({ ok: false, error: { kind: 'blocked' }, reason: 'ticket-expired' })
-  const badStale = buildClient(function (s) { return s.replace(/if \(reason === 'ticket-missing' \|\|[^\n]*\) return 'stale'/, "if (false) return 'stale'") }, React)
-  check(baseStale === 'stale' && badStale.vcCloneReplyKindOf({ ok: false, error: { kind: 'blocked' }, reason: 'ticket-expired' }) !== 'stale', 'F2 反证：把过期票的分支改坏，过期回包就不再归 stale')
-  const badArgs = buildClient(function (s) { return s.replace('if (o.depth !== null && o.depth !== undefined) args.depth = o.depth', 'if (false && o.depth !== null) args.depth = o.depth') }, React)
-  check(V.vcCloneCheckArgsOf('/w', { url: 'u', dir: 'd', depth: '3' }).depth === 3 && badArgs.vcCloneCheckArgsOf('/w', { url: 'u', dir: 'd', depth: '3' }).depth === undefined, 'F3 反证：把深度透传那行改坏，深度就不再进预检参数')
-  const badMarkup = renderToStaticMarkup(React.createElement(buildClient(function (s) { return s.replace("'data-vc-clone': '1'", "'data-vc-clone': '0'") }, React).vcClonePageNode, { t: function (k) { return k }, cwd: '/w', call: function () { return Promise.resolve({}) } }))
-  check(markup.indexOf('data-vc-clone="1"') >= 0 && badMarkup.indexOf('data-vc-clone="1"') < 0, 'F4 反证：改坏根节点的 data 属性，界面门禁的定位判据立刻发现')
+  // ---- F 组：共享层反证组（把一处改坏，必须变红）----
+  const badOffline = buildSharedClone(function (s) { return s.replace("return '离线模式只接受本机路径或 .bundle 离线包；要克隆远端地址请先联网'", "return null") })
+  check(badOffline.changed && CO.cloneOfflineProblem('https://example.com/a.git') !== null && badOffline.v.cloneOfflineProblem('https://example.com/a.git') === null, 'F1 反证：把离线模式拦截分支改坏，远端地址被放行——A15 判据当场判红')
+  const badTarget = buildSharedClone(function (s) { return s.replace("if (state === 'non-empty-dir') return 'target-not-empty'", "if (state === 'non-empty-dir') return null") })
+  check(badTarget.changed && CT.cloneTargetProblem({ state: 'non-empty-dir' }) === 'target-not-empty' && badTarget.v.cloneTargetProblem({ state: 'non-empty-dir' }) === null, 'F2 反证：把非空目录拦截分支改坏，非空目录被放行——B9 判据当场判红')
+  const badUrl = buildSharedClone(function (s) { return s.replace("if (s.charAt(0) === '-') return '地址不能以短横线开头'", "if (false) return 'x'") })
+  check(badUrl.changed && CO.cloneUrlProblem('--upload-pack=evil') !== null && badUrl.v.cloneUrlProblem('--upload-pack=evil') === null, 'F3 反证：把选项注入拦截改坏，短横线地址被放行——A10 判据当场判红')
 
   console.log('克隆向导：' + total + ' 条断言，失败 ' + failed + ' 条')
   printGateResult(GATE, total, failed > 0 ? 1 : 0)

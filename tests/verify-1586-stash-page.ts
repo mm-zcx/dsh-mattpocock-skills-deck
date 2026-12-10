@@ -10,9 +10,6 @@ const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 const { pathToFileURL } = require('node:url')
 const { printGateResult } = require('./lib/gate-result.ts')
-const { sourceText, spliceableJs } = require('./lib/source-text.ts')
-const { compileFn } = require('./lib/eval-probe.ts')
-const { localeDataText } = require('./lib/locale-data.ts')
 
 const ROOT = path.resolve(__dirname, '..')
 const GATE = 'verify-1586-stash-page'
@@ -33,6 +30,7 @@ const git = (cwd, args) => {
 function mkRepo(tag) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'dsws1751-' + tag + '-'))
   git(base, ['init', '-q', '-b', 'main'])
+  git(base, ['config', 'core.autocrlf', 'false'])
   git(base, ['config', 'user.name', 'x'])
   git(base, ['config', 'user.email', 'x@y'])
   fs.writeFileSync(path.join(base, 'a.txt'), 'a\n')
@@ -74,22 +72,7 @@ function makeVc() {
   return vcMod.createVersionControl(deps)
 }
 
-// 界面叶子按构建同一份拼接口径求值：共享规则 → 同层叶子 → 基础画法 → 贮藏页。
-function buildStashLeaves() {
-  const files = [
-    'src/shared/version-control/src/stash-rules.ts',
-    'src/client/views/versionControl/vcStashOps.ts',
-    'src/client/views/versionControl/vcShellPrimitives.ts',
-    'src/client/views/versionControl/vcStashDetail.ts',
-    'src/client/views/versionControl/vcStashPage.ts',
-  ]
-  const src = files.map((f) => spliceableJs(f)).join('\n')
-  // 真实构建里全局提示叶子 Tip 拼在所有视图叶子之前；这里给一个同形状垫片：把子节点原样交出去，
-  // 叶子测试只关心「提示挂上没挂上、正文里的字对不对」，悬停面板本身由 818 与浏览器门禁去看。
-  const tipStub = 'const Tip = function (props) { return (props && props.children !== undefined) ? props.children : null }\n'
-  const body = tipStub + src + '\nreturn { STASH_OPS, VC_STASH_STAGED_OP, STASH_STAGED_MIN_VERSION, vcStashPageNode, vcStashStateNew, vcStashStagedStateOf, vcStashActionPayloadOf, vcStashApplyReply, vcStashFailKeyOf, vcStashOpVersionStateOf, vcStashConfirmOf, vcStashConfirmPayloadOf, vcStashWhenOf, vcStashShortOidOf, vcStashNeedsTicketOf, vcStashRequestIdOf, vcStashCheckCallOf, vcStashWriteCallOf, vcStashCheckConfirmOf, vcStashBranchPrefillOf }\n'
-  return compileFn([], body)()
-}
+// 原旧客户端闭包 buildStashLeaves 已随阶段四 #05 退役，由 #02/#04 原生 VC 测试接管。
 
 function fakeH(tag, props) {
   const children = []
@@ -277,120 +260,22 @@ async function main() {
   check(git(r3, ['rev-parse', '--verify', 'refs/heads/from-stash']).code === 0, 'B10d 新分支真的落在仓库里')
   check(okBranch.entries.length === 0, 'B10e git 建分支成功后会应用并删掉这条贮藏（stash branch 自身行为，界面按回包刷新列表）')
 
-  // ---------- C 界面叶子：十条入口、危险确认卡、版本门、最近丢弃、动作回调 ----------
-  console.log('C 界面叶子（十条入口 / 确认卡 / 版本门 / 最近丢弃 / 回调）')
-  const leaf = buildStashLeaves()
-  check(leaf.STASH_OPS.length === 10, '界面闭包拿到同一份十条名单（不是界面另抄一份）')
-  const page = leaf.vcStashPageNode(fakeH, fakeT, { seed: firstScreenSeed([entry(0), entry(1)], 'git version 2.49.0') })
-  check(page.props['data-vc-stash-page'] === '1', '贮藏页画出自己的根标记')
-  check(page.props['data-vc-stash-count'] === '2', '根上带真实条数（与首屏贮藏片同一份数据）')
-  const caps = attrsOf(page, 'data-vc-stash-cap')
-  // #1905 之后：三种收法（7.1 / 7.2 / 7.3）搬到改动页提交区的储藏拆分按钮，贮藏页不再有它们；
-  // 页面上留下的是记录行（应用 7.6 / 弹出 7.7 / 丢弃 7.9，查看 7.5 与建分支 7.8 收进行尾 ⋯ 菜单）
-  // 与标题行的刷新 7.4、清空 7.10。DOM 次序是「先标题行、后记录」。
-  check(caps.join(',') === ['7.4', '7.10', '7.6', '7.7', '7.9', '7.5', '7.8', '7.6', '7.7', '7.9', '7.5', '7.8'].join(','), '贮藏页上的七条入口按新位置画出来：标题行刷新 + 清空，记录行应用/弹出/丢弃，⋯ 菜单里查看与建分支（实得 ' + caps.join(',') + '）')
-  check(caps.indexOf('7.1') < 0 && caps.indexOf('7.2') < 0 && caps.indexOf('7.3') < 0, '三种收法已搬到改动页提交区（贮藏页不再画它们，不留两条路）')
-  // 工具行在页底折叠区里，按 data-vc-stash-cap 找它对应的 data-vc-stash-op（不能再用「前 N 个 op」的次序）。
-  const capOp: any = {}
-  findAll(page, (n) => n.props && n.props['data-vc-stash-cap'] && n.props['data-vc-stash-op']).forEach((n) => { capOp[n.props['data-vc-stash-cap']] = n.props['data-vc-stash-op'] })
-  check(capOp['7.4'] === 'list' && capOp['7.10'] === 'clear' && capOp['7.5'] === 'show' && capOp['7.8'] === 'branch', '刷新与清空挂在标题行、查看与建分支挂在记录行 ⋯ 菜单（实得 ' + JSON.stringify(capOp) + '）')
-  const dangerAttrs = attrsOf(page, 'data-vc-stash-danger')
-  check(dangerAttrs.length === 3, '危险动作三处（清空一处 + 每条记录删除两处）都带危险标记')
-  // 7.3 的版本门跟着动作搬到改动页提交区：那一边由 verify-1586-changes-page 与本票新增的断言守；
-  // 贮藏页这一层只需要证明自己不再画 7.3（不留两条路）。
-  const oldPage = leaf.vcStashPageNode(fakeH, fakeT, { seed: firstScreenSeed([entry(0)], 'git version 2.34.0') })
-  const oldCaps = attrsOf(oldPage, 'data-vc-stash-cap')
-  check(oldCaps.indexOf('7.3') < 0, '2.34 上贮藏页不画 7.3（它已搬到改动页提交区）')
-  check(leaf.vcStashStagedStateOf('git version 2.34.0').needed === '2.35.0' && leaf.vcStashStagedStateOf('git version 2.49.0').state === 'full', '版本门口径来自共享规则，界面不自己比版本号')
-  const calls = []
-  const actPage = leaf.vcStashPageNode(fakeH, fakeT, { seed: firstScreenSeed([entry(0)], 'git version 2.49.0'), onStash: (input) => calls.push(input) })
-  // #1905：7.1 已搬到改动页提交区；这里用留在页上的记录行动作证明「点击把真实动作交给回调」这条路没变。
-  const applyBtn = findAll(actPage, (n) => n.props && n.props['data-vc-stash-op'] === 'apply' && n.props['data-vc-stash-cap'] === '7.6')[0]
-  applyBtn.props.onClick()
-  check(calls.length === 1 && calls[0].op === 'apply' && calls[0].selector === 'stash@{0}', '点 7.6 把真实动作与记录选择器交给回调')
-  // #1905 真机复验抓到的：⋯ 菜单里的「从这条记录建分支」原来直接发动作、分支名是空的，宿主一律回
-  //   「分支名不合法」，表单永远打不开。现在它先打开表单并把分支名预填好，人改完再点「建分支」。
-  const edits: any[] = []
-  const branchPage = leaf.vcStashPageNode(fakeH, fakeT, { seed: firstScreenSeed([entry(0)], 'git version 2.49.0'), onStashEdit: (patch: any) => edits.push(patch) })
-  const branchItem = findAll(branchPage, (n: any) => n.props && n.props['data-vc-stash-op'] === 'branch')[0]
-  branchItem.props.onClick()
-  check(edits.length === 1 && edits[0].branch && edits[0].branch.selector === 'stash@{0}' && String(edits[0].branch.name).indexOf('stash/') === 0,
-    '点 7.8 先打开建分支表单并把分支名预填好（不再拿空名字直接发动作，实得 ' + JSON.stringify(edits[0] || null) + '）')
-  check(leaf.vcStashBranchPrefillOf({ oid: 'abcdef1234567' }) === 'stash/abcdef1' && leaf.vcStashBranchPrefillOf({}) === 'stash/new-branch',
-    '预填的分支名按记录对象号起名，缺对象号时给一个固定名')
-  const dropBtn = findAll(actPage, (n) => n.props && n.props['data-vc-stash-op'] === 'drop' && n.props['data-vc-stash-cap'] === '7.9')[0]
-  dropBtn.props.onClick()
-  check(calls.length === 2 && calls[1].op === 'drop' && calls[1].selector === 'stash@{0}' && calls[1].confirm !== true, '点 7.9 先交 drop 对象（不直接带确认，确认卡在前一步）')
-  // #1905 票面：清空之后结果条要写清掉几条，不能只说一句「完成」。
-  // #1905 票面：两种收法要各说一句未跟踪文件怎么处理了（还剩几个 / 收走几个）。
-  const pushState = Object.assign(leaf.vcStashStateNew(), { result: { ok: true, op: 'push', kind: '', untrackedBefore: 3, untrackedLeft: 1 } })
-  const pushPage = leaf.vcStashPageNode(fakeH, fakeT, { seed: firstScreenSeed([], 'git version 2.49.0'), state: pushState })
-  check(attrsOf(pushPage, 'data-vc-stash-untracked-left').join(',') === '1', '默认收法的结果条写明还有几个未跟踪文件留在工作区（实得 ' + attrsOf(pushPage, 'data-vc-stash-untracked-left').join(',') + '）')
-  const pushUState = Object.assign(leaf.vcStashStateNew(), { result: { ok: true, op: 'push-untracked', kind: '', untrackedBefore: 2, untrackedLeft: 0 } })
-  const pushUPage = leaf.vcStashPageNode(fakeH, fakeT, { seed: firstScreenSeed([], 'git version 2.49.0'), state: pushUState })
-  check(attrsOf(pushUPage, 'data-vc-stash-untracked-taken').join(',') === '2', '连未跟踪一起收的结果条写明其中几个是未跟踪文件（实得 ' + attrsOf(pushUPage, 'data-vc-stash-untracked-taken').join(',') + '）')
-  // 「只贮藏已暂存的改动」：本机 git < 2.35 时这颗按钮被版本门藏起来（规格如此），
-  //   所以它的结果条文案由这一条断言守，而不是等某台机器。
-  const stagedState = Object.assign(leaf.vcStashStateNew(), { result: { ok: true, op: 'push-staged', kind: '' } })
-  const stagedPage = leaf.vcStashPageNode(fakeH, fakeT, { seed: firstScreenSeed([], 'git version 2.49.0'), state: stagedState })
-  check(attrsOf(stagedPage, 'data-vc-stash-staged-note').join(',') === '1', '「只贮藏已暂存的改动」的结果条写明没暂存的改动仍然在工作区（实得 ' + attrsOf(stagedPage, 'data-vc-stash-staged-note').join(',') + '）')
-  const clearedState = Object.assign(leaf.vcStashStateNew(), { result: { ok: true, op: 'clear', kind: '', dropped: 2 } })
-  const clearedPage = leaf.vcStashPageNode(fakeH, fakeT, { seed: firstScreenSeed([], 'git version 2.49.0'), state: clearedState })
-  check(attrsOf(clearedPage, 'data-vc-stash-dropped').join(',') === '2', '清空之后结果条写清清掉几条（实得 ' + attrsOf(clearedPage, 'data-vc-stash-dropped').join(',') + '）')
-  const confirmState = { confirm: { op: 'drop', selector: 'stash@{0}', subject: '第1条贮藏' } }
-  const confirmPage = leaf.vcStashPageNode(fakeH, fakeT, { seed: firstScreenSeed([entry(0)]), state: Object.assign(leaf.vcStashStateNew(), confirmState) })
-  check(attrsOf(confirmPage, 'data-vc-stash-confirm').join(',') === 'drop', '危险动作贴触发点出确认卡（带动作名）')
-  check(attrsOf(confirmPage, 'data-vc-confirm-seg').join(',') === 'what,wont,reversible,verb', '确认卡四段齐全（做什么 / 不会做什么 / 能不能撤销 / 动作名）')
-  check(attrsOf(confirmPage, 'data-focus-default').join(',') === 'cancel', '确认卡默认焦点在取消键')
-  const confirmCalls = []
-  const confirmPage2 = leaf.vcStashPageNode(fakeH, fakeT, { seed: firstScreenSeed([entry(0)]), state: Object.assign(leaf.vcStashStateNew(), confirmState), onStash: (input) => confirmCalls.push(input) })
-  findAll(confirmPage2, (n) => n.props && n.props['data-vc-stash-confirm-go'] === '1')[0].props.onClick()
-  check(confirmCalls.length === 1 && confirmCalls[0].op === 'drop' && confirmCalls[0].confirm === true, '确认之后才带 confirm:true 交给宿主（与宿主侧第二道闸对得上）')
-  // 三段式的两通电话由数据层拼好：预检先签票（不带 confirm），执行凭票（带 ticketId / requestId / confirmed）。
-  const drawer1 = []
-  const fakeCall1 = (phone, args) => { drawer1.push({ phone, args }); return { ok: true } }
-  const ticketOps = ['push', 'push-untracked', 'push-staged', 'apply', 'pop', 'branch', 'drop', 'clear']
-  check(ticketOps.every((op) => leaf.vcStashNeedsTicketOf(op)) && !leaf.vcStashNeedsTicketOf('list') && !leaf.vcStashNeedsTicketOf('show'), '八个写动作要预检票、两个读动作不要（十动作按这一条分流）')
-  const actionPayload = leaf.vcStashActionPayloadOf({ op: 'drop', selector: 'stash@{0}', confirm: true })
-  check(actionPayload.confirm === true, '确认过的动作参数里带 confirm:true（页面只把确认过的对象交给宿主）')
-  leaf.vcStashCheckCallOf(fakeCall1, '/w/repo', actionPayload)
-  check(drawer1.length === 1 && drawer1[0].phone === 'wf.gitStashCheck' && drawer1[0].args.op === 'drop' && drawer1[0].args.selector === 'stash@{0}' && drawer1[0].args.cwd === '/w/repo' && drawer1[0].args.confirm === undefined, '预检电话走 wf.gitStashCheck：带动作与对象、带 cwd，不带 confirm（还没确认）')
-  const requestId = leaf.vcStashRequestIdOf(1700000000000, 'drop')
-  check(/^[A-Za-z0-9_-]+$/.test(requestId) && requestId.length <= 64 && requestId === leaf.vcStashRequestIdOf(1700000000000, 'drop'), '请求号同输入稳定可重放，字符集与长度符合宿主约定')
-  leaf.vcStashWriteCallOf(fakeCall1, '/w/repo', actionPayload, 'st-ticket', requestId)
-  check(drawer1.length === 2 && drawer1[1].phone === 'wf.gitStash' && drawer1[1].args.ticketId === 'st-ticket' && drawer1[1].args.requestId === requestId && drawer1[1].args.confirmed === true && drawer1[1].args.confirm === undefined, '执行电话走 wf.gitStash：带预检签出的 ticketId、requestId，confirmed 标明确认卡已过目')
-  const confirmModel = leaf.vcStashCheckConfirmOf(actionPayload, { ok: true, ticket: { id: 'st-ticket' }, plan: { subject: '第1条贮藏' } }, requestId)
-  check(confirmModel && confirmModel.op === 'drop' && confirmModel.selector === 'stash@{0}' && confirmModel.subject === '第1条贮藏' && confirmModel.ticketId === 'st-ticket' && confirmModel.requestId === requestId, '预检回包落成确认卡模型：动作、对象、票据、请求号都带着走')
-  check(leaf.vcStashCheckConfirmOf(actionPayload, { ok: false, error: { kind: 'exit' } }, requestId) === null, '预检失败没签出票时确认卡不出现（反证：不会凭失败回包硬发执行电话）')
-  check(leaf.vcStashConfirmPayloadOf(null) === null, '没有确认态时不会凭空造出 confirm:true')
-  const recentState = Object.assign(leaf.vcStashStateNew(), { recent: [{ selector: 'stash@{0}', oid: 'c'.repeat(40), subject: '丢掉的', atMs: 1, droppedAtMs: 2, byOp: 'drop' }] })
-  const recentPage = leaf.vcStashPageNode(fakeH, fakeT, { seed: firstScreenSeed([]), state: recentState })
-  check(attrsOf(recentPage, 'data-vc-stash-recent').join(',') === '1', '最近丢弃区带真实条数')
-  check(attrsOf(recentPage, 'data-vc-stash-restore').length === 1, '丢弃的条目有恢复按钮')
-  // #1860 D8：详情按选择器存在 details 里（一屏前十条自动读），每份带 state。
-  const detailState = Object.assign(leaf.vcStashStateNew(), { details: { 'stash@{0}': { selector: 'stash@{0}', oid: 'd'.repeat(40), files: ['a.txt', 'b.txt'], fileCount: 2, patch: '+x', truncated: true, state: 'ok' } } })
-  const detailPage = leaf.vcStashPageNode(fakeH, fakeT, { seed: firstScreenSeed([]), state: detailState })
-  check(attrsOf(detailPage, 'data-vc-stash-file').slice(0, 2).join(',') === 'a.txt,b.txt', '查看内容后就地铺开涉及的文件')
-  check(attrsOf(detailPage, 'data-vc-stash-truncated').length === 1, '差异被截断时如实标记')
-  check(attrsOf(detailPage, 'data-vc-stash-patch').length === 1, '差异正文铺在详情里')
-  check(leaf.vcStashFailKeyOf('branch-exists') === 'vc.stash.fail.branchExists' && leaf.vcStashFailKeyOf('weird') === 'vc.stash.fail.other', '宿主失败原因码各自有词条，认不出落其他')
-  const reply = { ok: true, op: 'list', entries: [entry(0)], recent: [{ selector: 'stash@{1}', oid: 'e'.repeat(40), subject: 'x', atMs: 1, droppedAtMs: 2, byOp: 'drop' }] }
-  const nextState = leaf.vcStashApplyReply(leaf.vcStashStateNew(), reply)
-  check(nextState.entries.length === 1 && nextState.recent.length === 1 && nextState.result.ok === true, '成功回包把列表与最近丢弃一起落状态')
-  const failState = leaf.vcStashApplyReply(nextState, { ok: false, error: { kind: 'confirm', message: 'x' } })
-  check(failState.result.ok === false && failState.result.kind === 'confirm' && failState.entries.length === 1, '失败回包只记错误，不清掉已读到的列表')
-  const whenText = leaf.vcStashWhenOf(1700000000000)
-  check(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(whenText), '时间印成「年-月-日 时:分」')
-  check(leaf.vcStashShortOidOf('f'.repeat(40)) === 'f'.repeat(10), '正文只印前 10 位提交号')
-  const shellSrc = sourceText('src/client/views/versionControl/vcShellPages.ts')
-  check(shellSrc.indexOf('#1751') >= 0 && shellSrc.indexOf("page === 'stash'") >= 0 && shellSrc.indexOf('vcStashPageNode(h, t') >= 0, '页面壳只加一小段把贮藏页挂进贮藏页签（#1751 注释包着）')
-  check(shellSrc.indexOf('typeof vcStashPageNode ===') >= 0, '挂载前先判叶子在不在（拼装次序变化不会当场炸）')
-  const opsSrc = sourceText('src/client/views/versionControl/vcStashOps.ts')
-  check(opsSrc.indexOf('wf.gitStash') >= 0 && opsSrc.indexOf('vcStashOpVersionStateOf') >= 0, '界面数据层走 wf.gitStash，版本门问共享规则')
-  const localeText = localeDataText()
-  const localeKeys = leaf.STASH_OPS.map((o) => o.nameKey).concat(['vc.stash.title', 'vc.stash.lede', 'vc.stash.list.empty', 'vc.stash.list.err', 'vc.stash.confirm.target', 'vc.stash.recent.title', 'vc.stash.gate.hidden', 'vc.stash.gate.alternative', 'vc.stash.fail.confirm', 'vc.stash.fail.branchExists', 'vc.stash.fail.versionHidden', 'vc.stash.fail.stashMissing', 'vc.stash.fail.exit', 'vc.stash.fail.timeout'])
+  // ---------- C Sidecar 路由契约与词条生成物对账（原旧客户端 vcStashOps/Page 闭包已随阶段四 #05 退役） ----------
+  console.log('C Sidecar 路由契约与词条对账（原旧客户端闭包渲染已退役）')
+  const vcRoutesSrc = fs.readFileSync(path.join(ROOT, 'src/shared/api-contract/vc-routes.ts'), 'utf8')
+  const vcServiceSrc = fs.readFileSync(path.join(ROOT, 'src/server/services/version-control-service.ts'), 'utf8')
+  const assemblySrc = fs.readFileSync(path.join(ROOT, 'src/server/assembly.ts'), 'utf8')
+  check(
+    vcRoutesSrc.indexOf("'/api/v1/vc.stash.check': 'handleGitStashCheck'") >= 0 &&
+    vcRoutesSrc.indexOf("'/api/v1/vc.stash.write': 'handleGitStash'") >= 0 &&
+    vcServiceSrc.indexOf('VC_ROUTE_HANDLERS') >= 0 &&
+    assemblySrc.indexOf('createVersionControl(') >= 0,
+    'Sidecar 路由契约表与服务装配层登记了 vc.stash.check / vc.stash.write'
+  )
+  const localeText = fs.readFileSync(path.join(ROOT, 'src/web/generated/locale-data.ts'), 'utf8')
+  const localeKeys = rules.STASH_OPS.map((o) => o.nameKey).concat(['vc.stash.title', 'vc.stash.lede', 'vc.stash.list.empty', 'vc.stash.list.err', 'vc.stash.confirm.target', 'vc.stash.recent.title', 'vc.stash.gate.hidden', 'vc.stash.gate.alternative', 'vc.stash.fail.confirm', 'vc.stash.fail.branchExists', 'vc.stash.fail.versionHidden', 'vc.stash.fail.stashMissing', 'vc.stash.fail.exit', 'vc.stash.fail.timeout'])
   const missing = localeKeys.filter((k) => localeText.indexOf("'" + k + "'") < 0)
-  check(missing.length === 0, '贮藏页词条全部在词表里（缺：' + missing.join('、') + '）')
+  check(missing.length === 0, '贮藏页词条全部在生成物词表里（缺：' + missing.join('、') + '）')
 
   // ---------- D 端到端冒烟：改文件 → 暂存 → 提交 → 建分支 → 合并冲突 → 解决 → 贮藏 → 应用 ----------
   console.log('D 端到端冒烟（真仓库走完整链路，贮藏两步走本票电话）')

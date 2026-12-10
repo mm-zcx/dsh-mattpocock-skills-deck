@@ -176,7 +176,9 @@ const WRITE_SOURCE = 'src/host/versionControlDiagnosticsWrite.ts'
 const READ_SOURCE = 'src/host/versionControlDiagnosticsRead.ts'
 const CHECK_SOURCE = 'src/host/versionControlDiagnosticsCheck.ts'
 const MOUNT_SOURCE = 'src/host/versionControlDiagnosticsMount.ts'
-const INDEX_HOST_SOURCE = 'src/host/index.ts'
+const VC_ROUTES_SOURCE = 'src/shared/api-contract/vc-routes.ts'
+const VC_SERVICE_SOURCE = 'src/server/services/version-control-service.ts'
+const ASSEMBLY_SOURCE = 'src/server/assembly.ts'
 const TIMEOUTS_SOURCE = 'config/timeouts.yaml'
 
 function readText(rel) { return fs.readFileSync(path.join(ROOT, rel), 'utf8') }
@@ -460,12 +462,14 @@ async function writeGroup() {
   // E19–E22：登记点与源码纪律（静态断言，防「实现好了但没接上」）
   const writeSrc = readText(WRITE_SOURCE)
   const mountSrc = readText(MOUNT_SOURCE)
-  const indexSrc = readText(INDEX_HOST_SOURCE)
+  const vcRoutesSrc = readText(VC_ROUTES_SOURCE)
+  const vcServiceSrc = readText(VC_SERVICE_SOURCE)
+  const assemblySrc = readText(ASSEMBLY_SOURCE)
   const timeoutsSrc = readText(TIMEOUTS_SOURCE)
   check(!/child_process|spawnSync|execSync/.test(writeSrc) && !/child_process|spawnSync|execSync/.test(readText(READ_SOURCE)), 'E19 三条执行叶子都不自己起进程：进程出口只有注入的那一条（同一套前缀、报闸与日志）')
   check(mod.DIAGNOSTICS_WRITE_OPS.every(function (op) { return writeSrc.indexOf("'" + op + "'") >= 0 }) && /DIAGNOSTICS_WRITE_OPS/.test(writeSrc), 'E20 七个写动作在执行层都有分支（动作枚举与执行 argv 表同一份真源）')
   check(mountSrc.indexOf("loggedPhone('wf.gitDiagnosticsRead'") > 0 && mountSrc.indexOf("loggedPhone('wf.gitDiagnosticsCheck'") > 0 && mountSrc.indexOf("loggedPhone('wf.gitDiagnosticsWrite'") > 0, 'E21 三条电话都经 loggedPhone 包装：成功落 host.call、失败落 host.call.fail（界面侧统一走 host.call）')
-  check(indexSrc.indexOf("wf.gitDiagnosticsRead") > 0 && indexSrc.indexOf("wf.gitDiagnosticsCheck") > 0 && indexSrc.indexOf("wf.gitDiagnosticsWrite") > 0 && /vcDiagnosticsReadTimeoutMs:\s*15000/.test(timeoutsSrc) && /vcDiagnosticsWriteTimeoutMs:\s*15000/.test(timeoutsSrc), 'E22 宿主注册与中央时间配置都接上了：三条电话各注册一次，两条超时键各一个值')
+  check(vcRoutesSrc.indexOf("'/api/v1/vc.diagnostics.read': 'handleGitDiagnosticsRead'") > 0 && vcRoutesSrc.indexOf("'/api/v1/vc.diagnostics.check': 'handleGitDiagnosticsCheck'") > 0 && vcRoutesSrc.indexOf("'/api/v1/vc.diagnostics.write': 'handleGitDiagnosticsWrite'") > 0 && vcServiceSrc.indexOf('VC_ROUTE_HANDLERS') > 0 && assemblySrc.indexOf('createVersionControl(') > 0 && /vcDiagnosticsReadTimeoutMs:\s*15000/.test(timeoutsSrc) && /vcDiagnosticsWriteTimeoutMs:\s*15000/.test(timeoutsSrc), 'E22 Sidecar 路由契约、服务装配与中央时间配置都接上了：三条诊断路由各有对应 handleGit* 映射，两条超时键各一个值')
 }
 
 // F 组：反证（test-the-test）。改坏实现之后，前面 A/E 组用的那几条判据必须判红；

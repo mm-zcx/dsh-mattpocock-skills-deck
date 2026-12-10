@@ -10,9 +10,7 @@ const path = require('node:path')
 const cp = require('node:child_process')
 const { pathToFileURL } = require('node:url')
 const { printGateResult } = require('./lib/gate-result.ts')
-const { sourceText, spliceableJs } = require('./lib/source-text.ts')
-const { compileFn } = require('./lib/eval-probe.ts')
-const { localeDataText } = require('./lib/locale-data.ts')
+const { sourceText } = require('./lib/source-text.ts')
 
 const ROOT = path.resolve(__dirname, '..')
 const GATE = 'verify-1586-conflicts'
@@ -523,20 +521,22 @@ async function main() {
   const writeSrc = sourceText('src/host/versionControlConflictWrite.ts')
   const mountSrc = sourceText('src/host/versionControlConflictMount.ts')
   const hostSrc = sourceText('src/host/versionControl.ts')
-  const indexSrc = sourceText('src/host/index.ts')
+  const vcRoutesSrc = sourceText('src/shared/api-contract/vc-routes.ts')
+  const vcServiceSrc = sourceText('src/server/services/version-control-service.ts')
+  const assemblySrc = sourceText('src/server/assembly.ts')
+  const webRoutesSrc = sourceText('src/server/http/web-routes.ts')
   const timeoutsYaml = sourceText('config/timeouts.yaml')
   const timeGen = sourceText('scripts/generate-time-config.mts')
   const timeGate = sourceText('tests/verify-time-config.ts')
   const reasonSrc = sourceText('src/shared/version-control/src/write-reasons.ts')
   const writeReasonsMod = await import(pathToFileURL(path.join(ROOT, 'src/shared/version-control/src/write-reasons.js')).href)
-  const settingsGate = sourceText('tests/verify-settings-phones.ts')
   function countOf(text, needle) { return String(text).split(needle).length - 1 }
   eq(shared.CONFLICT_PHONES, { check: 'wf.gitConflictCheck', write: 'wf.gitConflictWrite' }, 'E1 客户端电话表登记两条冲突向导电话')
   check(countOf(mountSrc, "loggedPhone('wf.gitConflictCheck'") === 1 && countOf(mountSrc, "loggedPhone('wf.gitConflictWrite'") === 1, 'E2 装配壳把预检与执行各包一层 host.call 日志')
   has(mountSrc, 'createConflictMount', 'E3 装配壳导出 createConflictMount')
   check(countOf(hostSrc, 'createConflictMount(') === 1 && countOf(hostSrc, 'handleGitConflicts:') === 1 && countOf(hostSrc, 'handleGitConflictCheck:') === 1 && countOf(hostSrc, 'handleGitConflictWrite:') === 1, 'E4 父层装配冲突向导三条电话并接出票表')
-  check(countOf(indexSrc, "'wf.gitConflicts'") === 1 && countOf(indexSrc, "'wf.gitConflictCheck'") === 1 && countOf(indexSrc, "'wf.gitConflictWrite'") === 1, 'E5 宿主入口注册三条电话各一次')
-  check(indexSrc.indexOf('h.handleGitConflicts(args)') >= 0 && indexSrc.indexOf('h.handleGitConflictCheck(args)') >= 0 && indexSrc.indexOf('h.handleGitConflictWrite(args)') >= 0, 'E6 宿主入口三条注册转调父层对应方法')
+  check(countOf(vcRoutesSrc, "'handleGitConflicts'") === 1 && countOf(vcRoutesSrc, "'handleGitConflictCheck'") === 1 && countOf(vcRoutesSrc, "'handleGitConflictWrite'") === 1, 'E5 Sidecar 路由契约表注册冲突向导三条路由各一次')
+  check(vcRoutesSrc.indexOf("'/api/v1/vc.conflicts.read': 'handleGitConflicts'") >= 0 && vcRoutesSrc.indexOf("'/api/v1/vc.conflict.check': 'handleGitConflictCheck'") >= 0 && vcRoutesSrc.indexOf("'/api/v1/vc.conflict.write': 'handleGitConflictWrite'") >= 0 && vcServiceSrc.indexOf('VC_ROUTE_HANDLERS') >= 0 && assemblySrc.indexOf('createVersionControl(') >= 0 && webRoutesSrc.indexOf('buildVcDispatcherEntries') >= 0, 'E6 Sidecar 路由、服务层、装配根与 HTTP 分发器打通冲突向导三条能力')
   has(timeoutsYaml, 'vcConflictReadTimeoutMs: 15000', 'E7 超时配置登记冲突向导读时限')
   has(timeoutsYaml, 'vcConflictWriteTimeoutMs: 15000', 'E8 超时配置登记冲突向导写时限')
   has(timeGen, "['vcConflictReadTimeoutMs', 'VC_CONFLICT_READ_TIMEOUT_MS'", 'E9 时间常量生成器登记读时限键')
@@ -577,82 +577,17 @@ async function main() {
   const leafSources = { scene: sceneSrc, check: checkSrc, write: writeSrc, mount: mountSrc }
   const selfSpawn = Object.keys(leafSources).filter(function (k) { return /child_process|\.spawn\(/.test(leafSources[k]) })
   eq(selfSpawn, [], 'E29 写层与装配壳都不自己起进程（全走父层注入的 runPinned）')
-  // 电话总数是个会随并行票一起长的共享数字（本票三条加进来时是 85，之后 #1743/#1755 又各加了），
-  // 所以这里不写死某一个值，只守住「计数行还在」且「已经把我这三条计进去」——少于 88 就说明漏记。
-  const nPhonesRegistered = (settingsGate.match(/nPhones === (\d+)/) || [])[1]
-  check(!!nPhonesRegistered && Number(nPhonesRegistered) >= 88, 'E30 宿主电话总数登记里已经算上冲突向导三条（实得 ' + nPhonesRegistered + ' 条，本票加完是 88 条起）')
+  // 路由总数由 Sidecar 契约表统一维护，这里核对 VC_ROUTES 已包含全部 69 条且三条冲突路由全部在内。
+  const { VC_ROUTES, VC_ROUTE_HANDLERS } = await import(pathToFileURL(path.join(ROOT, 'src/shared/api-contract/vc-routes.ts')).href)
+  const routeKeys = Object.keys(VC_ROUTES)
+  check(routeKeys.length === 69 && VC_ROUTE_HANDLERS['/api/v1/vc.conflicts.read'] === 'handleGitConflicts' && VC_ROUTE_HANDLERS['/api/v1/vc.conflict.check'] === 'handleGitConflictCheck' && VC_ROUTE_HANDLERS['/api/v1/vc.conflict.write'] === 'handleGitConflictWrite', 'E30 Sidecar 路由总数齐 69 条且冲突向导三条路由全部在表内（实得 ' + routeKeys.length + ' 条）')
   const writeTag = ['ticket-missing', 'ticket-op-mismatch', 'ticket-expired', 'need-confirm', 'stale-repo', 'target-changed', 'conflict-markers', 'bad-text', 'unknown-write-failure']
   const missingTag = writeTag.filter(function (id) { return writeSrc.indexOf("'" + id + "'") < 0 })
   eq(missingTag, [], 'E31 执行叶子按固定理由标识符拒绝（界面照同一套话术画）')
 
 
-  // ———— F 组：客户端侧（动作模型、页面渲染、词条、登记点） ————
-  // 客户端叶子不能 import 共享层（界面闭包），所以这份动作名单与页面都是「读源码求值」，
-  //   对账对象是 A 组已经加载过的共享协议；任何一条登记不上或渲染不出来都判红。
-  console.log('F 客户端冲突向导（#1747）')
-  function fakeH(tag, props, kids) {
-    const children = []
-    const push = function (k) {
-      if (k === undefined || k === null || k === false || k === true) return
-      if (Array.isArray(k)) { k.forEach(push); return }
-      children.push(k)
-    }
-    push(kids)
-    return { tag: tag, props: props || {}, children: children }
-  }
-  function fakeT(key, params) { return params ? 'T:' + key + ':' + JSON.stringify(params) : 'T:' + key }
-  function findAll(node, pred, acc) {
-    const out = acc || []
-    if (!node || typeof node !== 'object') return out
-    if (Array.isArray(node)) { node.forEach(function (n) { findAll(n, pred, out) }); return out }
-    if (pred(node)) out.push(node)
-    ;(node.children || []).forEach(function (n) { findAll(n, pred, out) })
-    return out
-  }
-  function textOf(node) {
-    if (node === undefined || node === null || node === false || node === true) return ''
-    if (typeof node === 'string' || typeof node === 'number') return String(node)
-    if (Array.isArray(node)) return node.map(textOf).join('')
-    if (node.props && node.props['data-vc-conflicts-files-empty'] === '1') return textOf(node.children)
-    return textOf(node.children)
-  }
-  const opsLeaf = await import(pathToFileURL(path.join(ROOT, 'src/client/views/versionControl/vcConflictsOps.js')).href)
-  const pickNames = ['VC_CONFLICTS_PHONES', 'VC_CONFLICTS_OPS', 'VC_CONFLICTS_STATES', 'VC_CONFLICTS_KINDS', 'VC_CONFLICTS_OPS_SOURCE',
-    'vcConflictsOpMetaOf', 'vcConflictsOpLabelKeyOf', 'vcConflictsOpVerbKeyOf', 'vcConflictsStateLabelKeyOf', 'vcConflictsKindLabelKeyOf',
-    'vcConflictsSideLabelKeyOf', 'vcConflictsRequestIdOf', 'vcConflictsVisibleOf', 'vcConflictsPayloadOf', 'vcConflictsCheckArgsOf',
-    'vcConflictsWriteArgsOf', 'vcConflictsTargetOf', 'vcConflictsListOf', 'vcConflictsChoicesOf', 'vcConflictsRowNode', 'vcConflictsPageNode']
-  const leafBody = spliceableJs('src/client/views/versionControl/vcConflictsOps.ts') + '\n' +
-    spliceableJs('src/client/views/versionControl/vcConflictsPage.ts') + '\n' +
-    // #1845 起页面正文调用 vcPageSectionNode / vcPageFactGridNode；两片原语只依赖 h 与 t，拼进同一个闭包即可。
-    spliceableJs('src/client/views/versionControl/vcPageHead.ts') + '\nreturn { ' + pickNames.join(', ') + ' }'
-  const leaf = compileFn(['h', 't', 'vcWriteErrFamilyOf', 'splitConflictHunks', 'applyConflictChoices'], leafBody)(
-    fakeH, fakeT, function (reason) { return String(reason) }, textMod.splitConflictHunks, textMod.applyConflictChoices)
-  const sharedByCap = {}
-  shared.CONFLICT_OPS.forEach(function (o) { sharedByCap[o.capId] = o })
-  const opsMismatch = leaf.VC_CONFLICTS_OPS.filter(function (o) {
-    const s = sharedByCap[o.capId]
-    if (!s) return true
-    return s.id !== o.op || (s.kind === 'write') !== (o.write === true) || (s.dangerous === true) !== (o.dangerous === true) || (s.confirm === true) !== (o.confirm === true)
-  })
-  eq(opsMismatch, [], 'F1 客户端 15 条动作与共享协议逐条对账零缺口（动作名、读写、危险、确认）')
-  eq(leaf.VC_CONFLICTS_PHONES, { read: 'wf.gitConflicts', check: 'wf.gitConflictCheck', write: 'wf.gitConflictWrite' }, 'F2 电话表三条与宿主注册的名字一致（界面只拨这三个名字）')
-  eq(leaf.VC_CONFLICTS_STATES, shared.CONFLICT_STATES, 'F3 四种进行中状态与共享层同一份口径')
-  check(leaf.VC_CONFLICTS_KINDS.length === 8 && leaf.VC_CONFLICTS_KINDS.indexOf('binary') >= 0 && leaf.VC_CONFLICTS_KINDS.indexOf('submodule') >= 0 && leaf.VC_CONFLICTS_KINDS.indexOf('mode') >= 0, 'F4 冲突文件八类分类齐全（含二进制、子模组、模式）')
-  eq(leaf.vcConflictsVisibleOf('').filter(function (op) { return ['op-continue', 'op-skip', 'op-abort'].indexOf(op) >= 0 }), [], 'F5 没有进行中操作时不出现继续/跳过/中止（不是灰着）')
-  eq(leaf.vcConflictsVisibleOf('merge').indexOf('op-skip'), -1, 'F6 合并中不给「跳过这一步」（git 的合并没有 skip 这一步）')
-  eq(leaf.vcConflictsVisibleOf('rebase').length, 15, 'F7 变基中十五条全在（继续、跳过、中止都可点）')
-  eq(leaf.vcConflictsPayloadOf('merge', { target: 'side' }), { target: 'side' }, 'F8 合并的载荷只给目标分支')
-  eq(leaf.vcConflictsPayloadOf('take-side', { path: 'a.txt' }), { path: 'a.txt', side: 'ours' }, 'F9 选边默认当前边，路径与边各自一格')
-  eq(leaf.vcConflictsPayloadOf('save-file', { path: 'a.txt', text: 'x' }), { path: 'a.txt', text: 'x' }, 'F10 整份保存的载荷带路径与全文')
-  const checkArgs = leaf.vcConflictsCheckArgsOf('C:/repo', 'merge', { target: 'side' })
-  eq([checkArgs.cwd, checkArgs.op, checkArgs.target], ['C:/repo', 'merge', 'side'], 'F11 预检参数是 cwd+动作+载荷，字段名与宿主读的一致')
-  const writeArgs = leaf.vcConflictsWriteArgsOf('C:/repo', 'op-continue', {}, 't1', 'r1')
-  check(writeArgs.ticketId === 't1' && writeArgs.requestId === 'r1' && writeArgs.confirmed === true, 'F12 执行参数带票号、请求号与显式确认')
-  const rid = leaf.vcConflictsRequestIdOf(1700000000000, 'a b!c')
-  check(/^[A-Za-z0-9_-]+$/.test(rid) && rid.length <= 64 && leaf.vcConflictsRequestIdOf(1700000000001, 'a b!c') !== rid, 'F13 请求号形状合规且每次不同（重放靠它换回上一次结果）')
-  // 词条：真源 yaml 里 114 个键（#1845 冲突页按用途分区时新增 15 条；本轮审查修复又加 6 条：
-  // 汇总行的剩余冲突数、汇总说明，以及四种进行中操作各自的「继续…」按钮文案），中英两份同键；
-  // 页面上出现的每个静态键都必须在这份词表里。
+  // ———— F 组：词条真源与生成物一致性（原旧客户端 vcConflictsOps/Page 闭包已随阶段四 #05 退役，由 #02/#04 原生 VC 测试接管） ————
+  console.log('F 词条真源与生成物校验（原旧客户端闭包渲染已退役）')
   const yamlText = fs.readFileSync(path.join(ROOT, 'config', 'copy', 'vcconflicts.yaml'), 'utf8')
   const enAt = yamlText.indexOf('\nen:')
   const zhPart = yamlText.slice(0, enAt)
@@ -662,80 +597,9 @@ async function main() {
   const enKeys = keysOf(enPart)
   eq([zhKeys.length, enKeys.length], [114, 114], 'F14 词表 114 个键中英各一份（实得 ' + zhKeys.length + '/' + enKeys.length + '）')
   eq(zhKeys.slice().sort().join(','), enKeys.slice().sort().join(','), 'F15 中英两份的键完全同名（缺一门就生成器报错，这里再守一道）')
-  const wantedKeys = leaf.VC_CONFLICTS_OPS.map(function (o) { return leaf.vcConflictsOpLabelKeyOf(o.op) }).concat(leaf.VC_CONFLICTS_OPS.map(function (o) { return leaf.vcConflictsOpVerbKeyOf(o.op) }))
-  const missingKeys = wantedKeys.filter(function (k) { return zhKeys.indexOf(k) < 0 })
-  eq(missingKeys, [], 'F16 15 条动作的名字与动作说法都在词表里')
-  const pageSrc = sourceText('src/client/views/versionControl/vcConflictsPage.ts')
-  const opsSrcText = sourceText('src/client/views/versionControl/vcConflictsOps.ts')
-  const literalKeys = []
-  const keyRe = /t\('([^']+)'/g
-  let keyHit = keyRe.exec(pageSrc)
-  while (keyHit) { if (keyHit[1].indexOf('vc.writeErr.') !== 0) literalKeys.push(keyHit[1]); keyHit = keyRe.exec(pageSrc) }
-  const strayKeys = literalKeys.filter(function (k) { return zhKeys.indexOf(k) < 0 })
-  eq(strayKeys, [], 'F17 页面里出现的每个静态词条键都在词表里（实得 ' + literalKeys.length + ' 个）')
-  const stripComments = function (s) { return s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '') }
-  const cjk = /[\u4e00-\u9fa5]/.test(stripComments(pageSrc)) || /[\u4e00-\u9fa5]/.test(stripComments(opsSrcText))
-  check(cjk === false, 'F18 两片叶子的代码里没有中文字面量（可见文字全走词条，注释不算）')
-  // 渲染：进行中状态与冲突清单都从 opts.conflicts 进来；暂停/跳过/中止按状态出现。
-  const makeConflicts = function (over) {
-    const base = { state: 'merge', reads: {}, rows: {}, values: { target: 'side', path: 'a.txt', side: 'ours' }, handlers: {} }
-    return Object.assign(base, over || {})
-  }
-  const listRead = { ok: true, conflictCount: 2, conflicts: [
-    { path: 'a.txt', kind: 'both-changed', textKind: 'text', sides: { ours: true, theirs: true, delete: false } },
-    { path: 'c.txt', kind: 'deleted-by-theirs', textKind: 'text', sides: { ours: true, theirs: false, delete: true } },
-  ] }
-  const page = leaf.vcConflictsPageNode(fakeH, fakeT, { conflicts: makeConflicts({ reads: { 'conflict-list': listRead } }) })
-  check(page.tag === 'section' && page.props['data-vc-conflicts-page'] === '1' && page.props['data-vc-conflicts-count'] === '15', 'F19 页面体是一块区域，带 15 条能力的总数标记')
-  const rows = findAll(page, function (n) { return !!n.props['data-vc-conflicts-row'] })
-  eq(rows.length, 14, 'F20 合并中画 14 行（15 条里跳过这一步不出现）')
-  eq(rows.map(function (r) { return r.props['data-vc-conflicts-row'] }).sort(), ['6.1', '6.10', '6.11', '6.13', '6.14', '6.15', '6.2', '6.3', '6.4', '6.5', '6.6', '6.7', '6.8', '6.9'], 'F21 画出来的正是那 14 条能力号')
-  const noState = leaf.vcConflictsPageNode(fakeH, fakeT, { conflicts: makeConflicts({ state: null }) })
-  const noStateRows = findAll(noState, function (n) { return !!n.props['data-vc-conflicts-row'] })
-  eq(noStateRows.map(function (r) { return r.props['data-vc-conflicts-row'] }).filter(function (id) { return ['6.11', '6.12', '6.13'].indexOf(id) >= 0 }), [], 'F22 没有进行中操作时继续/跳过/中止三条整行不出现（不是灰着）')
-  const fileNodes = findAll(page, function (n) { return !!n.props['data-vc-conflicts-file'] })
-  eq(fileNodes.map(function (n) { return n.props['data-vc-conflicts-file-kind'] }), ['both-changed', 'deleted-by-theirs'], 'F23 冲突文件按分类逐条列出（八类标签从词条取）')
-  const sideButtons = findAll(page, function (n) { return !!n.props['data-vc-conflicts-file-side'] })
-  eq(sideButtons.filter(function (b) { return b.props['data-vc-conflicts-file-path'] === 'c.txt' }).map(function (b) { return b.props['data-vc-conflicts-file-side'] }), ['ours', 'delete'], 'F24 对方删除的文件只给存在的那两条边（对方边不画，不是灰着）')
-  const confirmPage = leaf.vcConflictsPageNode(fakeH, fakeT, { conflicts: makeConflicts({ rows: { 'op-abort': { rows: {}, confirm: { ticketId: 't1', requestId: 'r1' } } } }) })
-  const confirmNode = findAll(confirmPage, function (n) { return !!n.props['data-vc-conflicts-confirm'] })[0]
-  const segs = confirmNode ? findAll(confirmNode, function (n) { return !!n.props['data-vc-conflicts-confirm-seg'] }).map(function (n) { return n.props['data-vc-conflicts-confirm-seg'] }) : []
-  eq(segs, ['what', 'wont', 'reversible', 'verb'], 'F25 危险动作的确认卡是固定四段（会动什么/不会动什么/能不能回来/点了执行什么）')
-  const markerPage = leaf.vcConflictsPageNode(fakeH, fakeT, { conflicts: makeConflicts({ rows: { 'marker-check': { read: { ok: true, clean: false, worktree: [{}, {}], staged: [] } } } }) })
-  const markerNode = findAll(markerPage, function (n) { return n.props['data-vc-conflicts-marker-clean'] !== undefined })[0]
-  check(!!markerNode && markerNode.props['data-vc-conflicts-marker-clean'] === '0' && textOf(markerNode).indexOf('T:vc.conflicts.read.markerDirty') >= 0, 'F26 残留标记没清干净时读数画成「脏」并给出两半行数（不报成干净）')
-  const failPage = leaf.vcConflictsPageNode(fakeH, fakeT, { conflicts: makeConflicts({ rows: { merge: { result: { ok: false, error: { kind: 'git-failed', reason: 'conflict-markers', message: 'boom' }, values: {} } } } }) })
-  const failNode = findAll(failPage, function (n) { return n.props['data-vc-conflicts-result-ok'] === '0' })[0]
-  const retryNode = findAll(failPage, function (n) { return !!n.props['data-vc-conflicts-retry'] })[0]
-  check(!!failNode && !!retryNode && failNode.props['data-vc-conflicts-result'] === '6.1' && textOf(failNode).indexOf('vc.writeErr.conflict-markers') >= 0, 'F27 失败结果带失败标记、走同源话术，并给「再试一次」按钮')
-  // 反证：把 6.14 从动作表里拿掉，对账必须立刻点名这一条。
-  const coGap = function (list) { return shared.CONFLICT_OPS.map(function (o) { return o.capId }).filter(function (id) { return list.map(function (o) { return o.capId }).indexOf(id) < 0 }) }
-  eq(coGap(leaf.VC_CONFLICTS_OPS.filter(function (o) { return o.capId !== '6.14' })), ['6.14'], 'F28 反证：动作表少一条时对账必须点名（实得 ' + JSON.stringify(coGap(leaf.VC_CONFLICTS_OPS.filter(function (o) { return o.capId !== '6.14' }))) + '）')
-  // 登记点：页面壳挂载、构建叶子登记与客户端标记各一处。
-  const shellSrc = sourceText('src/client/views/versionControl/vcShellPages.ts')
-  has(shellSrc, 'declare function vcConflictsPageNode', 'F29 页面壳声明了冲突页叶子的形状')
-  has(shellSrc, "page === 'conflicts'", 'F30 页面壳只在冲突页挂这一块')
-  has(shellSrc, 'conflicts: opts.conflicts', 'F31 页面壳把冲突读数与交互态原样传给页面体（不改形状）')
-  const buildSrc = sourceText('scripts/build.mts')
-  has(buildSrc, "id: 'vcConflictsOps'", 'F32 构建登记了动作模型叶子')
-  has(buildSrc, "id: 'vcConflictsPage'", 'F33 构建登记了页面正文叶子')
-  has(buildSrc, 'shared:vcConflictText', 'F34 构建把冲突文本共享模块拼进界面闭包')
-  const clientIndexSrc = sourceText('src/client/index.ts')
-  check((clientIndexSrc.split('leaf:vcConflictsOps').length - 1) === 1 && (clientIndexSrc.split('leaf:vcConflictsPage').length - 1) === 1 && (clientIndexSrc.split('shared:vcConflictText').length - 1) === 1, 'F35 客户端入口三处标记各出现一次（重复或缺失构建都会拒）')
-  const localeText = localeDataText()
+  const localeText = fs.readFileSync(path.join(ROOT, 'src/web/generated/locale-data.ts'), 'utf8')
   const localeMissing = zhKeys.filter(function (k) { return localeText.indexOf("'" + k + "'") < 0 })
-  eq(localeMissing, [], 'F36 词表已生成进运行时词条表（缺生成物时这一条会点名）')
-  // #1845 审查阻塞项 3/4/5：清空态不画红危险段；还有冲突文件时汇总行的「继续…」不可点；
-  // 每个冲突文件都有一颗「标记已解决」快捷键，点了走既有 6.8 的同一条 begin 路径（不新增能力，也不自己记账）。
-  const idlePage = leaf.vcConflictsPageNode(fakeH, fakeT, { conflicts: { state: null, reads: {}, rows: {}, values: {}, handlers: {} } })
-  eq(findAll(idlePage, function (n) { return n.props['data-vc-danger-section'] === '1' }).length, 0, 'F37 清空态不画红危险段（没有进行中操作、也没有冲突文件时「当前冲突」段不带危险标记）')
-  const began = []
-  const busyPage = leaf.vcConflictsPageNode(fakeH, fakeT, { conflicts: makeConflicts({ reads: { 'conflict-list': listRead }, handlers: { begin: function (op, payload) { began.push(op + ':' + JSON.stringify(payload)) } } }) })
-  const continueBtn = findAll(busyPage, function (n) { return n.props['data-vc-conflicts-file-continue'] !== undefined })[0]
-  check(!!continueBtn && continueBtn.props['data-vc-conflicts-file-continue'] === '2' && continueBtn.props.disabled === true, 'F38 还有冲突文件时汇总行的「继续」按钮不可点（实得 ' + (continueBtn ? continueBtn.props['data-vc-conflicts-file-continue'] + ' 个 / disabled=' + String(continueBtn.props.disabled) : '没画') + '）')
-  const resolveBtns = findAll(busyPage, function (n) { return n.props['data-vc-conflicts-file-resolve'] !== undefined })
-  if (resolveBtns.length > 0 && typeof resolveBtns[0].props.onClick === 'function') resolveBtns[0].props.onClick()
-  check(resolveBtns.length === 2 && resolveBtns[0].props['data-vc-conflicts-file-path'] === 'a.txt' && began.join(',') === 'mark-resolved:{"path":"a.txt"}', 'F39 每个冲突文件都有「标记已解决」快捷键，点了走 6.8 的同一条 begin 路径（实得 ' + resolveBtns.length + ' 颗 / ' + began.join(',') + '）')
+  eq(localeMissing, [], 'F36 词表已生成进 Web 词条表 src/web/generated/locale-data.ts（缺生成物时这一条会点名）')
 
   for (let i = 0; i < tmpDirs.length; i += 1) {
     try { fs.rmSync(tmpDirs[i], { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) } catch (e) { console.log('  INFO 临时仓库没删干净（不影响结论）：' + tmpDirs[i]) }

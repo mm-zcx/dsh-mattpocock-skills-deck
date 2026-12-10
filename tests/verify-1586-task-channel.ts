@@ -9,9 +9,7 @@ const os = require('node:os')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 const { printGateResult } = require('./lib/gate-result.ts')
-const { sourceText, spliceableJs } = require('./lib/source-text.ts')
-const { compileFn } = require('./lib/eval-probe.ts')
-const { localeDataText } = require('./lib/locale-data.ts')
+const { sourceText } = require('./lib/source-text.ts')
 
 const ROOT = path.resolve(__dirname, '..')
 const GATE = 'verify-1586-task-channel'
@@ -318,13 +316,18 @@ async function main() {
     runner: readRel('src/host/versionControlTaskRun.ts'),
     host: readRel('src/host/versionControl.ts'),
     taskHost: readRel('src/host/versionControlTask.ts'),
-    index: readRel('src/host/index.ts'),
-    leaf: readRel('src/client/views/versionControl/vcTaskPanel.ts'),
-    shell: readRel('src/client/views/versionControl/vcShellPages.ts'),
+    vcRoutes: readRel('src/shared/api-contract/vc-routes.ts'),
+    vcService: readRel('src/server/services/version-control-service.ts'),
+    assembly: readRel('src/server/assembly.ts'),
+    webRoutes: readRel('src/server/http/web-routes.ts'),
     timeouts: readRel('config/timeouts.yaml'),
     timeGen: readRel('scripts/generate-time-config.mts'),
   }
-  const TASK_PHONE_NAMES = ['wf.gitTaskStart', 'wf.gitTaskQuery', 'wf.gitTaskCancel']
+  const TASK_ROUTE_HANDLERS = [
+    ['/api/v1/vc.task.start', 'handleGitTaskStart'],
+    ['/api/v1/vc.task.query', 'handleGitTaskQuery'],
+    ['/api/v1/vc.task.cancel', 'handleGitTaskCancel'],
+  ]
   const TASK_TIMEOUT_KEYS = ['vcTaskPollIntervalMs', 'vcTaskCancelGraceMs', 'vcTaskHardKillGraceMs']
   const TASK_TIMEOUT_CONSTS = ['VC_TASK_POLL_INTERVAL_MS', 'VC_TASK_CANCEL_GRACE_MS', 'VC_TASK_HARD_KILL_MS']
   const registrationProblems = (tx) => {
@@ -340,10 +343,10 @@ async function main() {
     const hostText = tx.host + '\n' + tx.taskHost
     if (hostText.indexOf('makeLaunchTaskGit') < 0 || tx.host.indexOf('taskPhone()') < 0) problems.push('write-handler')
     else if (!/handleGitTask(Start|Query|Cancel)/.test(tx.host)) problems.push('write-handler')
-    // 5 宿主注册：三条电话在入口一个字面一条地注册（循环注册躲不过检查）。
-    if (!TASK_PHONE_NAMES.every((name) => tx.index.indexOf('harness.handle(\'' + name + '\'') >= 0)) problems.push('host-registration')
-    // 6 电话表：客户端叶子里三条电话名齐全，页面壳真的把任务区挂上去。
-    if (!TASK_PHONE_NAMES.every((name) => tx.leaf.indexOf("'" + name + "'") >= 0) || tx.shell.indexOf('vcTaskPanelNode(h, t') < 0) problems.push('phone-table')
+    // 5 Sidecar 路由契约注册：三条路由在 vc-routes.ts 逐条映射到对应 handleGitTask*。
+    if (!TASK_ROUTE_HANDLERS.every(([r, h]) => tx.vcRoutes.indexOf("'" + r + "': '" + h + "'") >= 0)) problems.push('host-registration')
+    // 6 Sidecar 服务与 Web 分发接线：version-control-service、assembly、web-routes 全部打通。
+    if (tx.vcService.indexOf('VC_ROUTE_HANDLERS[') < 0 || tx.assembly.indexOf('createVersionControl(') < 0 || tx.webRoutes.indexOf('buildVcDispatcherEntries') < 0) problems.push('service-wiring')
     // 7 超时配置：YAML 里有键、生成器登记了常量、通道真读了常量——三处缺一不可。
     if (!TASK_TIMEOUT_KEYS.every((k) => tx.timeouts.indexOf(k + ':') >= 0)) problems.push('timeout-config')
     else if (!TASK_TIMEOUT_CONSTS.every((k) => tx.timeGen.indexOf(k) >= 0)) problems.push('timeout-config')
@@ -353,8 +356,8 @@ async function main() {
   const regProblems = registrationProblems(reg)
   check(regProblems.length === 0, '七登记点一处不漏（缺：' + regProblems.join('、') + '）')
   const tamperReg = (patch) => registrationProblems(Object.assign({}, reg, patch))
-  check(tamperReg({ index: reg.index.replace("harness.handle('wf.gitTaskCancel'", "harness.handle('wf.gitTaskCancelTypo'") }).indexOf('host-registration') >= 0, '反证一：宿主少注册一条电话时判红')
-  check(tamperReg({ leaf: reg.leaf.replace("'wf.gitTaskCancel'", "'wf.gitTaskCancelX'") }).indexOf('phone-table') >= 0, '反证二：电话表少一条取消电话时判红')
+  check(tamperReg({ vcRoutes: reg.vcRoutes.replace("'/api/v1/vc.task.cancel': 'handleGitTaskCancel'", "'/api/v1/vc.task.cancel': 'handleGitTaskCancelTypo'") }).indexOf('host-registration') >= 0, '反证一：契约路由少登记一条取消路由时判红')
+  check(tamperReg({ vcService: reg.vcService.replace('VC_ROUTE_HANDLERS[', 'BROKEN_HANDLERS[') }).indexOf('service-wiring') >= 0, '反证二：Sidecar 服务层断开路由映射表时判红')
   check(tamperReg({ timeouts: reg.timeouts.replace('vcTaskHardKillGraceMs', 'vcTaskHardKillGraceMsOld') }).indexOf('timeout-config') >= 0, '反证三：超时配置少一条键时判红')
   check(tamperReg({ runner: reg.runner.replace('taskOpMetaOf(req.op)', 'taskOpMetaOf(req.op, true)') }).indexOf('decision-branch') >= 0, '反证四：判定分支被换形状时判红')
 
@@ -454,109 +457,9 @@ async function main() {
   const taskLogs = hostLogs.filter((l) => l.event === 'git.task')
   check(taskLogs.length >= 2 && taskLogs.every((l) => l.fields && l.fields.via === 'version-control-task'), 'git.task 日志至少开始与结束两条，字段带来源')
 
-  // 八、客户端任务区：真求值那份叶子，进度、四类结论、取消按钮与三条电话的整形都按界面契约验证。
-  const fakeH = function (tag, props, children) {
-    const kids = children === undefined ? [] : (Array.isArray(children) ? children : [children])
-    return { tag, props: props || {}, children: kids }
-  }
-  const fakeT = function (key, params) { return params ? key + JSON.stringify(params) : key }
-  const leaf = compileFn(['h', 't'], spliceableJs('src/client/views/versionControl/vcTaskPanel.ts') + '\n' + spliceableJs('src/client/views/versionControl/vcPageHead.ts') + '\n' + spliceableJs('src/client/views/versionControl/vcFlowParts.ts') + '\nreturn { VC_TASK_PHONES: VC_TASK_PHONES, vcTaskStart: vcTaskStart, vcTaskQuery: vcTaskQuery, vcTaskCancel: vcTaskCancel, vcTaskProgressOf: vcTaskProgressOf, vcTaskConclusionOf: vcTaskConclusionOf, vcTaskRowNode: vcTaskRowNode, vcTaskPanelNode: vcTaskPanelNode, vcTaskOpLabelKeyOf: vcTaskOpLabelKeyOf };')(fakeH, fakeT)
-  function findAll(node, pred, out) {
-    const acc = out || []
-    if (Array.isArray(node)) { for (const item of node) findAll(item, pred, acc); return acc }
-    if (!node || typeof node !== 'object') return acc
-    if (pred(node)) acc.push(node)
-    if (Array.isArray(node.children)) for (const kid of node.children) findAll(kid, pred, acc)
-    return acc
-  }
-  function textOf(node) {
-    if (node === null || node === undefined) return ''
-    if (typeof node === 'string') return node
-    if (Array.isArray(node)) return node.map(textOf).join('')
-    return textOf(node.children)
-  }
-  check(leaf.VC_TASK_PHONES.start === 'wf.gitTaskStart' && leaf.VC_TASK_PHONES.query === 'wf.gitTaskQuery' && leaf.VC_TASK_PHONES.cancel === 'wf.gitTaskCancel', '任务区电话表三条电话名与宿主注册一致')
-  const prog = leaf.vcTaskProgressOf({ state: 'running', percent: 42.4, phase: 'Receiving objects', receivedBytes: 2048, elapsedMs: 900 })
-  check(prog.percent === 42 && prog.uncertain === false && prog.phase === 'Receiving objects' && prog.receivedBytes === 2048, '真实百分比照实画，进度模型带上阶段与字节数')
-  const progBad = leaf.vcTaskProgressOf({ state: 'running', percent: 142 })
-  check(progBad.percent === null && progBad.uncertain === true, '超出范围的百分比不认，在途任务标成不确定')
-  check(leaf.vcTaskProgressOf({ state: 'running' }).uncertain === true, '没有百分比的在途任务如实标不确定')
-  check(leaf.vcTaskProgressOf({ state: 'done', conclusion: 'succeeded' }).uncertain === false, '已结束任务不再标不确定')
-  check(leaf.vcTaskConclusionOf({ conclusion: 'succeeded' }).key === 'vc.task.doneSucceeded', '成功结论取成功词条')
-  const cFailed = leaf.vcTaskConclusionOf({ conclusion: 'failed', failureLine: 'fatal: remote error' })
-  check(cFailed.state === 'failed' && cFailed.noteKey === 'vc.task.doneFailedLine' && cFailed.noteParams.line === 'fatal: remote error', '失败结论带 git 原话一行')
-  const cCancelled = leaf.vcTaskConclusionOf({ conclusion: 'cancelled', residual: '目标目录可能只写了一半' })
-  check(cCancelled.state === 'cancelled' && cCancelled.noteKey === 'vc.task.residual', '取消结论带残留说明')
-  const cInterrupted = leaf.vcTaskConclusionOf({ interrupted: true })
-  check(cInterrupted.state === 'interrupted' && cInterrupted.noteKey === 'vc.task.interruptedNote', '重启后的在途任务如实说已中断')
-  check(leaf.vcTaskConclusionOf({ conclusion: 'weird' }).state === 'failed', '不认识的结论按失败兜底，绝不显示成已完成')
-  check(leaf.vcTaskConclusionOf({ state: 'running' }) === null, '在途任务没有结论')
-  const emptyPanel = leaf.vcTaskPanelNode(fakeH, fakeT, { tasks: [] })
-  check(findAll(emptyPanel, (n) => n.props && n.props['data-vc-task-empty'] === '1').length === 1, '任务区空态给一句说明')
-  const cancelledIds = []
-  const runningPanel = leaf.vcTaskPanelNode(fakeH, fakeT, { tasks: [{ taskId: 't1', op: 'clone', state: 'running', phase: 'Receiving objects' }], onCancel: (id) => cancelledIds.push(id) })
-  const rowNode = findAll(runningPanel, (n) => n.props && n.props['data-vc-task-row'] === '1')[0]
-  check(!!rowNode && rowNode.props['data-vc-task-state'] === 'running', '在途任务画成行并带状态')
-  const cancelBtns = findAll(runningPanel, (n) => n.props && n.props['data-vc-task-cancel'] === '1')
-  check(cancelBtns.length === 1, '在途任务有取消按钮')
-  cancelBtns[0].props.onClick({ stopPropagation() {} })
-  check(cancelledIds.length === 1 && cancelledIds[0] === 't1', '点取消把任务 id 交给页面回调')
-  check(findAll(runningPanel, (n) => n.props && n.props['data-vc-task-uncertain'] === '1').length === 1, '没有百分比时显示「无法确定」而不是编进度')
-
-  // 阶段芯片口径：四个点位是阶段的起点，percent 落在哪一段区间，哪一段就是「进行中」。
-  // 62% 落在「接收对象」区间 [20, 85)：准备目标目录已完成、接收对象进行中、检出文件与完成校验待处理。
-  // 旧写法按「第一个 percent < at」取当前段，会把还没开始的检出文件标成进行中，这里用边界用例把它钉死。
-  const stageChipsOf = (panel) => findAll(panel, (n) => n.props && typeof n.props['data-vc-flow-chip'] === 'string' && textOf(n).indexOf('vc.task.stage.') === 0)
-  const stageChipTexts = (panel) => stageChipsOf(panel).map((n) => textOf(n)).join(',')
-  const stageChipTones = (panel) => stageChipsOf(panel).map((n) => n.props['data-vc-flow-chip']).join(',')
-  const runningPanelAt = (percent) => leaf.vcTaskPanelNode(fakeH, fakeT, { tasks: [{ taskId: 'p' + percent, op: 'clone', state: 'running', percent }] })
-  check(stageChipTexts(runningPanelAt(62)) === 'vc.task.stage.done,vc.task.stage.active,vc.task.stage.waiting,vc.task.stage.waiting', '62% 落在接收对象区间：准备已完成、接收对象进行中、检出与校验待处理')
-  check(stageChipTones(runningPanelAt(62)) === 'ok,warn,muted,muted', '62% 的芯片色调：已完成绿、进行中琥珀、待处理灰')
-  check(findAll(runningPanelAt(62), (n) => n.props && n.props['data-vc-flow-meter'] === '62').length === 1, '62% 的进度条照实画读数')
-  const stageCases = [
-    { at: 0, texts: 'vc.task.stage.active,vc.task.stage.waiting,vc.task.stage.waiting,vc.task.stage.waiting', tones: 'warn,muted,muted,muted', what: '0% 时准备目标目录进行中，其余待处理' },
-    { at: 20, texts: 'vc.task.stage.done,vc.task.stage.active,vc.task.stage.waiting,vc.task.stage.waiting', tones: 'ok,warn,muted,muted', what: '20% 时接收对象进行中' },
-    { at: 85, texts: 'vc.task.stage.done,vc.task.stage.done,vc.task.stage.active,vc.task.stage.waiting', tones: 'ok,ok,warn,muted', what: '85% 时检出文件进行中' },
-    { at: 100, texts: 'vc.task.stage.done,vc.task.stage.done,vc.task.stage.done,vc.task.stage.done', tones: 'ok,ok,ok,ok', what: '100% 时四段全绿（原型 50 的完成态）' },
-  ]
-  for (const stageCase of stageCases) {
-    check(stageChipTexts(runningPanelAt(stageCase.at)) === stageCase.texts && stageChipTones(runningPanelAt(stageCase.at)) === stageCase.tones, stageCase.what)
-  }
-  const noPercentStagePanel = leaf.vcTaskPanelNode(fakeH, fakeT, { tasks: [{ taskId: 'np', op: 'fetch', state: 'running' }] })
-  check(stageChipTexts(noPercentStagePanel) === 'vc.task.stage.waiting,vc.task.stage.waiting,vc.task.stage.waiting,vc.task.stage.waiting' && stageChipTones(noPercentStagePanel) === 'muted,muted,muted,muted', '没有真实百分比时四段全灰，不拿点位冒充进度')
-  check(findAll(noPercentStagePanel, (n) => n.props && n.props['data-vc-flow-meter'] !== undefined).length === 0, '没有真实百分比时不画进度条')
-  const donePanel = leaf.vcTaskPanelNode(fakeH, fakeT, { tasks: [{ taskId: 't2', op: 'gc', state: 'done', conclusion: 'succeeded' }], onCancel: () => { throw new Error('不该画取消按钮') } })
-  check(findAll(donePanel, (n) => n.props && n.props['data-vc-task-cancel'] === '1').length === 0, '已结束任务没有取消按钮')
-  check(findAll(donePanel, (n) => n.props && n.props['data-vc-task-conclusion'] === 'succeeded').length === 1, '已结束任务画结论')
-  const interruptedRow = leaf.vcTaskRowNode(fakeH, fakeT, { taskId: 't3', op: 'pull', state: 'done', interrupted: true }, {})
-  check(findAll(interruptedRow, (n) => n.props && n.props['data-vc-task-conclusion'] === 'interrupted').length === 1, '中断任务画中断结论')
-  check(findAll(interruptedRow, (n) => n.props && n.props['data-vc-task-note'] === 'vc.task.interruptedNote').length === 1, '中断任务带上「上一次任务已中断」说明')
-  const failedRow = leaf.vcTaskRowNode(fakeH, fakeT, { taskId: 't4', op: 'push', state: 'done', conclusion: 'failed', failureLine: 'fatal: no upstream' }, {})
-  check(textOf(failedRow).indexOf('fatal: no upstream') >= 0, '失败行把 git 原话显示出来')
-  // 「取消之后」是纯静态说明段：讲清留下什么、由谁清理、怎么重来；不新增按钮，也不改取消入口。
-  const panelSections = findAll(emptyPanel, (n) => n.tag === 'section' && n.props && String(n.props.className || '').indexOf('page-section') >= 0)
-  const cancelAfterSections = panelSections.filter((sec) => textOf(sec).indexOf('vc.task.cancelAfterTitle') >= 0)
-  check(cancelAfterSections.length === 1 && panelSections.indexOf(cancelAfterSections[0]) === panelSections.length - 1, '「取消之后」是最后一段说明')
-  check(textOf(cancelAfterSections[0]).indexOf('vc.task.cancelAfterNote') >= 0 && textOf(cancelAfterSections[0]).indexOf('vc.task.cancelAfterRetry') >= 0, '「取消之后」讲清留下什么、由谁清理与怎么重来')
-  check(findAll(cancelAfterSections[0], (n) => n.tag === 'button').length === 0, '「取消之后」不新增按钮')
-  const sectionTitles = findAll(emptyPanel, (n) => n.tag === 'h3' && n.props && String(n.props.className || '').indexOf('section-title') >= 0).map(textOf)
-  check(sectionTitles.join(',') === 'vc.task.modesTitle,vc.task.progressTitle,vc.task.listTitle,vc.task.cancelAfterTitle', '四段顺序：选任务 → 进度 → 清单 → 取消之后')
-
-  const calls = []
-  const fakeCall = (method, args) => { calls.push({ method, args }); return { ok: true } }
-  leaf.vcTaskStart(fakeCall, 'C:/repo', 'fetch', { args: { remote: 'origin' }, requestId: 'rq-2', confirm: true })
-  check(calls[0].method === 'wf.gitTaskStart' && calls[0].args.cwd === 'C:/repo' && calls[0].args.op === 'fetch' && calls[0].args.confirm === true && calls[0].args.requestId === 'rq-2', '开始任务把目录、动作、确认与请求号交给宿主')
-  check(!('content' in (calls[0].args.stdinFile || {})) && Object.keys(calls[0].args).indexOf('stdinFile') < 0, '没有输入文件时不夹带 stdinFile')
-  leaf.vcTaskStart(fakeCall, 'C:/repo', 'fast-import', { stdinFile: { path: 'C:/x.fi', sizeBytes: 9, sha256: 'a'.repeat(64), content: 'blob' } })
-  const fiArgs = calls[1].args.stdinFile
-  check(calls[1].method === 'wf.gitTaskStart' && !!fiArgs && Object.keys(fiArgs).sort().join(',') === 'path,sha256,sizeBytes', '输入文件只交路径、大小与摘要，界面不读文件内容')
-  leaf.vcTaskQuery(fakeCall)
-  check(calls[2].method === 'wf.gitTaskQuery' && Object.keys(calls[2].args).length === 0, '查询任务不带参数（工作区由宿主自己认）')
-  leaf.vcTaskCancel(fakeCall, 'task-1')
-  check(calls[3].method === 'wf.gitTaskCancel' && calls[3].args.taskId === 'task-1', '取消任务只带任务 id')
-  const shellText = sourceText('src/client/views/versionControl/vcShellPages.ts')
-  check(shellText.indexOf('vcTaskPanelNode(h, t') >= 0 && shellText.indexOf('opts.tasks !== undefined') >= 0, '页面壳把任务区接到页面节点上')
-  const localeText = localeDataText()
+  // 八、任务区词条表齐备性（原旧客户端 vcTaskPanel.ts 闭包渲染已随阶段四 #05 删除 src/client/ 退役，由 #02/#04 原生测试接管）
+  const webLocalePath = path.join(ROOT, 'src', 'web', 'generated', 'locale-data.ts')
+  const localeText = fs.existsSync(webLocalePath) ? fs.readFileSync(webLocalePath, 'utf8') : localeDataText()
   const commonKeys = ['vc.task.title', 'vc.task.count', 'vc.task.empty', 'vc.task.running', 'vc.task.phase', 'vc.task.phaseUnknown', 'vc.task.percent', 'vc.task.percentUnknown', 'vc.task.bytes', 'vc.task.elapsed', 'vc.task.cancel', 'vc.task.doneSucceeded', 'vc.task.doneFailed', 'vc.task.doneFailedLine', 'vc.task.doneCancelled', 'vc.task.doneInterrupted', 'vc.task.interruptedNote', 'vc.task.residual', 'vc.task.truncated', 'vc.task.start', 'vc.task.query', 'vc.task.confirmRequired']
   const opKeys = wantOps.map((op) => 'vc.task.op.' + op.replace(/-([a-z])/g, (m, c) => c.toUpperCase()))
   const allKeys = commonKeys.concat(opKeys)

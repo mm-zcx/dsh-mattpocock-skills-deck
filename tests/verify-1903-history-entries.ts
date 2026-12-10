@@ -141,12 +141,13 @@ async function main() {
   check(known.ok === true && Array.isArray(known.files) && known.leftOid === OID_B && known.rightOid === OID_A, 'D3 两端都认得出：结果里带上解析后的两个提交号')
   check(histDeps.diffs() === 1, 'D4 正常比较只跑一条 diff')
 
-  // ---------------- ④b 客户端那两个上限与共享层逐条相等 ----------------
-  console.log('D2 客户端的上限与共享层同源')
-  const OPS = await import(modUrl('src/client/views/versionControl/vcHistoryOps.ts'))
-  check(OPS.VC_NOTE_TEXT_MAX === NO.NOTE_TEXT_MAX, 'D2a 客户端备注上限等于共享层 NOTE_TEXT_MAX（客户端 ' + String(OPS.VC_NOTE_TEXT_MAX) + ' / 共享层 ' + String(NO.NOTE_TEXT_MAX) + '）')
+  // ---------------- ④b 共享层上限常量一致性与 Sidecar 路由登记 ----------------
+  console.log('D2 共享层上限常量与 Sidecar 路由登记')
   const HQ = await import(modUrl('src/shared/version-control/src/history-query-commands.ts'))
-  check(OPS.VC_HISTORY_FILE_MAX === HQ.HISTORY_QUERY_COUNT_MAX, 'D2b 客户端单文件历史上限等于共享层 HISTORY_QUERY_COUNT_MAX（客户端 ' + String(OPS.VC_HISTORY_FILE_MAX) + ' / 共享层 ' + String(HQ.HISTORY_QUERY_COUNT_MAX) + '）')
+  check(NO.NOTE_TEXT_MAX > 0 && HQ.HISTORY_QUERY_COUNT_MAX > 0, 'D2a 共享层备注上限与单文件历史上限常量真源可用（' + String(NO.NOTE_TEXT_MAX) + ' / ' + String(HQ.HISTORY_QUERY_COUNT_MAX) + '）')
+  const vcRoutesSrc = fs.readFileSync(path.join(ROOT, 'src/shared/api-contract/vc-routes.ts'), 'utf8')
+  check(vcRoutesSrc.indexOf("'/api/v1/vc.note.check': 'handleGitNoteCheck'") >= 0 && vcRoutesSrc.indexOf("'/api/v1/vc.note.write': 'handleGitNoteWrite'") >= 0 && vcRoutesSrc.indexOf("'/api/v1/vc.history.query': 'handleGitHistoryQuery'") >= 0,
+    'D2b Sidecar 路由契约表登记了 note.check / note.write / history.query 三条路由')
 
   // ---------------- ⑤ 给一批提交补上文件清单与备注标记 ----------------
   console.log('E 给一批提交补上「改到了哪些文件」与「哪几条有备注」')

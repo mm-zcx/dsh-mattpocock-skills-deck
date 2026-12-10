@@ -340,15 +340,28 @@ async function hGroup() {
   check(logs.every((l) => l.event !== 'git.exec' || gitExecFieldsOk(l.fields)), 'H32 远端电话不往既有 git.exec 里塞新字段（逐键比对白名单，不新开事件名、不动字段含义）')
   check(gitExecFieldsOk({ cwdHash: 'x', bogus: 1 }) === false && gitExecFieldsOk({ cwdHash: 'x', via: 'exec' }) === true, 'H33 反证装置自检：非法键放在第二个位置也必须判红，合法键放几个都放行')
 
-  // R 组：两边登记点（宿主注册表 + 客户端电话表），缺一处就红。
-  const methods = ['wf.gitRemoteList', 'wf.gitRemoteCheck', 'wf.gitRemoteAdd', 'wf.gitRemoteRename', 'wf.gitRemoteRemove', 'wf.gitRemoteSetUrl', 'wf.gitRemoteOnline']
-  const hostSrc = fs.readFileSync(path.join(ROOT, 'src', 'host', 'index.ts'), 'utf8')
-  const clientFile = path.join(ROOT, 'src', 'client', 'views', 'versionControl', 'vcRemoteData.ts')
-  const clientSrc = fs.existsSync(clientFile) ? fs.readFileSync(clientFile, 'utf8') : ''
-  const missingOf = (sources: string) => methods.filter((m) => sources.indexOf("'" + m + "'") < 0)
-  check(missingOf(hostSrc).length === 0 && missingOf(clientSrc).length === 0, 'R1 七条远端电话在宿主注册表与客户端电话表两边都登记' + (missingOf(hostSrc).length || missingOf(clientSrc).length ? ' —— 缺：' + missingOf(hostSrc).concat(missingOf(clientSrc)).join('、') : ''))
+  // R 组：Sidecar 路由契约 + 宿主入口 + 服务分发登记点，缺一处就红。
+  const expectedRoutes: Array<[string, string]> = [
+    ['/api/v1/vc.remote.list', 'handleGitRemoteList'],
+    ['/api/v1/vc.remote.check', 'handleGitRemoteCheck'],
+    ['/api/v1/vc.remote.add', 'handleGitRemoteAdd'],
+    ['/api/v1/vc.remote.rename', 'handleGitRemoteRename'],
+    ['/api/v1/vc.remote.remove', 'handleGitRemoteRemove'],
+    ['/api/v1/vc.remote.setUrl', 'handleGitRemoteSetUrl'],
+    ['/api/v1/vc.remote.online', 'handleGitRemoteOnline'],
+  ]
+  const vcRoutesSrc = fs.readFileSync(path.join(ROOT, 'src', 'shared', 'api-contract', 'vc-routes.ts'), 'utf8')
+  const vcServiceSrc = fs.readFileSync(path.join(ROOT, 'src', 'server', 'services', 'version-control-service.ts'), 'utf8')
+  const webRoutesSrc = fs.readFileSync(path.join(ROOT, 'src', 'server', 'http', 'web-routes.ts'), 'utf8')
+  const vcHostSrc = fs.readFileSync(path.join(ROOT, 'src', 'host', 'versionControl.ts'), 'utf8')
+  const vcRemoteSrc = fs.readFileSync(path.join(ROOT, 'src', 'host', 'versionControlRemote.ts'), 'utf8')
+  const missingRoutes = expectedRoutes.filter(([routePath, handler]) => vcRoutesSrc.indexOf("'" + routePath + "': '" + handler + "'") < 0).map(([r]) => r)
+  const missingHost = expectedRoutes.filter(([, handler]) => vcRemoteSrc.indexOf(handler + ':') < 0).map(([, h]) => h)
+  check(missingRoutes.length === 0 && missingHost.length === 0 && vcHostSrc.indexOf('createRemotePhones') >= 0 && vcServiceSrc.indexOf('VC_ROUTE_HANDLERS') >= 0 && webRoutesSrc.indexOf('buildVcDispatcherEntries') >= 0,
+    'R1 七条远端路由在 Sidecar 路由契约、服务分发与宿主装配两边都登记' + (missingRoutes.length || missingHost.length ? ' —— 缺：' + missingRoutes.concat(missingHost).join('、') : ''))
+  const methods = expectedRoutes.map(([r]) => r)
   const provableMissing = (list: string[]) => list.filter((m) => methods.indexOf(m) < 0)
-  check(provableMissing(['wf.gitRemoteList', 'wf.gitRemoteNope']).join(',') === 'wf.gitRemoteNope', 'R2 反证装置自检：从名单里塞一个不存在的电话名就报一条缺（同一判据在真树上放行）')
+  check(provableMissing(['/api/v1/vc.remote.list', '/api/v1/vc.remote.nope']).join(',') === '/api/v1/vc.remote.nope', 'R2 反证装置自检：从名单里塞一个不存在的路由名就报一条缺（同一判据在真树上放行）')
 }
 
 async function main() {

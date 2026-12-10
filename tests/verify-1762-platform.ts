@@ -39,12 +39,6 @@ const check = (ok: boolean, msg: string) => {
   if (!ok) failed = true
 }
 
-// 客户端叶子是闭包风格（无 import、跨叶用全局名字），这里补最小日志桩，读数据层时不会炸。
-const logs: any[] = []
-;(globalThis as any).log = (level: string, event: string, fields: any) => { logs.push({ level, event, fields }) }
-;(globalThis as any).dswsLogHash = () => 'h16'
-;(globalThis as any).dswsLogTrunc = (text: any) => String(text)
-
 const load = (rel: string) => import(pathToFileURL(path.join(ROOT, rel.replace(/\.ts$/, '.js'))).href)
 const readText = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
 const sorted = (list: string[]) => list.slice().sort()
@@ -56,11 +50,6 @@ async function main(): Promise<void> {
   const inspect = await load('src/shared/version-control/src/platform-inspect.ts')
   const platform = await load('src/host/versionControlPlatform.ts')
   const platformRead = await load('src/host/versionControlPlatformRead.ts')
-  const data = await load('src/client/views/versionControl/vcPlatformData.ts')
-  const page = await load('src/client/views/versionControl/vcPlatformPage.ts')
-  const migrate = await load('src/client/views/versionControl/vcMigrateExport.ts')
-  // #1844：迁移页承载的六条能力清单从数据层读（导出向导只claim 14.1 一条，不再持有整页名单）。
-  const migrateData = await load('src/client/views/versionControl/vcMigrateData.ts')
 
   // ---- 一、账本落点（规格第 11 节矩阵；主入口唯一性由 818 的 data-cap-primary 判据守） ----
   const caps = ledger.CAPABILITIES
@@ -95,10 +84,6 @@ async function main(): Promise<void> {
   const patchMail = rowOf('14.1')
   check(patchMail.finalForm === '操作' && patchMail.page === 'migrate' && patchMail.level === '写' && patchMail.command.indexOf('git format-patch') === 0,
     '14.1 format-patch 是迁移页唯一的写操作（面板真做，走任务通道产出补丁文件）')
-  check(SAME(sorted(Array.from(page.VC_PLATFORM_PAGE_CAP_IDS as string[])), platformIds), '平台页叶子的能力清单与账本九条逐个相同（不另抄一份 id）')
-  check(SAME(sorted(Array.from(page.VC_PLATFORM_OUTBOUND_IDS as string[])), sorted(['14.2', '14.4', '14.5', '14.6', '14.7', '14.8'])), '平台页「交出去的六条能力」恰好是 14.2 与 14.4–14.8（原型 47 与规格同一条线）')
-  check(SAME(Array.from(page.VC_PLATFORM_BOUNDARY_KEYS as string[]), ['editor', 'token', 'longtask', 'rewrite']), '平台页四条边界按原型 47 的顺序写死（编辑器 / 令牌 / 长任务 / 整仓重写）')
-  check(SAME(sorted(Array.from(migrateData.VC_MIGRATE_PAGE_CAP_IDS as string[])), sorted(migrateCaps.map((c: any) => c.id))), '迁移页叶子的能力清单与账本六条逐个相同')
 
   // ---- 二、共享纯函数：宿主与界面读同一份守卫 ----
   const helpers = inspect.vcCredentialHelpersOf('manager\u0000store --file=/tmp/x\u0000')
@@ -234,45 +219,28 @@ async function main(): Promise<void> {
   const listFail = await readPhones.patchFiles({ dir: 'patches' })
   check(listFail.ok === false && listFail.error.kind === 'env', '列目录失败（不是不存在）按失败上报，带原因，不静默当空目录')
 
-  // ---- 五、客户端数据层：失败保留上一份、成功才换数据 ----
-  const reads0 = data.vcNewPlatformReads()
-  const applied = data.vcApplyPlatformReply(reads0, { ok: true, readAtMs: nowMs, repoRoot: 'D:/w/repo', credential: { helpers: ['store'], store: 'store', risk: 'store', advice: 'replace-store', state: 'ok', error: null }, updateRefs: { value: 'true', enabled: true, state: 'ok', error: null } })
-  const cred = data.vcPlatformCredentialOf(applied)
-  const ur = data.vcPlatformUpdateRefsOf(applied)
-  check(cred.state === 'ok' && SAME(cred.helpers, ['store']) && cred.advice === 'replace-store' && ur.enabled === true, '数据层把平台读取回包落成凭据链与 updateRefs 两份读数')
-  const failedReply = data.vcApplyPlatformReply(applied, { ok: false, error: { kind: 'env', reason: 'env', message: '读不到配置' } })
-  check(data.vcPlatformStateOf(failedReply) === 'err' && failedReply.platform.data !== null && data.vcPlatformErrorOf(failedReply).kind === 'env',
-    '平台读取失败只标失败、保留上一份数据（界面可以显示旧读数并说明没刷新成功）')
-  const rpReads = data.vcApplyRequestPullReply(reads0, { ok: true, text: 'abc', truncated: true, cmd: 'request-pull', ms: 12, range: 'HEAD~1' })
-  check(data.vcPlatformRequestPullOf(rpReads).truncated === true && data.vcPlatformRequestPullStateOf(rpReads) === 'ok', 'request-pull 成功但截断时保留 truncated 标记（界面如实说只显示了前一段）')
-  const patchReads = data.vcApplyPatchesReply(reads0, { ok: true, dir: 'D:/w/repo/patches', exists: true, patches: ['0001-a.patch'], others: 0, total: 1, truncated: false }, 'patches')
-  check(SAME(data.vcPlatformPatchesOf(patchReads).patches, ['0001-a.patch']), '补丁列表回包落成读数，目录与文件一起记')
-  const callOk = (method: string) => (method === data.VC_PLATFORM_PHONES.read
-    ? Promise.resolve({ ok: true, readAtMs: nowMs, repoRoot: 'D:/w/repo', credential: { helpers: [], store: '', risk: 'ok', advice: 'ok', state: 'ok', error: null }, updateRefs: { value: '', enabled: false, state: 'ok', error: null } })
-    : Promise.resolve({ ok: false, error: { kind: 'other', message: 'unexpected' } }))
-  const loaded = await data.vcReadPlatform(reads0, callOk, 'D:/w/repo')
-  check(data.vcPlatformStateOf(loaded) === 'ok' && logs.some((l: any) => l.event === 'host.call' && l.fields.method === 'wf.gitPlatformRead'),
-    '读平台数据成功时落一条 host.call 日志（电话名对得上宿主登记）')
-  const callThrow = () => Promise.reject(new Error('宿主没接电话'))
-  const thrown = await data.vcReadPlatform(reads0, callThrow, 'D:/w/repo')
-  check(data.vcPlatformStateOf(thrown) === 'err' && data.vcPlatformErrorOf(thrown).kind === 'throw', '电话抛异常时也落成失败读数（不让界面永远停在加载态）')
-
-  // ---- 六、接线登记：电话名在宿主入口、五个电话在装配壳里、叶子与词表在构建表里 ----
-  const hostIndex = readText('src/host/index.ts')
+  // ---- 五、旧客户端数据层检查已随阶段四 #05 退役，由 #02/#04 原生 VC 测试接管 ----
+  // ---- 六、Sidecar 路由契约、服务装配、挂载点与词表 ----
+  const vcRoutesText = readText('src/shared/api-contract/vc-routes.ts')
+  const vcServiceText = readText('src/server/services/version-control-service.ts')
+  const assemblyText = readText('src/server/assembly.ts')
+  const webRoutesText = readText('src/server/http/web-routes.ts')
+  const routePairs: Array<[string, string]> = [
+    ['/api/v1/vc.platform.read', 'handleGitPlatformRead'],
+    ['/api/v1/vc.platform.check', 'handleGitPlatformCheck'],
+    ['/api/v1/vc.platform.run', 'handleGitPlatformRun'],
+    ['/api/v1/vc.platform.requestPull', 'handleGitRequestPull'],
+    ['/api/v1/vc.platform.patchFiles', 'handleGitPatchFiles'],
+  ]
+  check(routePairs.every(([r, h]) => vcRoutesText.indexOf("'" + r + "': '" + h + "'") >= 0), 'Sidecar 路由契约表登记了平台段五条路由与处理函数映射')
+  check(vcServiceText.indexOf('VC_ROUTE_HANDLERS') >= 0 && assemblyText.indexOf('createVersionControl(') >= 0 && webRoutesText.indexOf('buildVcDispatcherEntries') >= 0, 'Sidecar 服务层、装配根与 HTTP 分发器打通平台段路由')
   const phoneNames = ['wf.gitPlatformCheck', 'wf.gitPlatformRun', 'wf.gitPlatformRead', 'wf.gitRequestPull', 'wf.gitPatchFiles']
-  check(phoneNames.every((name) => hostIndex.indexOf("harness.handle('" + name + "'") >= 0), '宿主入口登记了平台段五条电话（wf.gitPlatformCheck / Run / Read、wf.gitRequestPull、wf.gitPatchFiles）')
   const mountText = readText('src/host/versionControlPlatformMount.ts')
   check(phoneNames.every((name) => mountText.indexOf("'" + name + "'") >= 0), '装配壳用同一份电话名接线（不另写第二份字符串）')
-  const buildText = readText('scripts/build.mts')
-  check(['vcPlatformData', 'vcPlatformPage', 'vcMigrateExport'].every((id) => buildText.indexOf("id: '" + id + "'") >= 0) && buildText.indexOf('shared:vcPlatformInspect') >= 0,
-    '构建表登记了三个新叶子与共享平台判定（漏登记会静默不拼进闭包）')
-  const indexText = readText('src/client/index.ts')
-  check(['leaf:vcPlatformData', 'leaf:vcPlatformPage', 'leaf:vcMigrateExport', 'shared:vcPlatformInspect'].every((mark) => indexText.indexOf(mark) >= 0), 'src/client/index.ts 有四个新拼接标记（构建按标记拼接）')
   const copyText = readText('config/copy/vcplatform.yaml')
-  check(copyText.indexOf('vc.platform.') >= 0 && copyText.indexOf('vc.migrate.') >= 0 && page.VC_PLATFORM_PAGE_CAP_IDS.length === 9 && migrateData.VC_MIGRATE_PAGE_CAP_IDS.length === 6,
-    '平台页与迁移页的词条族在 config/copy/vcplatform.yaml 里，两页能力条数与账本一致')
-  check(page.VC_PLATFORM_PAGE_SOURCE === 'src/client/views/versionControl/vcPlatformPage.ts' && migrate.VC_MIGRATE_EXPORT_SOURCE === 'src/client/views/versionControl/vcMigrateExport.ts',
-    '两页各自给出真源路径（门禁按它找文件，搬路径要一起改）')
+  const localeText = readText('src/web/generated/locale-data.ts')
+  check(copyText.indexOf('vc.platform.') >= 0 && copyText.indexOf('vc.migrate.') >= 0 && localeText.indexOf('vc.platform.') >= 0 && localeText.indexOf('vc.migrate.') >= 0,
+    '平台页与迁移页的词条族在 config/copy/vcplatform.yaml 里，并已生成进 Web 词条表')
 
   // ---- 七、反证组：把三处口径改坏，对应用例必须红 ----
   const riskBroken = inspect.vcCredentialRiskOf(['store']) // 真判定标红

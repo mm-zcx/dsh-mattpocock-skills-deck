@@ -23,7 +23,7 @@ const git = (cwd: string, args: string[]) => { const r = spawnSync('git', args, 
 // 造仓库：先三条提交（每条改一个新文件），再在 a.txt 上叠一次未提交改动（测 stale-index 与「会丢什么」用）。
 function mkRepo(tag: string): string {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'dsws1748-' + tag + '-'))
-  git(base, ['init', '-q', '-b', 'main']); git(base, ['config', 'user.name', '样本作者']); git(base, ['config', 'user.email', 'x@y'])
+  git(base, ['init', '-q', '-b', 'main']); git(base, ['config', 'user.name', '样本作者']); git(base, ['config', 'user.email', 'x@y']); git(base, ['config', 'core.autocrlf', 'false'])
   fs.writeFileSync(path.join(base, 'a.txt'), '第一行\n'); git(base, ['add', '-A']); git(base, ['commit', '-q', '-m', '基线：建立 a.txt'])
   fs.writeFileSync(path.join(base, 'b.txt'), '第二份\n'); git(base, ['add', '-A']); git(base, ['commit', '-q', '-m', '第二提交：建立 b.txt'])
   fs.writeFileSync(path.join(base, 'c.txt'), '第三份\n'); git(base, ['add', '-A']); git(base, ['commit', '-q', '-m', '第三提交：建立 c.txt'])
