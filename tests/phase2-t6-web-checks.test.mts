@@ -853,9 +853,14 @@ describe('阶段二 #06 原生环境检查与多追踪器后端选择页签端�
       token: webToken,
       fetchImpl: spyingFetch,
     })
+    const copiedDiagnostics: string[] = []
     const host = webMod.createSidecarHostBridge({
       sidecarApi: {
         getWorkspaceUris: async () => [wsDir],
+      },
+      clipboardWrite: async (text) => {
+        copiedDiagnostics.push(text)
+        return true
       },
     })
     const sync = webMod.createSyncController({
@@ -946,9 +951,51 @@ describe('阶段二 #06 原生环境检查与多追踪器后端选择页签端�
     // 验证环境检查链分步列表已渲染，且 tracker:initialized 尚未通过
     const stepList = rootEl.querySelector('[data-testid="checks-step-list"]')
     assert.ok(stepList && stepList.children.length > 0, '应渲染环境检查链分步列表')
+    const unpassedList = rootEl.querySelector('[data-testid="checks-unpassed-list"]')
+    assert.ok(unpassedList, '存在未通过项时应渲染未通过分组 checks-unpassed-list')
+    const passedDetails = rootEl.querySelector('[data-testid="checks-passed-details"]')
+    assert.ok(passedDetails, '已通过步骤应收入折叠容器 checks-passed-details')
+    assert.equal(passedDetails.hasAttribute('open'), false, 'checks-passed-details 默认必须折叠（无 open 属性）')
+    const passedSummary = rootEl.querySelector('[data-testid="checks-passed-summary"]')
+    assert.ok(passedSummary && passedSummary.textContent.includes('已通过'), '折叠摘要应显示已通过计数')
+    const passedList = rootEl.querySelector('[data-testid="checks-passed-list"]')
+    assert.ok(passedList && passedList.children.length > 0, 'checks-passed-list 应保留全部已通过项')
+
     const initStepBefore = rootEl.querySelector('[data-testid="check-step-tracker:initialized"]')
     assert.ok(initStepBefore, '应包含 tracker:initialized 检查项')
     assert.notEqual(initStepBefore.getAttribute('data-step-tone'), 'pass', '未建 issue-tracker.md 前应为未通过态')
+
+    // 验证失败步骤展示单条复制诊断与聚焦修复按钮
+    const firstFailStep = unpassedList.querySelector('li[data-step-tone="fail"]')
+    assert.ok(firstFailStep, '未通过分组中应包含至少一条 fail 步骤')
+    const failStepId = (firstFailStep.getAttribute('data-testid') ?? '').replace(/^check-step-/, '')
+    assert.ok(failStepId.length > 0, 'fail 步骤应具备合法 step.id')
+    const copyStepBtn = rootEl.querySelector(`[data-testid="check-step-copy-${failStepId}"]`)
+    const fixStepBtn = rootEl.querySelector(`[data-testid="check-step-fix-${failStepId}"]`)
+    assert.ok(copyStepBtn, `失败项 ${failStepId} 应渲染单条复制诊断按钮 check-step-copy-*`)
+    assert.ok(fixStepBtn, `失败项 ${failStepId} 应渲染单条聚焦修复按钮 check-step-fix-*`)
+
+    const toastsBeforeCopy = toasts.length
+    await React.act(async () => {
+      copyStepBtn.click()
+      await flushMicrotasks()
+    })
+    assert.equal(copiedDiagnostics.length, 1, '点击单条复制诊断应写入剪贴板')
+    assert.ok(copiedDiagnostics[0].includes(failStepId), '复制的诊断文本应包含当前步骤 ID')
+    assert.ok(copiedDiagnostics[0].includes(wsDir), '复制的诊断文本应包含当前工作区路径')
+    assert.ok(toasts.length > toastsBeforeCopy, '复制单条诊断后应弹出 toast 提示')
+
+    const promptsBeforeSingleFix = deliveredPrompts.length
+    await React.act(async () => {
+      fixStepBtn.click()
+      await flushMicrotasks()
+    })
+    assert.equal(deliveredPrompts.length, promptsBeforeSingleFix + 1, '点击单条修复按钮应调用 deliverPrompt')
+    const singleFixPrompt = deliveredPrompts[deliveredPrompts.length - 1]
+    assert.ok(singleFixPrompt.text.includes(failStepId), '单条修复提示词应聚焦包含当前步骤 ID')
+    assert.ok(singleFixPrompt.text.includes(wsDir), '单条修复提示词应包含当前工作区路径')
+    assert.ok(singleFixPrompt.text.includes('markdown'), '单条修复提示词应包含当前后端上下文')
+    assert.equal(singleFixPrompt.opts?.cwd, wsDir)
 
     // 2. 触发后端显式选择：点击可用候选 markdown -> 调用 /api/v1/workspace.selectBackend 并触发工作区重同步
     const selectCallsBefore = apiCalls.filter((c) => c.path === '/api/v1/workspace.selectBackend').length
@@ -1013,16 +1060,18 @@ describe('阶段二 #06 原生环境检查与多追踪器后端选择页签端�
     // 4. 验证存在未通过项（缺少其余技能）时点击「让智能体协助修复」正确调用 deliverPrompt
     const assistBtn = rootEl.querySelector('[data-testid="checks-assist-fix-btn"]')
     assert.ok(assistBtn, '存在未通过项时应渲染「让智能体协助修复」按钮')
+    const promptsBeforeAssistAll = deliveredPrompts.length
 
     await React.act(async () => {
       assistBtn.click()
       await flushMicrotasks()
     })
 
-    assert.equal(deliveredPrompts.length, 1, '点击「让智能体协助修复」应调用 deliverPrompt')
-    assert.ok(deliveredPrompts[0].text.includes('markdown'), '投递的修复提示词应包含当前后端上下文')
-    assert.ok(deliveredPrompts[0].text.includes(wsDir), '投递的修复提示词应包含工作区路径上下文')
-    assert.equal(deliveredPrompts[0].opts?.cwd, wsDir)
+    assert.equal(deliveredPrompts.length, promptsBeforeAssistAll + 1, '点击「让智能体协助修复」应调用 deliverPrompt')
+    const assistAllPrompt = deliveredPrompts[deliveredPrompts.length - 1]
+    assert.ok(assistAllPrompt.text.includes('markdown'), '投递的修复提示词应包含当前后端上下文')
+    assert.ok(assistAllPrompt.text.includes(wsDir), '投递的修复提示词应包含工作区路径上下文')
+    assert.equal(assistAllPrompt.opts?.cwd, wsDir)
   })
 
   it('跨后端切换：从显式绑定的 gitea 切换至可用的本地 markdown 后端并触发重同步', async (t) => {

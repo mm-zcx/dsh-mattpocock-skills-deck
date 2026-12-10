@@ -169,6 +169,14 @@ zh:
   env.formReset: 重置
   env.formSubmit: 提交
   env.chainDone: ✓ 链条已全部通过
+  env.passedGroup: 已通过 {n} 项
+  env.stepCopy: 复制诊断
+  env.stepCopied: 已复制该项诊断信息
+  env.stepCopyFail: 复制失败，请检查剪贴板权限
+  env.stepFix: 修复此项
+  env.assistFixAll: 让智能体协助修复
+  env.backendActive: 当前已选
+  env.backendSwitch: 可用 · 点击切换
   panel.snapErr: 快照异常
   panel.loading: 加载中…
   panel.tabList: 列表
@@ -470,6 +478,14 @@ en:
   env.formReset: Reset
   env.formSubmit: Submit
   env.chainDone: ✓ All chain checks passed
+  env.passedGroup: "{n} passed"
+  env.stepCopy: Copy diagnostic
+  env.stepCopied: Step diagnostic copied
+  env.stepCopyFail: Copy failed — check clipboard permissions
+  env.stepFix: Fix this
+  env.assistFixAll: Ask Agent to Fix
+  env.backendActive: Active
+  env.backendSwitch: Available · Switch
   panel.snapErr: Snapshot error
   panel.loading: Loading…
   panel.tabList: List

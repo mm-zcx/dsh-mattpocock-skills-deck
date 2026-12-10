@@ -32,48 +32,6 @@ export interface LogsSectionProps {
   readonly onCopyExportPath: (targetPath: string) => Promise<void>
 }
 
-const INFO_BOX_STYLE: React.CSSProperties = {
-  padding: 8,
-  borderRadius: 6,
-  border: '1px solid var(--ms-border)',
-  background: 'var(--ms-bg)',
-  display: 'flex',
-  flexDirection: 'column',
-  gap: 4,
-  fontSize: 11.5,
-}
-
-const PATH_TEXT_STYLE: React.CSSProperties = {
-  fontFamily: 'var(--ms-font-mono)',
-  fontSize: 11,
-  color: 'var(--ms-code-fg)',
-  wordBreak: 'break-all',
-}
-
-const CONFIRM_BOX_STYLE: React.CSSProperties = {
-  marginTop: 6,
-  padding: 8,
-  borderRadius: 6,
-  border: '1px solid var(--ms-danger)',
-  background: 'var(--ms-bg)',
-  display: 'flex',
-  flexDirection: 'column',
-  gap: 6,
-}
-
-const READONLY_INPUT_STYLE: React.CSSProperties = {
-  width: '100%',
-  minWidth: 0,
-  height: 26,
-  padding: '0 7px',
-  borderRadius: 6,
-  border: '1px solid var(--ms-card-border)',
-  background: 'var(--ms-muted)',
-  color: 'var(--ms-fg)',
-  fontFamily: 'var(--ms-font-mono)',
-  fontSize: 11,
-}
-
 export function LogsSection({
   locale,
   tr,
@@ -121,18 +79,16 @@ export function LogsSection({
         </button>
       </div>
 
-      <p className="ms-muted-text" style={{ margin: '2px 0' }}>
-        {tr('cfg.dbgDesc')}
-      </p>
+      <p className="ms-muted-text ms-settings-desc">{tr('cfg.dbgDesc')}</p>
 
       {error && (
-        <div className="ms-muted-text" role="alert" style={{ color: 'var(--ms-danger)' }}>
+        <div className="ms-muted-text ms-settings-error" role="alert">
           {error}
         </div>
       )}
 
-      <div style={INFO_BOX_STYLE} data-testid="logs-status-card">
-        <div className="ms-chip-row" style={{ marginTop: 0 }}>
+      <div className="ms-logs-box" data-testid="logs-status-card">
+        <div className="ms-chip-row ms-settings-chips">
           <span className={`ms-pixel-chip ${enabled ? 'is-ready' : ''}`} data-testid="logs-switch-state">
             {enabled ? tr('cfg.dbgSwitchOn') : tr('cfg.dbgSwitchOff')}
           </span>
@@ -143,11 +99,11 @@ export function LogsSection({
             {isZh ? '文件数' : 'Files'}: {status ? status.fileCount : '--'}
           </span>
         </div>
-        <div>
-          <span style={{ color: 'var(--ms-muted-fg)' }}>
+        <div className="ms-logs-dir-row">
+          <span className="ms-logs-dir-label">
             {isZh ? '日志目录：' : 'Log directory: '}
           </span>
-          <span style={PATH_TEXT_STYLE} data-testid="logs-dir-path">
+          <span className="ms-logs-path" data-testid="logs-dir-path">
             {status?.logDir ?? '--'}
           </span>
         </div>
@@ -170,7 +126,7 @@ export function LogsSection({
 
         <button
           type="button"
-          className="ms-btn is-active"
+          className="ms-btn is-primary"
           data-testid="logs-export-btn"
           disabled={isBusy}
           onClick={() => void onExportLogs()}
@@ -192,7 +148,7 @@ export function LogsSection({
 
         <button
           type="button"
-          className="ms-btn"
+          className="ms-btn is-ghost"
           data-testid="logs-clear-btn"
           disabled={isBusy}
           onClick={() => setConfirmingClear((prev) => !prev)}
@@ -202,18 +158,15 @@ export function LogsSection({
       </div>
 
       {confirmingClear && (
-        <div style={CONFIRM_BOX_STYLE} role="alertdialog" data-testid="logs-clear-confirm-box">
-          <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--ms-danger)' }}>
+        <div className="ms-logs-confirm" role="alertdialog" data-testid="logs-clear-confirm-box">
+          <div className="ms-logs-confirm-title">
             {isZh ? '确认清理历史诊断日志？' : 'Confirm clearing history logs?'}
           </div>
-          <div style={{ fontSize: 11.5, color: 'var(--ms-muted-fg)' }}>
-            {tr('cfg.dbgClearDesc')}
-          </div>
-          <div className="ms-action-row" style={{ marginTop: 0 }}>
+          <div className="ms-logs-confirm-desc">{tr('cfg.dbgClearDesc')}</div>
+          <div className="ms-action-row ms-logs-confirm-actions">
             <button
               type="button"
-              className="ms-btn"
-              style={{ borderColor: 'var(--ms-danger)', color: 'var(--ms-danger)' }}
+              className="ms-btn is-danger"
               data-testid="logs-clear-confirm-btn"
               disabled={busyAction === 'clear'}
               onClick={() => void handleConfirmClear()}
@@ -222,7 +175,7 @@ export function LogsSection({
             </button>
             <button
               type="button"
-              className="ms-btn"
+              className="ms-btn is-ghost"
               data-testid="logs-clear-cancel-btn"
               disabled={busyAction === 'clear'}
               onClick={() => setConfirmingClear(false)}
@@ -234,7 +187,7 @@ export function LogsSection({
       )}
 
       {exportResult && (
-        <div style={INFO_BOX_STYLE} data-testid="logs-export-result">
+        <div className="ms-logs-box" data-testid="logs-export-result">
           <div className="ms-pixel-card-hd">
             <span className="ms-pixel-badge is-ready">
               {isZh ? '已落盘至服务端缓存目录' : 'Saved to Server Cache'}
@@ -244,11 +197,11 @@ export function LogsSection({
             </span>
           </div>
 
-          <div style={PATH_TEXT_STYLE} data-testid="logs-export-path">
+          <div className="ms-logs-path" data-testid="logs-export-path">
             {exportResult.exportPath}
           </div>
 
-          <div className="ms-action-row" style={{ marginTop: 2 }}>
+          <div className="ms-action-row ms-logs-export-actions">
             <button
               type="button"
               className="ms-btn"
@@ -260,7 +213,7 @@ export function LogsSection({
             </button>
             <button
               type="button"
-              className="ms-btn is-active"
+              className="ms-btn is-primary"
               data-testid="logs-export-copy-btn"
               onClick={() => void onCopyExportPath(exportResult.exportPath)}
             >
@@ -269,8 +222,8 @@ export function LogsSection({
           </div>
 
           {copyFallbackVisible && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4 }}>
-              <span style={{ fontSize: 11, color: 'var(--ms-warning)' }}>
+            <div className="ms-logs-fallback">
+              <span className="ms-logs-fallback-hint">
                 {isZh
                   ? '当前环境不支持直接写入剪贴板，请手动选中下方路径复制：'
                   : 'Clipboard write unavailable; please copy the path below manually:'}
@@ -278,10 +231,10 @@ export function LogsSection({
               <input
                 type="text"
                 readOnly
+                className="ms-logs-readonly-input"
                 value={exportResult.exportPath}
                 aria-label={isZh ? '导出日志包路径' : 'Exported log bundle path'}
                 data-testid="logs-export-fallback-input"
-                style={READONLY_INPUT_STYLE}
                 onFocus={(e) => e.currentTarget.select()}
               />
             </div>

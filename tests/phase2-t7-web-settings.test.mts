@@ -784,6 +784,62 @@ describe('阶段二 #07 原生设置、动作模板、共享偏好与诊断日�
     assert.ok(rootEl.querySelector('[data-testid="logs-section"]'), '应渲染诊断日志控制面分区')
 
     // -----------------------------------------------------------------------
+    // 场景 0：Underline 子页签默认激活 prefs，其余两分区带原生 hidden，点击可正常显隐切换
+    // -----------------------------------------------------------------------
+    const tabPrefs = rootEl.querySelector('[data-testid="settings-section-prefs"]')
+    const tabLocal = rootEl.querySelector('[data-testid="settings-section-local"]')
+    const tabLogs = rootEl.querySelector('[data-testid="settings-section-logs"]')
+    const tabAll = rootEl.querySelector('[data-testid="settings-section-all"]')
+    const panePrefs = rootEl.querySelector('[data-testid="settings-pane-prefs"]')
+    const paneLocal = rootEl.querySelector('[data-testid="settings-pane-local"]')
+    const paneLogs = rootEl.querySelector('[data-testid="settings-pane-logs"]')
+    assert.ok(tabPrefs && tabLocal && tabLogs && tabAll, '应渲染全部 4 个 Underline 子页签按钮')
+    assert.ok(panePrefs && paneLocal && paneLogs, '三个保活分区容器应全部挂载在 DOM 中')
+    assert.equal(tabPrefs.getAttribute('aria-selected'), 'true', '默认应激活 prefs 子页签')
+    assert.equal(tabLocal.getAttribute('aria-selected'), 'false')
+    assert.equal(tabLogs.getAttribute('aria-selected'), 'false')
+    assert.equal(tabAll.getAttribute('aria-selected'), 'false')
+    assert.equal(panePrefs.hasAttribute('hidden'), false, '默认激活 prefs 时 prefs 分区不应带 hidden')
+    assert.equal(paneLocal.hasAttribute('hidden'), true, '默认激活 prefs 时 local 分区应带 hidden')
+    assert.equal(paneLogs.hasAttribute('hidden'), true, '默认激活 prefs 时 logs 分区应带 hidden')
+
+    await React.act(async () => {
+      tabLocal.click()
+      await flushMicrotasks()
+    })
+    assert.equal(tabLocal.getAttribute('aria-selected'), 'true', '点击 local 后应激活 local 子页签')
+    assert.equal(panePrefs.hasAttribute('hidden'), true)
+    assert.equal(paneLocal.hasAttribute('hidden'), false)
+    assert.equal(paneLogs.hasAttribute('hidden'), true)
+
+    await React.act(async () => {
+      tabLogs.click()
+      await flushMicrotasks()
+    })
+    assert.equal(tabLogs.getAttribute('aria-selected'), 'true', '点击 logs 后应激活 logs 子页签')
+    assert.equal(panePrefs.hasAttribute('hidden'), true)
+    assert.equal(paneLocal.hasAttribute('hidden'), true)
+    assert.equal(paneLogs.hasAttribute('hidden'), false)
+
+    await React.act(async () => {
+      tabAll.click()
+      await flushMicrotasks()
+    })
+    assert.equal(tabAll.getAttribute('aria-selected'), 'true', '点击 all 后应激活全部子页签')
+    assert.equal(panePrefs.hasAttribute('hidden'), false)
+    assert.equal(paneLocal.hasAttribute('hidden'), false)
+    assert.equal(paneLogs.hasAttribute('hidden'), false)
+
+    await React.act(async () => {
+      tabPrefs.click()
+      await flushMicrotasks()
+    })
+    assert.equal(tabPrefs.getAttribute('aria-selected'), 'true', '切回 prefs 后应恢复仅展示 prefs 分区')
+    assert.equal(panePrefs.hasAttribute('hidden'), false)
+    assert.equal(paneLocal.hasAttribute('hidden'), true)
+    assert.equal(paneLogs.hasAttribute('hidden'), true)
+
+    // -----------------------------------------------------------------------
     // 场景 A：共享持久化偏好四件套（零 localStorage -> /api/v1/prefs.set -> prefs.get）
     // -----------------------------------------------------------------------
     await React.act(async () => {

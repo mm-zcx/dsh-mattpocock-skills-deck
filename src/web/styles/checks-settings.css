@@ -1,5 +1,7 @@
 /**
- * src/web/styles/checks-settings.css —— 环境检查与设置页签专属样式
+ * src/web/styles/checks-settings.css —— 环境检查与配置日志页签专属样式
+ *
+ * 严格遵循 Design Token 视觉契约：全量复用 tokens.css 变量，零裸十六进制色值、零强制覆盖规则。
  */
 
 [data-feature-tab="checks"],
@@ -10,6 +12,595 @@
   min-width: 0;
 }
 
+/* ── 环境检查：页头分组与错误提示 ────────────────────────────────────── */
+.ms-checks-hd-group {
+  display: flex;
+  align-items: center;
+  gap: var(--ms-space-6);
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.ms-checks-error-text,
+.ms-settings-error {
+  margin: 0;
+  color: var(--ms-danger-fg);
+}
+
+/* ── 环境检查：紧凑后端选择卡片 ──────────────────────────────────────── */
+.ms-backend-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-4);
+  margin-top: var(--ms-space-2);
+  min-width: 0;
+}
+
+.ms-backend-card {
+  width: 100%;
+  height: auto;
+  min-height: 28px;
+  padding: var(--ms-space-4) var(--ms-space-8);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: var(--ms-space-2);
+  text-align: left;
+  white-space: normal;
+}
+
+.ms-backend-card[data-available="false"] {
+  opacity: 0.68;
+}
+
+.ms-backend-card:disabled {
+  cursor: default;
+}
+
+.ms-backend-card[data-active="true"] {
+  opacity: 1;
+}
+
+.ms-backend-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ms-space-6);
+  flex-wrap: wrap;
+  width: 100%;
+  min-width: 0;
+}
+
+.ms-backend-card-name {
+  font-size: var(--ms-text-sm);
+  font-weight: 600;
+  line-height: 1.3;
+  min-width: 0;
+}
+
+.ms-backend-card[data-active="true"] .ms-backend-card-name {
+  font-weight: 700;
+}
+
+.ms-backend-reason {
+  margin: 0;
+  font-size: var(--ms-text-xs);
+  line-height: 1.35;
+  color: var(--ms-muted-fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+/* ── 环境检查：进度条与分组步骤链 ────────────────────────────────────── */
+.ms-checks-progress {
+  width: 100%;
+  height: 6px;
+  border-radius: var(--ms-radius-pill);
+  background: var(--ms-muted);
+  border: 1px solid var(--ms-border);
+  overflow: hidden;
+}
+
+.ms-checks-progress-fill {
+  height: 100%;
+  transition: width 160ms ease;
+}
+
+.ms-checks-progress-fill.is-ready {
+  background: var(--ms-success-accent);
+}
+
+.ms-checks-progress-fill.is-fail {
+  background: var(--ms-danger-accent);
+}
+
+.ms-checks-progress-fill.is-pending {
+  background: var(--ms-warning-accent);
+}
+
+.ms-checks-groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-8);
+  min-width: 0;
+}
+
+.ms-checks-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-6);
+  min-width: 0;
+}
+
+.ms-check-step {
+  padding: var(--ms-space-8) var(--ms-space-10);
+  border-radius: var(--ms-radius-sm);
+  border: 1px solid var(--ms-border);
+  background: var(--ms-bg);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-4);
+  min-width: 0;
+}
+
+.ms-check-step[data-step-tone="fail"] {
+  border-color: var(--ms-danger-border);
+  background: var(--ms-danger-bg);
+}
+
+.ms-check-step[data-step-tone="pending"] {
+  border-color: var(--ms-warning-border);
+  background: var(--ms-warning-bg);
+}
+
+.ms-check-step-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ms-space-6);
+  flex-wrap: wrap;
+}
+
+.ms-check-step-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ms-space-6);
+  font-size: var(--ms-text-sm);
+  font-weight: 600;
+  color: var(--ms-fg);
+  word-break: break-word;
+  min-width: 0;
+}
+
+.ms-check-step-symbol {
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.ms-check-step-symbol[data-step-tone="pass"] {
+  color: var(--ms-success-fg);
+}
+
+.ms-check-step-symbol[data-step-tone="fail"] {
+  color: var(--ms-danger-fg);
+}
+
+.ms-check-step-symbol[data-step-tone="pending"] {
+  color: var(--ms-warning-fg);
+}
+
+.ms-check-step-detail {
+  margin: 0;
+  font-size: var(--ms-text-xs);
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.ms-check-step-hint {
+  margin: 0;
+  font-size: var(--ms-text-xs);
+  line-height: 1.45;
+  color: var(--ms-secondary-fg);
+  word-break: break-word;
+}
+
+.ms-check-step-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--ms-space-6);
+  margin-top: var(--ms-space-2);
+  padding-top: var(--ms-space-6);
+  border-top: 1px solid var(--ms-border);
+}
+
+.ms-check-step-btn {
+  height: 24px;
+  padding: 0 var(--ms-space-8);
+  font-size: var(--ms-text-xs);
+}
+
+.ms-checks-passed-group {
+  border: 1px solid var(--ms-border);
+  border-radius: var(--ms-radius-sm);
+  background: var(--ms-bg);
+  padding: var(--ms-space-6) var(--ms-space-8);
+}
+
+.ms-checks-passed-summary {
+  font-size: var(--ms-text-sm);
+  font-weight: 600;
+  color: var(--ms-success-fg);
+  cursor: pointer;
+  user-select: none;
+  line-height: 1.4;
+}
+
+.ms-checks-passed-list {
+  margin-top: var(--ms-space-8);
+  padding-top: var(--ms-space-8);
+  border-top: 1px solid var(--ms-border);
+}
+
+/* ── 配置页签：Underline 子页签栏与保活分区容器 ──────────────────────── */
+.ms-subtab-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: var(--ms-space-2);
+  border-bottom: 1px solid var(--ms-border);
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex-shrink: 0;
+}
+
+.ms-subtab-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.ms-subtab {
+  padding: var(--ms-space-6) var(--ms-space-10);
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--ms-muted-fg);
+  font-family: var(--ms-font-sans);
+  font-size: var(--ms-text-sm);
+  line-height: 1.3;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: color 120ms ease, border-color 120ms ease;
+}
+
+.ms-subtab:hover {
+  color: var(--ms-fg);
+}
+
+.ms-subtab.is-active {
+  color: var(--ms-fg);
+  font-weight: 600;
+  border-bottom-color: var(--ms-primary);
+}
+
+.ms-settings-pane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-10);
+  min-width: 0;
+}
+
+.ms-settings-pane[hidden] {
+  display: none;
+}
+
+/* ── 配置页签：共享排版与按钮扩展 ────────────────────────────────────── */
 .ms-settings-root .ms-action-row {
   margin-top: var(--ms-space-4);
+}
+
+.ms-settings-desc {
+  margin: var(--ms-space-2) 0;
+}
+
+.ms-settings-hd-trailing {
+  display: flex;
+  align-items: center;
+  gap: var(--ms-space-6);
+}
+
+.ms-settings-chips {
+  margin-top: var(--ms-space-0);
+}
+
+.ms-btn.is-danger {
+  border-color: var(--ms-danger-border);
+  background: var(--ms-danger-bg);
+  color: var(--ms-danger-fg);
+  font-weight: 500;
+}
+
+.ms-btn.is-danger:hover {
+  border-color: var(--ms-danger-accent);
+  background: var(--ms-danger-bg);
+}
+
+/* ── 共享偏好分区（PrefsSection） ────────────────────────────────────── */
+.ms-pref-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-6);
+  padding-top: var(--ms-space-8);
+  border-top: 1px solid var(--ms-border);
+}
+
+.ms-pref-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ms-space-6);
+  flex-wrap: wrap;
+}
+
+.ms-pref-label {
+  font-size: var(--ms-text-sm);
+  font-weight: 600;
+  color: var(--ms-fg);
+}
+
+.ms-pref-hint {
+  font-size: var(--ms-text-xs);
+  color: var(--ms-muted-fg);
+}
+
+.ms-pref-segment {
+  align-self: flex-start;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+/* ── 整机本机设置卡片（LocalSettingsCard） ───────────────────────────── */
+.ms-local-ws-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-4);
+  margin-top: var(--ms-space-4);
+}
+
+.ms-local-ws-item {
+  font-size: var(--ms-text-xs);
+  padding: var(--ms-space-4) var(--ms-space-6);
+  border-radius: var(--ms-radius-xs);
+  border: 1px solid var(--ms-border);
+  background: var(--ms-bg);
+  word-break: break-all;
+}
+
+.ms-local-ws-path {
+  font-family: var(--ms-font-mono);
+  color: var(--ms-fg);
+}
+
+.ms-local-ws-meta {
+  color: var(--ms-muted-fg);
+}
+
+.ms-settings-pre {
+  margin: var(--ms-space-6) 0 0;
+  padding: var(--ms-space-8);
+  border-radius: var(--ms-radius-sm);
+  border: 1px solid var(--ms-border);
+  background: var(--ms-bg);
+  color: var(--ms-code-fg);
+  font-family: var(--ms-font-mono);
+  font-size: var(--ms-text-xs);
+  line-height: 1.45;
+  max-height: 200px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+/* ── 动作提示词模板（TemplatesSection & TemplateItemCard） ───────────── */
+.ms-tpl-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ms-space-6);
+  min-width: 0;
+}
+
+.ms-tpl-search-input {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.ms-tpl-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-6);
+  margin-top: var(--ms-space-4);
+  min-width: 0;
+}
+
+.ms-tpl-card {
+  padding: var(--ms-space-8);
+  border-radius: var(--ms-radius-sm);
+  border: 1px solid var(--ms-card-border);
+  background: var(--ms-bg);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-4);
+  min-width: 0;
+}
+
+.ms-tpl-title-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-2);
+  min-width: 0;
+}
+
+.ms-tpl-title {
+  font-size: var(--ms-text-sm);
+  font-weight: 600;
+  color: var(--ms-fg);
+}
+
+.ms-tpl-meta {
+  font-size: var(--ms-text-xs);
+  font-family: var(--ms-font-mono);
+  color: var(--ms-muted-fg);
+}
+
+.ms-tpl-vars {
+  font-size: var(--ms-text-xs);
+  color: var(--ms-muted-fg);
+  word-break: break-all;
+}
+
+.ms-tpl-preview-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-4);
+}
+
+.ms-tpl-preview {
+  margin: var(--ms-space-4) 0 0;
+  padding: var(--ms-space-8);
+  border-radius: var(--ms-radius-sm);
+  border: 1px solid var(--ms-border);
+  background: var(--ms-muted);
+  color: var(--ms-fg);
+  font-family: var(--ms-font-mono);
+  font-size: var(--ms-text-xs);
+  line-height: 1.45;
+  max-height: 160px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.ms-tpl-editor {
+  margin-top: var(--ms-space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-6);
+}
+
+.ms-tpl-textarea {
+  min-height: 112px;
+  font-family: var(--ms-font-mono);
+  font-size: var(--ms-text-xs);
+  line-height: 1.45;
+}
+
+.ms-tpl-editor-actions {
+  margin-top: var(--ms-space-0);
+}
+
+/* ── 诊断日志分区（LogsSection） ─────────────────────────────────────── */
+.ms-logs-box {
+  padding: var(--ms-space-8);
+  border-radius: var(--ms-radius-sm);
+  border: 1px solid var(--ms-border);
+  background: var(--ms-bg);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-6);
+  font-size: var(--ms-text-xs);
+}
+
+.ms-logs-dir-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ms-space-2);
+  min-width: 0;
+}
+
+.ms-logs-dir-label {
+  color: var(--ms-muted-fg);
+}
+
+.ms-logs-path {
+  font-family: var(--ms-font-mono);
+  font-size: var(--ms-text-xs);
+  color: var(--ms-code-fg);
+  word-break: break-all;
+}
+
+.ms-logs-confirm {
+  margin-top: var(--ms-space-4);
+  padding: var(--ms-space-8);
+  border-radius: var(--ms-radius-sm);
+  border: 1px solid var(--ms-danger-border);
+  background: var(--ms-danger-bg);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-6);
+}
+
+.ms-logs-confirm-title {
+  font-size: var(--ms-text-sm);
+  font-weight: 600;
+  color: var(--ms-danger-fg);
+}
+
+.ms-logs-confirm-desc {
+  font-size: var(--ms-text-xs);
+  color: var(--ms-secondary-fg);
+  line-height: 1.45;
+}
+
+.ms-logs-confirm-actions,
+.ms-logs-export-actions {
+  margin-top: var(--ms-space-0);
+}
+
+.ms-logs-fallback {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-4);
+  margin-top: var(--ms-space-4);
+}
+
+.ms-logs-fallback-hint {
+  font-size: var(--ms-text-xs);
+  color: var(--ms-warning-fg);
+}
+
+.ms-logs-readonly-input {
+  width: 100%;
+  min-width: 0;
+  height: 26px;
+  padding: 0 var(--ms-space-8);
+  border-radius: var(--ms-radius-sm);
+  border: 1px solid var(--ms-card-border);
+  background: var(--ms-muted);
+  color: var(--ms-fg);
+  font-family: var(--ms-font-mono);
+  font-size: var(--ms-text-xs);
+}
+
+/* ── 窄侧栏容器查询收紧（300px–380px 零溢出） ────────────────────────── */
+@container ms-shell (max-width: 380px) {
+  .ms-subtab {
+    padding: var(--ms-space-4) var(--ms-space-8);
+    font-size: var(--ms-text-xs);
+  }
+
+  .ms-check-step {
+    padding: var(--ms-space-6) var(--ms-space-8);
+  }
+
+  .ms-tpl-card {
+    padding: var(--ms-space-6);
+  }
 }

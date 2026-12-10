@@ -266,3 +266,77 @@ export function buildRepairPrompt(opts: {
       : ['- No backend bound or no check steps reported yet; please inspect and configure a suitable backend.']),
   ].join('\n')
 }
+
+/** 汇总单条检查步骤的排障信息，便于用户一键复制到剪贴板。 */
+export function formatStepDiagnosticText(opts: {
+  readonly cwd: string
+  readonly backendId: string | null
+  readonly step: CheckStepView
+  readonly locale: LocaleCode
+}): string {
+  const { cwd, backendId, step, locale } = opts
+  const backendText = backendId
+    ? `${formatBackendLabel(backendId, locale)} (${backendId})`
+    : (locale === 'zh' ? '未配置' : 'Not configured')
+
+  if (locale === 'zh') {
+    const lines = [
+      `工作区：${cwd}`,
+      `当前后端：${backendText}`,
+      `检查项：${step.title} (${step.id})`,
+      `状态：${step.status}`,
+    ]
+    if (step.detail) lines.push(`详情：${step.detail}`)
+    if (step.hint) lines.push(`提示：${step.hint}`)
+    return lines.join('\n')
+  }
+
+  const lines = [
+    `Workspace: ${cwd}`,
+    `Backend: ${backendText}`,
+    `Check: ${step.title} (${step.id})`,
+    `Status: ${step.status}`,
+  ]
+  if (step.detail) lines.push(`Detail: ${step.detail}`)
+  if (step.hint) lines.push(`Hint: ${step.hint}`)
+  return lines.join('\n')
+}
+
+/** 针对单条未通过检查步骤构造聚焦的智能体修复指令。 */
+export function buildSingleStepRepairPrompt(opts: {
+  readonly cwd: string
+  readonly backendId: string | null
+  readonly step: CheckStepView
+  readonly locale: LocaleCode
+  readonly tr?: TranslateFn
+  readonly renderPrompt?: RenderPromptFn
+}): string {
+  const { cwd, backendId, step, locale } = opts
+  const backendText = backendId
+    ? `${formatBackendLabel(backendId, locale)} (${backendId})`
+    : (locale === 'zh' ? '未配置' : 'Not configured')
+
+  if (locale === 'zh') {
+    const lines = [
+      `请聚焦诊断并修复这一项环境检查异常：${step.title} (${step.id})`,
+      `- 工作区：${cwd}`,
+      `- 当前后端：${backendText}`,
+      `- 当前状态：${step.status}`,
+    ]
+    if (step.detail) lines.push(`- 异常详情：${step.detail}`)
+    if (step.hint) lines.push(`- 修复建议：${step.hint}`)
+    lines.push('请先核对原因，再直接执行或给出最小化的修复步骤。')
+    return lines.join('\n')
+  }
+
+  const lines = [
+    `Please diagnose and fix this specific environment check issue: ${step.title} (${step.id})`,
+    `- Workspace: ${cwd}`,
+    `- Active backend: ${backendText}`,
+    `- Status: ${step.status}`,
+  ]
+  if (step.detail) lines.push(`- Detail: ${step.detail}`)
+  if (step.hint) lines.push(`- Hint: ${step.hint}`)
+  lines.push('Please verify the root cause and apply or provide the minimal fix.')
+  return lines.join('\n')
+}

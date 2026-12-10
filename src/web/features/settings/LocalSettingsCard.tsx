@@ -17,22 +17,6 @@ export interface LocalSettingsCardProps {
   readonly onRefresh: () => Promise<void>
 }
 
-const PRE_STYLE: React.CSSProperties = {
-  margin: '6px 0 0',
-  padding: 8,
-  borderRadius: 6,
-  border: '1px solid var(--ms-border)',
-  background: 'var(--ms-bg)',
-  color: 'var(--ms-code-fg)',
-  fontFamily: 'var(--ms-font-mono)',
-  fontSize: 11,
-  lineHeight: 1.45,
-  maxHeight: 200,
-  overflow: 'auto',
-  whiteSpace: 'pre-wrap',
-  wordBreak: 'break-all',
-}
-
 export function LocalSettingsCard({
   locale,
   tr,
@@ -59,14 +43,12 @@ export function LocalSettingsCard({
   return (
     <section
       className="ms-pixel-card"
-      aria-label={isZh ? '整机本机设置' : 'Local Machine Settings'}
+      aria-label={tr('cfg.localTitle')}
       data-testid="local-settings-card"
     >
       <div className="ms-pixel-card-hd">
-        <span className="ms-pixel-badge is-ready">
-          {isZh ? '整机本机设置' : 'Local Settings'}
-        </span>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <span className="ms-pixel-badge is-ready">{tr('cfg.localTitle')}</span>
+        <div className="ms-settings-hd-trailing">
           <span className="ms-pixel-num">v{version}</span>
           <button
             type="button"
@@ -81,12 +63,12 @@ export function LocalSettingsCard({
       </div>
 
       {error && (
-        <div className="ms-muted-text" role="alert" style={{ color: 'var(--ms-danger)' }}>
+        <div className="ms-muted-text ms-settings-error" role="alert">
           {error}
         </div>
       )}
 
-      <div className="ms-chip-row" data-testid="local-settings-summary">
+      <div className="ms-chip-row ms-settings-chips" data-testid="local-settings-summary">
         <span className={`ms-pixel-chip ${debugEnabled ? 'is-ready' : ''}`}>
           {isZh ? '调试开关' : 'Debug'}: {debugEnabled ? 'ON' : 'OFF'}
         </span>
@@ -102,21 +84,11 @@ export function LocalSettingsCard({
       </div>
 
       {wsEntries.length > 0 && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4 }}>
+        <div className="ms-local-ws-list">
           {wsEntries.slice(0, 4).map(([wsPath, wsCfg]) => (
-            <div
-              key={wsPath}
-              style={{
-                fontSize: 11,
-                padding: '4px 6px',
-                borderRadius: 4,
-                border: '1px solid var(--ms-border)',
-                background: 'var(--ms-bg)',
-                wordBreak: 'break-all',
-              }}
-            >
-              <div style={{ fontFamily: 'var(--ms-font-mono)', color: 'var(--ms-fg)' }}>{wsPath}</div>
-              <div style={{ color: 'var(--ms-muted-fg)' }}>
+            <div key={wsPath} className="ms-local-ws-item">
+              <div className="ms-local-ws-path">{wsPath}</div>
+              <div className="ms-local-ws-meta">
                 bar={String(wsCfg?.statusBar ?? 'hide')} · tools={String(wsCfg?.deckTools ?? 'on')} · suggest={String(wsCfg?.suggest ?? 'on')}
               </div>
             </div>
@@ -127,7 +99,7 @@ export function LocalSettingsCard({
       <div className="ms-action-row">
         <button
           type="button"
-          className="ms-btn"
+          className="ms-btn is-ghost"
           data-testid="toggle-raw-settings-btn"
           aria-expanded={showRaw}
           onClick={() => setShowRaw((prev) => !prev)}
@@ -139,7 +111,7 @@ export function LocalSettingsCard({
       </div>
 
       {showRaw && (
-        <pre style={PRE_STYLE} data-testid="local-settings-raw-json">
+        <pre className="ms-settings-pre" data-testid="local-settings-raw-json">
           {JSON.stringify(settings ?? {}, null, 2)}
         </pre>
       )}

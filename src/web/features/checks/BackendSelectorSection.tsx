@@ -1,7 +1,7 @@
 /**
- * src/web/features/checks/BackendSelectorSection.tsx —— 多追踪器后端探测与一键切换卡片组
+ * src/web/features/checks/BackendSelectorSection.tsx —— 多追踪器后端探测与一键切换紧凑卡片组
  *
- * 严格遵循三层令牌样式契约与 300px–480px 窄侧栏排版，不引入任何 CSS 文件或 Node 内置模块。
+ * 严格遵循 Design Token 样式契约与 300px–480px 窄侧栏排版，不引入任何 CSS 文件或 Node 内置模块。
  */
 
 import type { LocaleCode } from '../../inline/shared-prefs.js'
@@ -50,7 +50,7 @@ export function BackendSelectorSection({
       aria-label={trSafe(tr, locale, 'switch.chooseBackend', '选择后端', 'Choose backend')}
     >
       <div className="ms-pixel-card-hd">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+        <div className="ms-checks-hd-group">
           <span className="ms-pixel-badge is-spec">
             {trSafe(tr, locale, 'switch.chooseBackend', '选择后端', 'Choose backend')}
           </span>
@@ -83,16 +83,11 @@ export function BackendSelectorSection({
 
       {detectError && (
         <div className="ms-error-card" role="alert" data-testid="detect-error-banner">
-          <span className="ms-muted-text" style={{ color: 'var(--ms-danger)', margin: 0 }}>
-            {detectError}
-          </span>
+          <span className="ms-muted-text ms-checks-error-text">{detectError}</span>
         </div>
       )}
 
-      <div
-        data-testid="backend-candidates-list"
-        style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '2px' }}
-      >
+      <div className="ms-backend-list" data-testid="backend-candidates-list">
         {candidates.map((cand) => {
           const isSwitchingThis = switchingBackendId === cand.id
           const isBusy = switchingBackendId !== null
@@ -103,7 +98,7 @@ export function BackendSelectorSection({
             <button
               key={cand.id}
               type="button"
-              className={`ms-btn ${cand.active ? 'is-active' : ''}`}
+              className={`ms-btn ms-backend-card ${cand.active ? 'is-active' : ''}`}
               data-testid={`backend-card-${cand.id}`}
               data-backend-id={cand.id}
               data-available={cand.available ? 'true' : 'false'}
@@ -111,33 +106,9 @@ export function BackendSelectorSection({
               aria-pressed={cand.active}
               disabled={disabled}
               onClick={() => onSelectBackend(cand.id)}
-              style={{
-                width: '100%',
-                height: 'auto',
-                minHeight: '34px',
-                padding: '7px 9px',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'stretch',
-                justifyContent: 'center',
-                gap: '3px',
-                textAlign: 'left',
-                whiteSpace: 'normal',
-                opacity: cand.available ? 1 : 0.65,
-                cursor: disabled ? 'default' : 'pointer',
-              }}
             >
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '6px',
-                  flexWrap: 'wrap',
-                  width: '100%',
-                }}
-              >
-                <span style={{ fontWeight: cand.active ? 700 : 600, fontSize: '12px' }}>
+              <div className="ms-backend-card-head">
+                <span className="ms-backend-card-name">
                   {cand.label}{' '}
                   <span className="ms-pixel-num">({cand.id})</span>
                 </span>
@@ -147,23 +118,18 @@ export function BackendSelectorSection({
                   {isSwitchingThis
                     ? trSafe(tr, locale, 'switch.confirming', '切换中…', 'Switching…')
                     : cand.active
-                      ? (locale === 'zh' ? '当前已选' : 'Active')
+                      ? trSafe(tr, locale, 'env.backendActive', '当前已选', 'Active')
                       : cand.available
-                        ? (locale === 'zh' ? '可用 · 点击切换' : 'Available · Switch')
+                        ? trSafe(tr, locale, 'env.backendSwitch', '可用 · 点击切换', 'Available · Switch')
                         : trSafe(tr, locale, 'env.missing', '不可用', 'Unavailable')}
                 </span>
               </div>
 
               {!cand.available && cand.reason && (
                 <span
-                  className="ms-muted-text"
+                  className="ms-muted-text ms-backend-reason"
                   data-testid={`backend-reason-${cand.id}`}
-                  style={{
-                    margin: 0,
-                    fontSize: '11px',
-                    lineHeight: 1.4,
-                    wordBreak: 'break-word',
-                  }}
+                  title={cand.reason}
                 >
                   {cand.reason}
                 </span>

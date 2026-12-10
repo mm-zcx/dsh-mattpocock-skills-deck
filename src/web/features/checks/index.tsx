@@ -17,15 +17,19 @@ import { CheckChainSection } from './CheckChainSection.js'
 import {
   buildCandidateViews,
   buildRepairPrompt,
+  buildSingleStepRepairPrompt,
   formatBackendLabel,
+  formatStepDiagnosticText,
   isStaleOrAborted,
   normalizeCheckItems,
   trSafe,
+  type CheckStepView,
 } from './checks-model.js'
 
 export function ChecksFeature({
   store,
   api,
+  host,
   sync,
   locale,
   tr,
@@ -251,12 +255,64 @@ export function ChecksFeature({
     }
   }, [activeBackendId, activeCwd, assisting, deliverPrompt, locale, passed, renderPrompt, steps, total, tr])
 
+  const handleCopyStep = React.useCallback(
+    async (step: CheckStepView): Promise<void> => {
+      const diagText = formatStepDiagnosticText({
+        cwd: activeCwd,
+        backendId: activeBackendId,
+        step,
+        locale,
+      })
+      let copied = false
+      if (host.copyText) {
+        copied = await host.copyText(diagText)
+      } else if (
+        typeof navigator !== 'undefined'
+        && navigator.clipboard
+        && typeof navigator.clipboard.writeText === 'function'
+      ) {
+        try {
+          await navigator.clipboard.writeText(diagText)
+          copied = true
+        } catch {
+          copied = false
+        }
+      }
+      flashToast(
+        copied
+          ? trSafe(tr, locale, 'env.stepCopied', '已复制该项诊断信息', 'Step diagnostic copied')
+          : trSafe(tr, locale, 'env.stepCopyFail', '复制失败，请检查剪贴板权限', 'Copy failed — check clipboard permissions'),
+      )
+    },
+    [activeBackendId, activeCwd, flashToast, host, locale, tr],
+  )
+
+  const handleAssistStepFix = React.useCallback(
+    async (step: CheckStepView): Promise<void> => {
+      if (!activeCwd || assisting) return
+      setAssisting(true)
+      try {
+        const promptText = buildSingleStepRepairPrompt({
+          cwd: activeCwd,
+          backendId: activeBackendId,
+          step,
+          locale,
+          tr,
+          renderPrompt,
+        })
+        await deliverPrompt(promptText, {
+          cwd: activeCwd,
+          label: `${trSafe(tr, locale, 'panel.tabChecks', '环境检查', 'Checks')} · ${step.title}`,
+        })
+      } finally {
+        if (mountedRef.current) setAssisting(false)
+      }
+    },
+    [activeBackendId, activeCwd, assisting, deliverPrompt, locale, renderPrompt, tr],
+  )
+
   return (
-    <section
-      className="ms-checks-tab"
-      data-feature-tab="checks"
-      style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}
-    >
+    <section className="ms-checks-tab" data-feature-tab="checks">
       <BackendSelectorSection
         locale={locale}
         tr={tr}
@@ -283,6 +339,8 @@ export function ChecksFeature({
         error={checksError}
         onRecheck={() => void handleRecheck()}
         onAssistFix={() => void handleAssistFix()}
+        onCopyStep={(step) => void handleCopyStep(step)}
+        onAssistStepFix={(step) => void handleAssistStepFix(step)}
       />
     </section>
   )

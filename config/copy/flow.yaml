@@ -197,6 +197,17 @@ zh:
   tip.sendingComment: 正在提交评论
   tip.unsupportedAction: 不支持的动作类型，请检查后端声明
   cfg.status: 配置
+  cfg.tabNavLabel: 设置分区导航
+  cfg.tabPrefs: 共享偏好
+  cfg.tabLocal: 本机与模板
+  cfg.tabLogs: 诊断日志
+  cfg.tabAll: 全部
+  cfg.prefsTitle: 共享持久化偏好
+  cfg.prefsDesc: 与中间快捷状态条共同持久化至 ui-prefs.json，即时同步到全局壳层与内联状态条。
+  cfg.prefsReload: 重新读取
+  cfg.prefsSyncing: 同步中…
+  cfg.localTitle: 整机本机设置
+  cfg.templatesTitle: 动作提示词模板
   cfg.sub: 欢迎提交PR，不要求完美无瑕，有缺陷也会在合入后进行优化而不是拒绝，星星之火🔥可以燎原！
   cfg.dbgTitle: 调试 / 诊断日志
   cfg.dbgDesc: 默认关闭。打开后才会在控制台实时打印详细日志，方便复现问题时使用。但关闭也不影响导出：状态栏小灰点常驻，随时可以导出当天日志交过来定位问题。
@@ -480,6 +491,17 @@ en:
   tip.sendingComment: Submitting comment
   tip.unsupportedAction: Unsupported action, check backend declaration
   cfg.status: Config
+  cfg.tabNavLabel: Settings sections
+  cfg.tabPrefs: Shared Prefs
+  cfg.tabLocal: Local & Templates
+  cfg.tabLogs: Logs
+  cfg.tabAll: All
+  cfg.prefsTitle: Shared Persistent Preferences
+  cfg.prefsDesc: Persisted to ui-prefs.json and shared immediately between the side panel and inline status bar.
+  cfg.prefsReload: Reload
+  cfg.prefsSyncing: Syncing…
+  cfg.localTitle: Local Settings
+  cfg.templatesTitle: Action Prompt Templates
   cfg.sub: "Settings for this plugin: workspace bindings are a read-only overview, and the bottom lists more plugins by the author."
   cfg.dbgTitle: Debug / diagnostics log
   cfg.dbgDesc: "Off by default. Detailed logs only print to the console while on, which helps reproduce issues. Turning it off never blocks exporting: the status-bar gray dot stays put, so you can always export today’s log for troubleshooting."

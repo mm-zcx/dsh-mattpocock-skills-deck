@@ -24,37 +24,6 @@ export interface TemplateItemCardProps {
   readonly onReset: () => Promise<void>
 }
 
-const TEXTAREA_STYLE: React.CSSProperties = {
-  width: '100%',
-  minWidth: 0,
-  minHeight: 112,
-  padding: 8,
-  borderRadius: 6,
-  border: '1px solid var(--ms-card-border)',
-  background: 'var(--ms-bg)',
-  color: 'var(--ms-fg)',
-  fontFamily: 'var(--ms-font-mono)',
-  fontSize: 11.5,
-  lineHeight: 1.45,
-  resize: 'vertical',
-}
-
-const PREVIEW_BOX_STYLE: React.CSSProperties = {
-  marginTop: 6,
-  padding: 7,
-  borderRadius: 6,
-  border: '1px solid var(--ms-border)',
-  background: 'var(--ms-muted)',
-  color: 'var(--ms-fg)',
-  fontFamily: 'var(--ms-font-mono)',
-  fontSize: 11,
-  lineHeight: 1.45,
-  maxHeight: 160,
-  overflowY: 'auto',
-  whiteSpace: 'pre-wrap',
-  wordBreak: 'break-word',
-}
-
 export function TemplateItemCard({
   id,
   locale,
@@ -77,19 +46,11 @@ export function TemplateItemCard({
   const defaultText = isZh ? entry.zh : entry.en
 
   return (
-    <article
-      data-testid={`tpl-item-${id}`}
-      style={{
-        padding: 8,
-        borderRadius: 6,
-        border: '1px solid var(--ms-card-border)',
-        background: 'var(--ms-bg)',
-      }}
-    >
+    <article className="ms-tpl-card" data-testid={`tpl-item-${id}`}>
       <div className="ms-pixel-card-hd">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-          <span style={{ fontSize: 12, fontWeight: 600 }}>{meta.title}</span>
-          <span style={{ fontSize: 11, fontFamily: 'var(--ms-font-mono)', color: 'var(--ms-muted-fg)' }}>
+        <div className="ms-tpl-title-col">
+          <span className="ms-tpl-title">{meta.title}</span>
+          <span className="ms-tpl-meta">
             {id} · v{entry.version}
           </span>
         </div>
@@ -99,7 +60,7 @@ export function TemplateItemCard({
       </div>
 
       {entry.placeholders.length > 0 && (
-        <div style={{ marginTop: 4, fontSize: 11, color: 'var(--ms-muted-fg)', wordBreak: 'break-all' }}>
+        <div className="ms-tpl-vars">
           {isZh ? '占位符：' : 'Vars: '}
           {entry.placeholders.map((p) => `{${p}}`).join(', ')}
         </div>
@@ -108,7 +69,7 @@ export function TemplateItemCard({
       <div className="ms-action-row">
         <button
           type="button"
-          className="ms-btn"
+          className="ms-btn is-ghost"
           data-testid={`tpl-preview-${id}`}
           aria-expanded={isExpanded}
           onClick={() => {
@@ -120,7 +81,7 @@ export function TemplateItemCard({
         </button>
         <button
           type="button"
-          className="ms-btn is-active"
+          className="ms-btn"
           data-testid={`tpl-edit-${id}`}
           onClick={onStartEdit}
         >
@@ -129,7 +90,7 @@ export function TemplateItemCard({
         {overrideText && (
           <button
             type="button"
-            className="ms-btn"
+            className="ms-btn is-ghost"
             data-testid={`tpl-reset-${id}`}
             disabled={isSaving}
             onClick={() => void onReset()}
@@ -140,12 +101,12 @@ export function TemplateItemCard({
       </div>
 
       {isExpanded && !isEditing && (
-        <div>
+        <div className="ms-tpl-preview-wrap">
           {overrideText && (
             <div className="ms-action-row">
               <button
                 type="button"
-                className="ms-btn"
+                className="ms-btn is-ghost"
                 data-testid={`tpl-toggle-default-${id}`}
                 onClick={() => setShowDefaultOnly((prev) => !prev)}
               >
@@ -155,25 +116,25 @@ export function TemplateItemCard({
               </button>
             </div>
           )}
-          <pre style={PREVIEW_BOX_STYLE} data-testid={`tpl-preview-body-${id}`}>
+          <pre className="ms-tpl-preview" data-testid={`tpl-preview-body-${id}`}>
             {overrideText && !showDefaultOnly ? overrideText : defaultText}
           </pre>
         </div>
       )}
 
       {isEditing && (
-        <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div className="ms-tpl-editor">
           <textarea
+            className="ms-textarea ms-tpl-textarea"
             value={draftText}
             onChange={(e) => onDraftChange(e.target.value)}
             aria-label={isZh ? `编辑 ${id} 模板` : `Edit ${id} template`}
             data-testid={`tpl-textarea-${id}`}
-            style={TEXTAREA_STYLE}
           />
-          <div className="ms-action-row" style={{ marginTop: 0 }}>
+          <div className="ms-action-row ms-tpl-editor-actions">
             <button
               type="button"
-              className="ms-btn is-active"
+              className="ms-btn is-primary"
               data-testid={`tpl-save-${id}`}
               disabled={isSaving}
               onClick={() => void onSave()}
@@ -182,7 +143,7 @@ export function TemplateItemCard({
             </button>
             <button
               type="button"
-              className="ms-btn"
+              className="ms-btn is-ghost"
               data-testid={`tpl-fill-default-${id}`}
               disabled={isSaving}
               onClick={() => onDraftChange(defaultText)}
@@ -191,7 +152,7 @@ export function TemplateItemCard({
             </button>
             <button
               type="button"
-              className="ms-btn"
+              className="ms-btn is-ghost"
               data-testid={`tpl-cancel-${id}`}
               disabled={isSaving}
               onClick={onCancelEdit}

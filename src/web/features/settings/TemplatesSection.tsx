@@ -6,6 +6,7 @@ import * as React from 'react'
 
 import { PROMPT_TEMPLATE_DATA, type PromptTemplateId } from '../../generated/prompt-data.js'
 import type { LocaleCode } from '../../inline/shared-prefs.js'
+import type { TranslateFn } from '../../shell/i18n.js'
 import {
   extractTemplatesMap,
   getOrderedTemplateIds,
@@ -17,27 +18,16 @@ import { TemplateItemCard } from './TemplateItemCard.js'
 
 export interface TemplatesSectionProps {
   readonly locale: LocaleCode
+  readonly tr: TranslateFn
   readonly settings: Record<string, unknown> | null
   readonly savingId: string | null
   readonly onSaveTemplate: (id: PromptTemplateId, nextText: string) => Promise<boolean>
   readonly onResetTemplate: (id: PromptTemplateId) => Promise<boolean>
 }
 
-const INPUT_STYLE: React.CSSProperties = {
-  width: '100%',
-  minWidth: 0,
-  height: 28,
-  padding: '0 8px',
-  borderRadius: 6,
-  border: '1px solid var(--ms-card-border)',
-  background: 'var(--ms-bg)',
-  color: 'var(--ms-fg)',
-  fontFamily: 'var(--ms-font-sans)',
-  fontSize: 12,
-}
-
 export function TemplatesSection({
   locale,
+  tr,
   settings,
   savingId,
   onSaveTemplate,
@@ -90,54 +80,54 @@ export function TemplatesSection({
   return (
     <section
       className="ms-pixel-card"
-      aria-label={isZh ? '动作提示词模板' : 'Action Prompt Templates'}
+      aria-label={tr('cfg.templatesTitle')}
       data-testid="prompt-templates-section"
     >
       <div className="ms-pixel-card-hd">
-        <span className="ms-pixel-badge is-map">
-          {isZh ? '动作提示词模板' : 'Action Prompt Templates'}
-        </span>
+        <span className="ms-pixel-badge is-map">{tr('cfg.templatesTitle')}</span>
         <span className="ms-pixel-num">{visibleIds.length}/{allIds.length}</span>
       </div>
 
-      <p className="ms-muted-text" style={{ margin: '2px 0' }}>
+      <p className="ms-muted-text ms-settings-desc">
         {isZh
           ? `默认文案随语言（${locale.toUpperCase()}）即时切换，保存覆盖后持久化至本机 settings.yaml。`
           : `Defaults follow current locale (${locale.toUpperCase()}); saved overrides persist to local settings.yaml.`}
       </p>
 
-      <div className="ms-action-row" role="group" aria-label={isZh ? '模板分组筛选' : 'Template filter'}>
-        <button
-          type="button"
-          className={`ms-btn ${familyFilter === 'actions' ? 'is-active' : ''}`}
-          data-testid="tpl-filter-actions"
-          aria-pressed={familyFilter === 'actions'}
-          onClick={() => setFamilyFilter('actions')}
-        >
-          {isZh ? '核心动作模板' : 'Core Actions'}
-        </button>
-        <button
-          type="button"
-          className={`ms-btn ${familyFilter === 'all' ? 'is-active' : ''}`}
-          data-testid="tpl-filter-all"
-          aria-pressed={familyFilter === 'all'}
-          onClick={() => setFamilyFilter('all')}
-        >
-          {isZh ? '全部模板' : 'All Templates'}
-        </button>
+      <div className="ms-tpl-toolbar">
+        <div className="ms-segmented-group" role="group" aria-label={isZh ? '模板分组筛选' : 'Template filter'}>
+          <button
+            type="button"
+            className={`ms-seg-btn ${familyFilter === 'actions' ? 'is-active' : ''}`}
+            data-testid="tpl-filter-actions"
+            aria-pressed={familyFilter === 'actions'}
+            onClick={() => setFamilyFilter('actions')}
+          >
+            {isZh ? '核心动作模板' : 'Core Actions'}
+          </button>
+          <button
+            type="button"
+            className={`ms-seg-btn ${familyFilter === 'all' ? 'is-active' : ''}`}
+            data-testid="tpl-filter-all"
+            aria-pressed={familyFilter === 'all'}
+            onClick={() => setFamilyFilter('all')}
+          >
+            {isZh ? '全部模板' : 'All Templates'}
+          </button>
+        </div>
+
+        <input
+          type="search"
+          className="ms-path-input ms-tpl-search-input"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={isZh ? '搜索模板 ID 或名称（如 tpl.diagnose）…' : 'Filter by template ID or name…'}
+          aria-label={isZh ? '搜索模板' : 'Search templates'}
+          data-testid="template-filter-input"
+        />
       </div>
 
-      <input
-        type="search"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        placeholder={isZh ? '搜索模板 ID 或名称（如 tpl.diagnose）…' : 'Filter by template ID or name…'}
-        aria-label={isZh ? '搜索模板' : 'Search templates'}
-        data-testid="template-filter-input"
-        style={INPUT_STYLE}
-      />
-
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
+      <div className="ms-tpl-list">
         {visibleIds.map((id) => (
           <TemplateItemCard
             key={id}

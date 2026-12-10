@@ -3,7 +3,8 @@
  *
  * 严格边界：
  *   - 仅经 Sidecar `/api/v1/prefs.*`、`/api/v1/settings.*`、`/api/v1/logs.*` 读写状态；
- *   - 零 `window.localStorage`、零 `<a download>`、零 Node 内置模块与后端直接引用。
+ *   - 零 `window.localStorage`、零 `<a download>`、零 Node 内置模块与后端直接引用；
+ *   - 三个分区容器通过原生 hidden 属性保活 DOM，切换子页签时保留模板编辑草稿。
  */
 
 import * as React from 'react'
@@ -16,82 +17,106 @@ import { PrefsSection } from './PrefsSection.js'
 import { TemplatesSection } from './TemplatesSection.js'
 import { useSettingsController } from './useSettingsController.js'
 
-type SettingsSectionFilter = 'all' | 'prefs' | 'templates' | 'logs'
+type SettingsSectionFilter = 'prefs' | 'local' | 'logs' | 'all'
 
 export function SettingsFeature(props: FeatureTabProps) {
   const { store, locale, tr } = props
-  const isZh = locale === 'zh'
   const prefs = useClientStore(store, (s) => s.view.prefs)
-  const [section, setSection] = React.useState<SettingsSectionFilter>('all')
+  const [section, setSection] = React.useState<SettingsSectionFilter>('prefs')
 
   const ctrl = useSettingsController(props)
 
   const filterTabs: ReadonlyArray<{ readonly id: SettingsSectionFilter; readonly label: string }> = [
-    { id: 'all', label: isZh ? '全部' : 'All' },
-    { id: 'prefs', label: isZh ? '共享偏好' : 'Prefs' },
-    { id: 'templates', label: isZh ? '本机与模板' : 'Templates' },
-    { id: 'logs', label: isZh ? '诊断日志' : 'Logs' },
+    { id: 'prefs', label: tr('cfg.tabPrefs') },
+    { id: 'local', label: tr('cfg.tabLocal') },
+    { id: 'logs', label: tr('cfg.tabLogs') },
+    { id: 'all', label: tr('cfg.tabAll') },
   ]
+
+  const showPrefs = section === 'all' || section === 'prefs'
+  const showLocal = section === 'all' || section === 'local'
+  const showLogs = section === 'all' || section === 'logs'
 
   return (
     <section
       className="ms-settings-root"
       data-feature-tab="settings"
       aria-label={tr('cfg.status')}
-      style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
     >
-      <div
-        className="ms-action-row"
-        role="group"
-        aria-label={isZh ? '设置分区筛选' : 'Settings section filter'}
-        style={{ marginTop: 0 }}
+      <nav
+        className="ms-subtab-bar"
+        role="tablist"
+        aria-label={tr('cfg.tabNavLabel')}
+        data-testid="settings-subtab-bar"
       >
-        {filterTabs.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            className={`ms-btn ${section === item.id ? 'is-active' : ''}`}
-            data-testid={`settings-section-${item.id}`}
-            aria-pressed={section === item.id}
-            onClick={() => setSection(item.id)}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
+        {filterTabs.map((item) => {
+          const selected = section === item.id
+          return (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              className={`ms-subtab ${selected ? 'is-active' : ''}`}
+              data-testid={`settings-section-${item.id}`}
+              onClick={() => setSection(item.id)}
+            >
+              {item.label}
+            </button>
+          )
+        })}
+      </nav>
 
-      {(section === 'all' || section === 'prefs') && (
+      <div
+        className="ms-settings-pane"
+        role="tabpanel"
+        data-settings-pane="prefs"
+        data-testid="settings-pane-prefs"
+        hidden={!showPrefs}
+      >
         <PrefsSection
           locale={locale}
+          tr={tr}
           prefs={prefs}
           busyKey={ctrl.busyPrefKey}
           refreshing={ctrl.refreshingPrefs}
           onUpdatePref={ctrl.handleUpdatePref}
           onRefreshPrefs={ctrl.handleRefreshPrefs}
         />
-      )}
+      </div>
 
-      {(section === 'all' || section === 'templates') && (
-        <>
-          <LocalSettingsCard
-            locale={locale}
-            tr={tr}
-            settings={ctrl.settings}
-            loading={ctrl.settingsLoading}
-            error={ctrl.settingsError}
-            onRefresh={ctrl.loadSettings}
-          />
-          <TemplatesSection
-            locale={locale}
-            settings={ctrl.settings}
-            savingId={ctrl.savingTplId}
-            onSaveTemplate={ctrl.handleSaveTemplate}
-            onResetTemplate={ctrl.handleResetTemplate}
-          />
-        </>
-      )}
+      <div
+        className="ms-settings-pane"
+        role="tabpanel"
+        data-settings-pane="local"
+        data-testid="settings-pane-local"
+        hidden={!showLocal}
+      >
+        <LocalSettingsCard
+          locale={locale}
+          tr={tr}
+          settings={ctrl.settings}
+          loading={ctrl.settingsLoading}
+          error={ctrl.settingsError}
+          onRefresh={ctrl.loadSettings}
+        />
+        <TemplatesSection
+          locale={locale}
+          tr={tr}
+          settings={ctrl.settings}
+          savingId={ctrl.savingTplId}
+          onSaveTemplate={ctrl.handleSaveTemplate}
+          onResetTemplate={ctrl.handleResetTemplate}
+        />
+      </div>
 
-      {(section === 'all' || section === 'logs') && (
+      <div
+        className="ms-settings-pane"
+        role="tabpanel"
+        data-settings-pane="logs"
+        data-testid="settings-pane-logs"
+        hidden={!showLogs}
+      >
         <LogsSection
           locale={locale}
           tr={tr}
@@ -108,7 +133,7 @@ export function SettingsFeature(props: FeatureTabProps) {
           onClearLogs={ctrl.handleClearLogs}
           onCopyExportPath={ctrl.handleCopyExportPath}
         />
-      )}
+      </div>
     </section>
   )
 }
