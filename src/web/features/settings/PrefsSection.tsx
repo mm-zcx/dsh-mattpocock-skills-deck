@@ -121,7 +121,6 @@ export function PrefsSection({
       <div style={ROW_STYLE}>
         <div style={ROW_HEAD_STYLE}>
           <span style={LABEL_STYLE}>{isZh ? '界面与模板语言' : 'Interface & Prompt Language'}</span>
-          <span style={HINT_STYLE}>{prefs.locale === 'zh' ? 'zh' : 'en'}</span>
         </div>
         {renderSegment<LocaleCode>(
           isZh ? '语言选择' : 'Language',
@@ -157,7 +156,6 @@ export function PrefsSection({
       <div style={ROW_STYLE}>
         <div style={ROW_HEAD_STYLE}>
           <span style={LABEL_STYLE}>{isZh ? '侧栏状态条位置' : 'Sidebar Status Bar Position'}</span>
-          <span style={HINT_STYLE}>{prefs.paneBarPos}</span>
         </div>
         {renderSegment<PaneBarPos>(
           isZh ? '侧栏状态条位置' : 'Sidebar Status Bar Position',
@@ -175,7 +173,7 @@ export function PrefsSection({
         <div style={ROW_HEAD_STYLE}>
           <span style={LABEL_STYLE}>{isZh ? '对话流中间自动状态条' : 'Auto Inline Status Bar'}</span>
           <span style={HINT_STYLE}>
-            {prefs.autoInlineBar ? (isZh ? '开启 (on)' : 'On') : (isZh ? '关闭 (off)' : 'Off')}
+            {prefs.autoInlineBar ? (isZh ? '开启' : 'On') : (isZh ? '关闭' : 'Off')}
           </span>
         </div>
         {renderSegment<'on' | 'off'>(

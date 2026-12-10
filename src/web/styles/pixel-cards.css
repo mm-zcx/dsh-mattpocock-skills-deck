@@ -56,6 +56,11 @@
   color: var(--ms-success);
 }
 
+.ms-pixel-badge.is-bug {
+  border-color: var(--ms-danger);
+  color: var(--ms-danger);
+}
+
 .ms-pixel-chip {
   display: inline-flex;
   align-items: center;

@@ -116,6 +116,7 @@ export function MapProfileHeader({
             type="button"
             className={`ms-btn${archived ? ' is-active' : ''}`}
             data-testid="map-v2-container-archive-btn"
+            title={tr('map.archiveTitle')}
             onClick={onOpenContainerArchive}
           >
             {tr('map.archive')}

@@ -64,7 +64,7 @@ export function CheckChainSection({
   const needsRepair = !activeBackendId || hasFail || (total > 0 && passed < total)
   const pct = total > 0 ? Math.max(0, Math.min(100, Math.round((passed / total) * 100))) : 0
 
-  const summaryBadgeClass = allPassed ? 'is-ready' : hasFail ? 'is-spec' : ''
+  const summaryBadgeClass = allPassed ? 'is-ready' : hasFail ? 'is-bug' : ''
   const summaryStatusText = allPassed
     ? trSafe(tr, locale, 'env.chainDone', '✓ 链条已全部通过', '✓ All checks passed')
     : hasFail

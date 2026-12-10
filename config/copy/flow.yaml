@@ -118,7 +118,14 @@ zh:
   map.startCap: Start
   map.destCap: Destination
   map.startBtn: "开始 #{n}"
-  map.archive: 档案
+  map.archive: 查看详情
+  map.archiveTitle: 打开该容器的正文与评论详情
+  create.kindGroupAria: 工单类型
+  create.scopeTypeAria: 归属目录类型
+  create.scopeEffort: 工作单元目录
+  create.scopeFeature: 规格功能目录
+  create.scopeEffortPlaceholder: 可选：归属的工作单元名称（留空则放默认目录）…
+  create.scopeFeaturePlaceholder: 可选：归属的规格功能名称（留空则放默认目录）…
   map.subClaimed: 已认领 {who}
   map.subBlocked: 被阻塞：{who}
   map.subClosed: 已关闭
@@ -385,7 +392,14 @@ en:
   map.startCap: Start
   map.destCap: Destination
   map.startBtn: "Start #{n}"
-  map.archive: Archive
+  map.archive: View details
+  map.archiveTitle: View this container's description and comments
+  create.kindGroupAria: Ticket kind
+  create.scopeTypeAria: Folder scope type
+  create.scopeEffort: Work unit folder
+  create.scopeFeature: Spec feature folder
+  create.scopeEffortPlaceholder: "Optional: work unit folder name (leave blank for default)…"
+  create.scopeFeaturePlaceholder: "Optional: spec feature folder name (leave blank for default)…"
   map.subClaimed: Claimed by {who}
   map.subBlocked: "Blocked by: {who}"
   map.subClosed: Closed

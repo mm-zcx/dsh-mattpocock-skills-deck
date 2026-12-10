@@ -154,30 +154,23 @@ export function CreateTicketForm({
           void handleSubmit()
         }}
       >
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', alignItems: 'center' }}>
+        <div
+          role="group"
+          aria-label={tr('create.kindGroupAria')}
+          style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', alignItems: 'center' }}
+        >
           {kindOptions.map((opt) => (
             <button
               key={opt.id}
               type="button"
               className={`ms-btn ${kind === opt.id ? 'is-active' : ''}`}
               data-testid={`create-kind-${opt.id}`}
+              aria-pressed={kind === opt.id}
               onClick={() => handleChangeKind(opt.id)}
             >
               {opt.label}
             </button>
           ))}
-          <select
-            className="ms-ws-select"
-            data-testid="create-kind-select"
-            aria-label={locale === 'zh' ? '工单类型' : 'Ticket kind'}
-            value={kind}
-            onChange={(e) => handleChangeKind(e.target.value as CreateWizardKind)}
-            style={{ maxWidth: '140px' }}
-          >
-            {kindOptions.map((opt) => (
-              <option key={opt.id} value={opt.id}>{opt.label}</option>
-            ))}
-          </select>
         </div>
 
         <input
@@ -234,13 +227,13 @@ export function CreateTicketForm({
           <select
             className="ms-ws-select"
             data-testid="create-scope-kind-select"
-            aria-label={locale === 'zh' ? '目录作用域类型' : 'Scope type'}
+            aria-label={tr('create.scopeTypeAria')}
             value={scopeKind}
             onChange={(e) => setScopeKind(e.target.value as CreateScopeKind)}
-            style={{ maxWidth: '110px' }}
+            style={{ maxWidth: '160px' }}
           >
-            <option value="effort">effort</option>
-            <option value="feature">feature</option>
+            <option value="effort">{tr('create.scopeEffort')}</option>
+            <option value="feature">{tr('create.scopeFeature')}</option>
           </select>
           <input
             type="text"
@@ -248,7 +241,7 @@ export function CreateTicketForm({
             data-testid="create-scope-input"
             value={scopeValue}
             onChange={(e) => setScopeValue(e.target.value)}
-            placeholder={locale === 'zh' ? `可选 ${scopeKind} 目录名…` : `Optional ${scopeKind} slug…`}
+            placeholder={tr(scopeKind === 'feature' ? 'create.scopeFeaturePlaceholder' : 'create.scopeEffortPlaceholder')}
           />
         </div>
 
