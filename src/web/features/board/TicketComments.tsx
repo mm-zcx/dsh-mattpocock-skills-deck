@@ -1,11 +1,12 @@
 /**
- * src/web/features/board/TicketComments.tsx —— 工单详情评论列表、草稿绑定与即时回显提交
+ * src/web/features/board/TicketComments.tsx —— 工单详情评论列表（安全 Markdown 渲染）、草稿绑定与即时回显提交
  */
 
 import * as React from 'react'
 
 import type { WebApiClient } from '../../api/client.js'
 import type { LocaleCode } from '../../inline/shared-prefs.js'
+import { SafeMarkdown } from '../../shared/safe-markdown.js'
 import type { TranslateFn } from '../../shell/i18n.js'
 import type { SyncController } from '../../state/sync-controller.js'
 import { isStaleOrAbortedBoardResult } from './board-model.js'
@@ -52,6 +53,7 @@ export interface TicketCommentsProps {
   readonly onUpdateCommentDraft: (value: string) => void
   readonly onCommentsUpdated: (next: CommentEntry[]) => void
   readonly onError: (message: string) => void
+  readonly onOpenExternalUrl?: (url: string) => void
   readonly flashToast: (msg: string) => void
 }
 
@@ -68,9 +70,14 @@ export function TicketComments({
   onUpdateCommentDraft,
   onCommentsUpdated,
   onError,
+  onOpenExternalUrl,
   flashToast,
 }: TicketCommentsProps) {
   const [submitting, setSubmitting] = React.useState(false)
+  const rawCommentsTitle = tr('detail.commentsTitle', { n: comments.length })
+  const commentsHeading = rawCommentsTitle === 'detail.commentsTitle'
+    ? (locale === 'zh' ? `评论 (${comments.length})` : `Comments (${comments.length})`)
+    : rawCommentsTitle
 
   const handleSubmit = async () => {
     const clean = commentDraft.trim()
@@ -105,44 +112,39 @@ export function TicketComments({
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-      <strong style={{ fontSize: '12px' }}>
-        {locale === 'zh' ? `评论 (${comments.length})` : `Comments (${comments.length})`}
+    <div className="ms-detail-comments-section">
+      <strong className="ms-detail-section-title">
+        {commentsHeading}
       </strong>
 
-      <div data-testid="detail-comments-list" style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+      <div className="ms-detail-comments-list" data-testid="detail-comments-list">
         {comments.length === 0 ? (
           <span className="ms-muted-text">{tr('detail.noComments')}</span>
         ) : (
           comments.map((cmt, idx) => (
-            <div
-              key={`${idx}-${cmt.createdAt}`}
-              style={{
-                padding: '6px 8px',
-                borderRadius: '6px',
-                border: '1px solid var(--ms-border)',
-                background: 'var(--ms-bg)',
-              }}
-            >
-              <div className="ms-pixel-num" style={{ marginBottom: '2px' }}>
+            <div key={`${idx}-${cmt.createdAt}`} className="ms-comment-card">
+              <div className="ms-pixel-num ms-comment-meta">
                 @{cmt.author}{cmt.createdAt ? ` · ${cmt.createdAt.slice(0, 16)}` : ''}
               </div>
-              <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: '12px' }}>
-                {cmt.body}
-              </div>
+              <SafeMarkdown
+                md={cmt.body}
+                className="ms-comment-md"
+                onOpenExternalUrl={onOpenExternalUrl}
+              />
             </div>
           ))
         )}
       </div>
 
       <form
-        style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}
+        className="ms-comment-form"
         onSubmit={(e) => {
           e.preventDefault()
           void handleSubmit()
         }}
       >
         <textarea
+          className="ms-textarea"
           data-testid="detail-comment-input"
           rows={3}
           value={commentDraft}
@@ -154,22 +156,11 @@ export function TicketComments({
             }
           }}
           placeholder={tr('detail.cmtPlaceholder')}
-          style={{
-            width: '100%',
-            padding: '6px 8px',
-            borderRadius: '6px',
-            border: '1px solid var(--ms-card-border)',
-            background: 'var(--ms-bg)',
-            color: 'var(--ms-fg)',
-            fontFamily: 'var(--ms-font-sans)',
-            fontSize: '12px',
-            resize: 'vertical',
-          }}
         />
-        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+        <div className="ms-comment-form-actions">
           <button
             type="button"
-            className="ms-btn is-active"
+            className="ms-btn is-primary"
             data-testid="detail-comment-submit"
             disabled={submitting || !commentDraft.trim()}
             onClick={() => void handleSubmit()}

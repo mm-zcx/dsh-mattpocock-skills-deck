@@ -1,5 +1,5 @@
 /**
- * src/web/styles/board.css —— 任务板页签专属布局与容器样式
+ * src/web/styles/board.css —— 任务板页签紧凑两行筛选、全页子视图替换与卡片动作样式
  */
 
 [data-feature-tab="board"] {
@@ -9,9 +9,140 @@
   min-width: 0;
 }
 
-[data-feature-tab="board"] .ms-capsule-row {
+[data-feature-tab="board"].is-subview-open {
+  height: 100%;
+  min-height: 0;
+}
+
+.ms-board-list-stage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-10);
+  min-width: 0;
+}
+
+.ms-board-list-stage[hidden] {
+  display: none;
+}
+
+/* ── 紧凑两行筛选栏 ──────────────────────────────────────────────────── */
+.ms-board-filters {
+  padding: var(--ms-space-8) var(--ms-space-10);
+  gap: var(--ms-space-6);
+}
+
+.ms-board-filter-row1 {
+  display: flex;
   flex-wrap: wrap;
-  overflow-x: visible;
+  align-items: center;
+  gap: var(--ms-space-6);
+  min-width: 0;
+}
+
+.ms-board-search-wrap {
+  display: flex;
+  align-items: center;
+  gap: var(--ms-space-4);
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.ms-board-search-input {
+  flex: 1 1 120px;
+  min-width: 0;
+}
+
+.ms-board-clear-btn {
+  padding: 0 var(--ms-space-6);
+  font-size: var(--ms-text-xs);
+}
+
+.ms-board-row1-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ms-space-6);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ms-board-filter-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ms-space-4);
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+/* 第 2 行：单行横向滚动轨（快捷筛选 + 分隔线 + 标签） */
+.ms-board-chip-rail {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--ms-space-6);
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: var(--ms-space-2);
+}
+
+.ms-board-chip-rail::-webkit-scrollbar {
+  display: none;
+}
+
+.ms-board-quick-group,
+.ms-board-label-group {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--ms-space-4);
+  flex-shrink: 0;
+}
+
+.ms-board-rail-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--ms-border);
+  flex-shrink: 0;
+}
+
+.ms-board-quick-group .ms-capsule-chip.is-active {
+  border-color: var(--ms-spec-border);
+  background: var(--ms-spec-bg);
+  color: var(--ms-spec-fg);
+  font-weight: 600;
+}
+
+.ms-board-label-chip {
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ms-board-label-chip:hover {
+  background: var(--ms-interactive-hover);
+}
+
+.ms-board-more-labels-btn {
+  height: 22px;
+  padding: 0 var(--ms-space-6);
+  font-size: var(--ms-text-xs);
+}
+
+/* ── 任务板卡片列表 ──────────────────────────────────────────────────── */
+.ms-board-ticket-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-8);
+  min-width: 0;
+}
+
+.ms-board-card {
+  cursor: pointer;
+}
+
+.ms-board-card.is-closed {
+  opacity: 0.82;
 }
 
 [data-feature-tab="board"] .ms-pixel-card[data-container-kind="map"] {
@@ -20,4 +151,137 @@
 
 [data-feature-tab="board"] .ms-pixel-card[data-container-kind="spec"] {
   border-left: 3px solid var(--ms-spec-accent);
+}
+
+.ms-board-card-meta,
+.ms-board-card-stats {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ms-space-4);
+}
+
+.ms-board-card-title-btn {
+  border: none;
+  background: transparent;
+  color: var(--ms-card-fg);
+  text-align: left;
+  padding: 0;
+  font-family: var(--ms-font-sans);
+  cursor: pointer;
+}
+
+.ms-board-card-title-btn .ms-pixel-card-title {
+  margin: 0;
+}
+
+.ms-board-card-title-btn:hover .ms-pixel-card-title {
+  color: var(--ms-spec-fg);
+}
+
+.ms-board-card-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ms-space-4);
+}
+
+.ms-board-card-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ms-space-6);
+  margin-top: var(--ms-space-2);
+}
+
+.ms-pixel-badge.is-muted-state {
+  opacity: 0.72;
+}
+
+/* ── 全页新建工单与标签配色子视图 ────────────────────────────────────── */
+.ms-board-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-10);
+}
+
+.ms-board-form-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ms-space-4);
+}
+
+.ms-board-scope-select {
+  max-width: 168px;
+}
+
+.ms-board-inline-alert {
+  padding: var(--ms-space-6) var(--ms-space-10);
+}
+
+.ms-board-status-line {
+  margin: 0;
+}
+
+.ms-board-not-found {
+  gap: var(--ms-space-6);
+}
+
+.ms-label-colors-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-6);
+}
+
+.ms-label-color-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ms-space-6);
+  padding: var(--ms-space-6) var(--ms-space-8);
+  border-radius: var(--ms-radius-sm);
+  border: 1px solid var(--ms-border);
+  background: var(--ms-bg);
+}
+
+.ms-label-color-row.is-dirty {
+  border-color: var(--ms-spec-border);
+}
+
+.ms-label-color-row.is-invalid {
+  border-color: var(--ms-danger-border);
+}
+
+.ms-label-color-info {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-2);
+  min-width: 100px;
+  flex: 1 1 120px;
+}
+
+.ms-label-color-preview {
+  align-self: flex-start;
+}
+
+.ms-label-color-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ms-space-4);
+}
+
+.ms-color-swatch {
+  width: 28px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.ms-color-hex-input {
+  width: 92px;
+  flex: none;
+  font-family: var(--ms-font-mono);
 }

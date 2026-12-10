@@ -1,8 +1,8 @@
 /**
  * src/web/features/board/index.tsx —— 原生模块化任务板页签入口
  *
- * 组装多维筛选、快照列表投影、单票详情评论与状态调整、新建工单向导、
- * 基于 YAML 真源的智能体动作送达以及工作区标签配色抽屉。
+ * 组装多维筛选、快照列表投影、单票详情评论与状态调整、全页新建工单向导、
+ * 基于 YAML 真源的智能体动作送达以及全页标签配色子视图，并记忆列表滚动位置。
  */
 
 import * as React from 'react'
@@ -38,6 +38,10 @@ export function BoardFeature({
   const bucket = useClientStore(store, (s) => store.getWorkspaceBucket(activeCwd))
   const draft = useClientStore(store, (s) => store.getWorkspaceDraft(activeCwd))
 
+  const rootRef = React.useRef<HTMLElement | null>(null)
+  const savedScrollTopRef = React.useRef<number>(0)
+  const prevOverlayOpenRef = React.useRef<boolean>(false)
+
   const [showCreate, setShowCreate] = React.useState(false)
   const [showLabelColors, setShowLabelColors] = React.useState(false)
   const [lastSelected, setLastSelected] = React.useState<{ readonly cwd: string; readonly key: string; readonly item: BoardItem } | null>(null)
@@ -45,6 +49,7 @@ export function BoardFeature({
   React.useEffect(() => {
     setShowCreate(false)
     setShowLabelColors(false)
+    savedScrollTopRef.current = 0
   }, [activeCwd])
 
   const projection = React.useMemo(() => projectBoardItems(bucket), [bucket])
@@ -78,6 +83,32 @@ export function BoardFeature({
       : null
   )
 
+  const subViewOpen = showCreate || showLabelColors
+  const overlayOpen = subViewOpen || Boolean(selectedItem)
+
+  const getMainScrollContainer = React.useCallback((): HTMLElement | null => {
+    const root = rootRef.current
+    if (!root || typeof root.closest !== 'function') return null
+    return root.closest('.ms-main') as HTMLElement | null
+  }, [])
+
+  const captureListScroll = React.useCallback(() => {
+    const mainEl = getMainScrollContainer()
+    if (mainEl && typeof mainEl.scrollTop === 'number') {
+      savedScrollTopRef.current = mainEl.scrollTop
+    }
+  }, [getMainScrollContainer])
+
+  React.useEffect(() => {
+    const mainEl = getMainScrollContainer()
+    if (overlayOpen && !prevOverlayOpenRef.current) {
+      if (mainEl) mainEl.scrollTop = 0
+    } else if (!overlayOpen && prevOverlayOpenRef.current) {
+      if (mainEl) mainEl.scrollTop = savedScrollTopRef.current
+    }
+    prevOverlayOpenRef.current = overlayOpen
+  }, [getMainScrollContainer, overlayOpen])
+
   const updateDraft = React.useCallback(
     (patch: Partial<WorkspaceDraftState>) => {
       if (!activeCwd) return
@@ -88,10 +119,11 @@ export function BoardFeature({
 
   const handleSelectTicket = React.useCallback(
     (item: BoardItem) => {
+      captureListScroll()
       const sameKeyCount = projection.items.filter((x) => x.key === item.key).length
       updateDraft({ selectedTicketKey: sameKeyCount > 1 ? item.id : item.key })
     },
-    [projection.items, updateDraft],
+    [captureListScroll, projection.items, updateDraft],
   )
 
   const handleClearFilters = React.useCallback(() => {
@@ -114,21 +146,34 @@ export function BoardFeature({
     [activeCwd, navigateTab, store],
   )
 
+  const handleOpenCreate = React.useCallback(() => {
+    if (!overlayOpen) captureListScroll()
+    setShowLabelColors(false)
+    setShowCreate(true)
+  }, [captureListScroll, overlayOpen])
+
+  const handleOpenLabelColors = React.useCallback(() => {
+    if (!overlayOpen) captureListScroll()
+    setShowCreate(false)
+    setShowLabelColors(true)
+  }, [captureListScroll, overlayOpen])
+
   const hasSnapshot = Boolean(bucket && bucket.snapshot)
   const isLoading = bucket?.syncState === 'loading'
 
   return (
     <section
+      ref={rootRef}
+      className={`ms-board-root${overlayOpen ? ' is-subview-open' : ''}`}
       data-feature-tab="board"
-      style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}
     >
       {bucket?.lastError && (
-        <div className="ms-error-card" role="alert" style={{ padding: '8px 10px' }}>
+        <div className="ms-error-card ms-board-inline-alert" role="alert">
           {bucket.lastError}
         </div>
       )}
 
-      {selectedItem ? (
+      {selectedItem && (
         <TicketDetail
           item={selectedItem}
           activeCwd={activeCwd}
@@ -145,95 +190,86 @@ export function BoardFeature({
           onDeliverPrompt={deliverPrompt}
           flashToast={flashToast}
         />
-      ) : (
-        <>
-          <BoardFilters
-            locale={locale}
-            tr={tr}
-            backendId={bucket?.backendId ?? null}
-            rev={bucket?.rev ?? 0}
-            refreshing={isLoading}
-            draft={draft}
-            counts={counts}
-            availableLabels={projection.availableLabels}
-            colorByLabelLower={projection.colorByLabelLower}
-            onUpdateDraft={updateDraft}
-            onRefresh={() => void sync.refreshCurrent(true)}
-            onOpenCreate={() => {
-              setShowLabelColors(false)
-              setShowCreate((v) => !v)
-            }}
-            onOpenLabelColors={() => {
-              setShowCreate(false)
-              setShowLabelColors((v) => !v)
-            }}
-          />
-
-          {showCreate && (
-            <CreateTicketForm
-              activeCwd={activeCwd}
-              api={api}
-              sync={sync}
-              locale={locale}
-              tr={tr}
-              availableLabels={projection.availableLabels}
-              containers={projection.containers}
-              onCancel={() => setShowCreate(false)}
-              onCreated={() => setShowCreate(false)}
-              flashToast={flashToast}
-            />
-          )}
-
-          {showLabelColors && (
-            <LabelColorsDrawer
-              activeCwd={activeCwd}
-              api={api}
-              store={store}
-              tr={tr}
-              onClose={() => setShowLabelColors(false)}
-              flashToast={flashToast}
-            />
-          )}
-
-          {draft.selectedTicketKey && hasSnapshot && !isLoading && (
-            <div className="ms-pixel-card" style={{ gap: '6px' }}>
-              <span className="ms-muted-text" style={{ margin: 0 }}>
-                {locale === 'zh'
-                  ? `未在当前快照中找到工单 #${draft.selectedTicketKey}。`
-                  : `Ticket #${draft.selectedTicketKey} is not in the current snapshot.`}
-              </span>
-              <div>
-                <button
-                  type="button"
-                  className="ms-btn"
-                  data-testid="detail-back-btn"
-                  onClick={() => updateDraft({ selectedTicketKey: null })}
-                >
-                  ← {tr('list.back')}
-                </button>
-              </div>
-            </div>
-          )}
-
-          <BoardList
-            items={filteredItems}
-            hasSnapshot={hasSnapshot}
-            loading={isLoading}
-            locale={locale}
-            tr={tr}
-            renderPrompt={renderPrompt}
-            activeCwd={activeCwd}
-            onSelectTicket={handleSelectTicket}
-            onDeliverPrompt={deliverPrompt}
-            onOpenMapV2={handleOpenMapV2}
-            onOpenCreate={() => {
-              setShowLabelColors(false)
-              setShowCreate(true)
-            }}
-            onClearFilters={handleClearFilters}
-          />
-        </>
       )}
+
+      {!selectedItem && showCreate && (
+        <CreateTicketForm
+          activeCwd={activeCwd}
+          api={api}
+          sync={sync}
+          locale={locale}
+          tr={tr}
+          availableLabels={projection.availableLabels}
+          containers={projection.containers}
+          onCancel={() => setShowCreate(false)}
+          onCreated={() => setShowCreate(false)}
+          flashToast={flashToast}
+        />
+      )}
+
+      {!selectedItem && showLabelColors && (
+        <LabelColorsDrawer
+          activeCwd={activeCwd}
+          api={api}
+          store={store}
+          tr={tr}
+          onClose={() => setShowLabelColors(false)}
+          flashToast={flashToast}
+        />
+      )}
+
+      <div className="ms-board-list-stage" hidden={overlayOpen}>
+        <BoardFilters
+          locale={locale}
+          tr={tr}
+          backendId={bucket?.backendId ?? null}
+          rev={bucket?.rev ?? 0}
+          refreshing={isLoading}
+          draft={draft}
+          counts={counts}
+          availableLabels={projection.availableLabels}
+          colorByLabelLower={projection.colorByLabelLower}
+          onUpdateDraft={updateDraft}
+          onRefresh={() => void sync.refreshCurrent(true)}
+          onOpenCreate={handleOpenCreate}
+          onOpenLabelColors={handleOpenLabelColors}
+        />
+
+        {draft.selectedTicketKey && !selectedItem && hasSnapshot && !isLoading && (
+          <div className="ms-pixel-card ms-board-not-found">
+            <span className="ms-muted-text ms-board-status-line">
+              {locale === 'zh'
+                ? `未在当前快照中找到工单 #${draft.selectedTicketKey}。`
+                : `Ticket #${draft.selectedTicketKey} is not in the current snapshot.`}
+            </span>
+            <div>
+              <button
+                type="button"
+                className="ms-btn"
+                data-testid="detail-back-btn"
+                onClick={() => updateDraft({ selectedTicketKey: null })}
+              >
+                ← {tr('list.back')}
+              </button>
+            </div>
+          </div>
+        )}
+
+        <BoardList
+          items={filteredItems}
+          hasSnapshot={hasSnapshot}
+          loading={isLoading}
+          locale={locale}
+          tr={tr}
+          renderPrompt={renderPrompt}
+          activeCwd={activeCwd}
+          onSelectTicket={handleSelectTicket}
+          onDeliverPrompt={deliverPrompt}
+          onOpenMapV2={handleOpenMapV2}
+          onOpenCreate={handleOpenCreate}
+          onClearFilters={handleClearFilters}
+        />
+      </div>
     </section>
   )
 }

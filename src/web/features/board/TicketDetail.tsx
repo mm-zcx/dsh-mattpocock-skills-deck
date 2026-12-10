@@ -1,11 +1,13 @@
 /**
- * src/web/features/board/TicketDetail.tsx —— 单票详情视图、状态切换、标签调整与动作送达
+ * src/web/features/board/TicketDetail.tsx —— 单票详情视图（统一 DetailShell + SafeMarkdown + 状态/标签/动作闭环）
  */
 
 import * as React from 'react'
 
 import type { WebApiClient } from '../../api/client.js'
 import type { LocaleCode } from '../../inline/shared-prefs.js'
+import { DetailShell } from '../../shared/DetailShell.js'
+import { SafeMarkdown } from '../../shared/safe-markdown.js'
 import type { DeliverPromptOptions } from '../../shell/feature-props.js'
 import type { RenderPromptFn, TranslateFn } from '../../shell/i18n.js'
 import type { PromptDeliveryOutcome, SidecarHostBridge } from '../../shell/sidecar-host.js'
@@ -14,7 +16,6 @@ import { TicketComments, normalizeComments, type CommentEntry } from './TicketCo
 import {
   TRIAGE_STATE_LABELS,
   buildTicketPromptActions,
-  contrastTextForHex,
   isStaleOrAbortedBoardResult,
   scopeForItem,
   type BoardItem,
@@ -38,7 +39,11 @@ export interface TicketDetailProps {
   readonly flashToast: (msg: string) => void
 }
 
-function normalizeDetailLabels(raw: unknown, palette: Readonly<Record<string, string>>, fallback: readonly BoardLabelInfo[]): readonly BoardLabelInfo[] {
+function normalizeDetailLabels(
+  raw: unknown,
+  palette: Readonly<Record<string, string>>,
+  fallback: readonly BoardLabelInfo[],
+): readonly BoardLabelInfo[] {
   const list = Array.isArray(raw)
     ? raw
     : (raw && typeof raw === 'object' && Array.isArray((raw as { nodes?: unknown[] }).nodes)
@@ -53,7 +58,12 @@ function normalizeDetailLabels(raw: unknown, palette: Readonly<Record<string, st
     } else if (l && typeof l === 'object' && typeof (l as { name?: unknown }).name === 'string') {
       const rec = l as { name: string; color?: string }
       const name = rec.name.trim()
-      if (name) out.push({ name, color: (rec.color && rec.color.replace(/^#/, '').toLowerCase()) || palette[name.toLowerCase()] || '' })
+      if (name) {
+        out.push({
+          name,
+          color: (rec.color && rec.color.replace(/^#/, '').toLowerCase()) || palette[name.toLowerCase()] || '',
+        })
+      }
     }
   }
   return out
@@ -162,131 +172,233 @@ export function TicketDetail({
     void applyPatch({ addLabels: [clean] }, locale === 'zh' ? `已添加标签：${clean}` : `Added label: ${clean}`)
   }
 
+  const handleOpenExternal = React.useCallback((url: string) => {
+    host.openExternal(url)
+  }, [host])
+
   const semanticTitle = `[#${item.key}] ${titleText}`
   const isRemoteUrl = /^https?:\/\//i.test(urlText)
 
   return (
-    <section
-      className="ms-pixel-card"
-      data-testid="ticket-detail"
-      data-ticket-key={item.key}
-      style={{
-        gap: '10px',
-        borderColor: item.kind === 'map' ? 'var(--ms-map-purple)' : item.kind === 'spec' ? 'var(--ms-spec-blue)' : 'var(--ms-card-border)',
-      }}
-    >
-      <div className="ms-pixel-card-hd">
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-          <button type="button" className="ms-btn" data-testid="detail-back-btn" onClick={onCloseDetail}>
-            ← {tr('list.back')}
-          </button>
-          <span className={`ms-pixel-badge ${item.kind === 'map' ? 'is-map' : item.kind === 'spec' ? 'is-spec' : ''}`}>#{item.key}</span>
+    <DetailShell
+      as="section"
+      className="ms-ticket-detail"
+      testId="ticket-detail"
+      ticketKey={item.key}
+      containerKind={item.kind}
+      ariaLabel={semanticTitle}
+      backTestId="detail-back-btn"
+      backLabel={`← ${tr('list.back')}`}
+      onBack={onCloseDetail}
+      headerLeading={
+        <>
+          <span className={`ms-pixel-badge ${item.kind === 'map' ? 'is-map' : item.kind === 'spec' ? 'is-spec' : ''}`}>
+            #{item.key}
+          </span>
           {item.effortId && <span className="ms-pixel-chip">{item.effortId}</span>}
           <span className={`ms-pixel-badge ${currentState === 'open' ? 'is-ready' : ''}`}>
             {currentState === 'closed' ? tr('card.closedSeal') : tr('card.openState')}
           </span>
-        </div>
-
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
+        </>
+      }
+      headerTrailing={
+        <>
           <button
-            type="button" className="ms-btn" data-testid="detail-toggle-state-btn" disabled={patching}
-            onClick={() => void applyPatch(currentState === 'closed' ? { status: 'open' } : { close: true }, currentState === 'closed' ? (locale === 'zh' ? `已重开 #${item.key}` : `Reopened #${item.key}`) : (locale === 'zh' ? `已关闭 #${item.key}` : `Closed #${item.key}`))}
+            type="button"
+            className="ms-btn"
+            data-testid="detail-toggle-state-btn"
+            disabled={patching}
+            onClick={() => void applyPatch(
+              currentState === 'closed' ? { status: 'open' } : { close: true },
+              currentState === 'closed'
+                ? (locale === 'zh' ? `已重开 #${item.key}` : `Reopened #${item.key}`)
+                : (locale === 'zh' ? `已关闭 #${item.key}` : `Closed #${item.key}`),
+            )}
           >
-            {currentState === 'closed' ? (locale === 'zh' ? '重开' : 'Reopen') : (locale === 'zh' ? '关闭' : 'Close')}
+            {currentState === 'closed' ? tr('detail.reopenBtn') : tr('detail.closeBtn')}
           </button>
           {urlText && (
-            <button type="button" className="ms-btn" data-testid="detail-open-source-btn" onClick={() => { if (isRemoteUrl) host.openExternal(urlText); else host.openFile(urlText) }}>
+            <button
+              type="button"
+              className="ms-btn is-ghost"
+              data-testid="detail-open-source-btn"
+              onClick={() => {
+                if (isRemoteUrl) host.openExternal(urlText)
+                else host.openFile(urlText)
+              }}
+            >
               {tr('detail.viewOnTracker')}
             </button>
           )}
+        </>
+      }
+    >
+      <h3 className="ms-detail-title" data-testid="detail-title">
+        {titleText}
+      </h3>
+
+      {errorMsg && (
+        <div className="ms-error-card ms-board-inline-alert" role="alert">
+          {errorMsg}
         </div>
-      </div>
-
-      <h3 className="ms-pixel-card-title" data-testid="detail-title" style={{ fontSize: '14px' }}>{titleText}</h3>
-
-      {errorMsg && <div className="ms-error-card" role="alert" style={{ padding: '8px 10px' }}>{errorMsg}</div>}
+      )}
 
       {item.blockedBy.length > 0 && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', alignItems: 'center' }} data-testid="detail-blocked-by">
+        <div className="ms-detail-blocked-row" data-testid="detail-blocked-by">
           <span className="ms-pixel-num">{tr('detail.blockedPrefix')}</span>
           {item.blockedBy.map((b) => (
-            <span key={b.key} className={`ms-pixel-chip ${b.state === 'closed' ? '' : 'is-triage'}`}>
+            <span key={b.key} className={`ms-pixel-chip ${b.state === 'closed' ? '' : 'is-blocked'}`}>
               #{b.key}{b.title ? ` ${b.title}` : ''}{b.state ? ` (${b.state})` : ''}
             </span>
           ))}
         </div>
       )}
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', alignItems: 'center' }}>
-          {currentLabels.map((lbl) => (
-            <span key={lbl.name} className="ms-pixel-chip" data-testid={`detail-label-${lbl.name}`} style={lbl.color ? { background: `#${lbl.color}`, borderColor: `#${lbl.color}`, color: contrastTextForHex(lbl.color) } : undefined}>
-              <span>{lbl.name}</span>
-              <button
-                type="button" aria-label={tr('list.filterRemoveAria', { name: lbl.name })} data-testid={`detail-remove-label-${lbl.name}`} disabled={patching}
-                onClick={() => void applyPatch({ removeLabels: [lbl.name] }, locale === 'zh' ? `已移除标签：${lbl.name}` : `Removed label: ${lbl.name}`)}
-                style={{ border: 'none', background: 'transparent', color: 'inherit', cursor: 'pointer', padding: '0 2px', fontWeight: 700 }}
-              >×</button>
-            </span>
-          ))}
-        </div>
-
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }} data-testid="detail-triage-switcher">
-          {TRIAGE_STATE_LABELS.map((triageLabel) => {
-            const active = currentLabelLowers.includes(triageLabel)
-            return (
-              <button
-                key={triageLabel} type="button" className={`ms-btn ${active ? 'is-active' : ''}`} data-testid={`detail-triage-${triageLabel}`} disabled={patching || active}
-                onClick={() => void applyPatch({ addLabels: [triageLabel] }, locale === 'zh' ? `状态标签已切换为 ${triageLabel}` : `Triage set to ${triageLabel}`)}
-              >{triageLabel}</button>
-            )
-          })}
-        </div>
-
-        <form style={{ display: 'flex', gap: '4px', alignItems: 'center' }} onSubmit={(e) => { e.preventDefault(); handleAddCustomLabel() }}>
-          <input type="text" className="ms-path-input" data-testid="detail-add-label-input" value={newLabelInput} onChange={(e) => setNewLabelInput(e.target.value)} placeholder={locale === 'zh' ? '添加标签…' : 'Add label…'} />
-          <button type="button" className="ms-btn" data-testid="detail-add-label-btn" disabled={patching || !newLabelInput.trim()} onClick={handleAddCustomLabel}>
-            + {locale === 'zh' ? '标签' : 'Label'}
-          </button>
-        </form>
+      <div className="ms-detail-body-card" data-testid="detail-body">
+        {loading && !detailTicket ? (
+          <span className="ms-muted-text">{tr('list.loading')}</span>
+        ) : bodyText.trim() ? (
+          <SafeMarkdown md={bodyText} onOpenExternalUrl={handleOpenExternal} />
+        ) : (
+          <span className="ms-muted-text">{tr('detail.noBody')}</span>
+        )}
       </div>
 
       {primaryAction && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }} data-testid="detail-actions">
-          <button type="button" className="ms-btn is-active" data-testid="detail-action-auto" onClick={() => void onDeliverPrompt(primaryAction.prompt, { mode: 'auto', label: `[#${item.key}] ${primaryAction.label}`, title: semanticTitle, cwd: activeCwd })}>
+        <div className="ms-detail-actions-bar" data-testid="detail-actions">
+          <button
+            type="button"
+            className="ms-btn is-primary"
+            data-testid="detail-action-auto"
+            onClick={() => void onDeliverPrompt(primaryAction.prompt, { mode: 'auto', label: `[#${item.key}] ${primaryAction.label}`, title: semanticTitle, cwd: activeCwd })}
+          >
             {primaryAction.label}
           </button>
-          <button type="button" className="ms-btn" data-testid="detail-action-context" onClick={() => void onDeliverPrompt(primaryAction.prompt, { mode: 'context', label: `[#${item.key}] ${primaryAction.label}`, title: semanticTitle, cwd: activeCwd })}>
-            {locale === 'zh' ? '附上下文' : 'Context'}
+          <button
+            type="button"
+            className="ms-btn"
+            data-testid="detail-action-context"
+            onClick={() => void onDeliverPrompt(primaryAction.prompt, { mode: 'context', label: `[#${item.key}] ${primaryAction.label}`, title: semanticTitle, cwd: activeCwd })}
+          >
+            {tr('card.context')}
           </button>
-          <button type="button" className="ms-btn" data-testid="detail-action-new-session" onClick={() => void onDeliverPrompt(primaryAction.prompt, { mode: 'new-session', label: `[#${item.key}] ${primaryAction.label}`, title: semanticTitle, cwd: activeCwd })}>
+          <button
+            type="button"
+            className="ms-btn"
+            data-testid="detail-action-new-session"
+            onClick={() => void onDeliverPrompt(primaryAction.prompt, { mode: 'new-session', label: `[#${item.key}] ${primaryAction.label}`, title: semanticTitle, cwd: activeCwd })}
+          >
             {tr('card.newSession')}
           </button>
           {actions.slice(1).map((act) => (
-            <button key={act.id} type="button" className="ms-btn" data-testid={`detail-action-extra-${act.id}`} onClick={() => void onDeliverPrompt(act.prompt, { mode: 'auto', label: `[#${item.key}] ${act.label}`, title: semanticTitle, cwd: activeCwd })}>
+            <button
+              key={act.id}
+              type="button"
+              className="ms-btn is-ghost"
+              data-testid={`detail-action-extra-${act.id}`}
+              onClick={() => void onDeliverPrompt(act.prompt, { mode: 'auto', label: `[#${item.key}] ${act.label}`, title: semanticTitle, cwd: activeCwd })}
+            >
               {act.label}
             </button>
           ))}
         </div>
       )}
 
-      <div data-testid="detail-body" style={{ padding: '8px 10px', borderRadius: '6px', border: '1px solid var(--ms-border)', background: 'var(--ms-bg)' }}>
-        {loading && !detailTicket ? (
-          <span className="ms-muted-text">{tr('list.loading')}</span>
-        ) : bodyText.trim() ? (
-          <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: 'var(--ms-font-sans)', fontSize: '12px', lineHeight: 1.5 }}>
-            {bodyText}
-          </pre>
-        ) : (
-          <span className="ms-muted-text">{tr('detail.noBody')}</span>
+      <div className="ms-detail-labels-panel">
+        {currentLabels.length > 0 && (
+          <div className="ms-detail-label-chips">
+            {currentLabels.map((lbl) => (
+              <span key={lbl.name} className="ms-pixel-chip" data-testid={`detail-label-${lbl.name}`}>
+                {lbl.color && (
+                  <span
+                    className="ms-label-dot"
+                    aria-hidden="true"
+                    style={{ background: `#${lbl.color}` }}
+                  />
+                )}
+                <span>{lbl.name}</span>
+                <button
+                  type="button"
+                  className="ms-chip-remove-btn"
+                  aria-label={tr('list.filterRemoveAria', { name: lbl.name })}
+                  data-testid={`detail-remove-label-${lbl.name}`}
+                  disabled={patching}
+                  onClick={() => void applyPatch(
+                    { removeLabels: [lbl.name] },
+                    locale === 'zh' ? `已移除标签：${lbl.name}` : `Removed label: ${lbl.name}`,
+                  )}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
         )}
+
+        <div className="ms-detail-triage-switcher" data-testid="detail-triage-switcher">
+          {TRIAGE_STATE_LABELS.map((triageLabel) => {
+            const active = currentLabelLowers.includes(triageLabel)
+            return (
+              <button
+                key={triageLabel}
+                type="button"
+                className={`ms-btn ${active ? 'is-active' : 'is-ghost'}`}
+                data-testid={`detail-triage-${triageLabel}`}
+                disabled={patching || active}
+                onClick={() => void applyPatch(
+                  { addLabels: [triageLabel] },
+                  locale === 'zh' ? `状态标签已切换为 ${triageLabel}` : `Triage set to ${triageLabel}`,
+                )}
+              >
+                {triageLabel}
+              </button>
+            )
+          })}
+        </div>
+
+        <form
+          className="ms-detail-add-label-form"
+          onSubmit={(e) => {
+            e.preventDefault()
+            handleAddCustomLabel()
+          }}
+        >
+          <input
+            type="text"
+            className="ms-path-input"
+            data-testid="detail-add-label-input"
+            value={newLabelInput}
+            onChange={(e) => setNewLabelInput(e.target.value)}
+            placeholder={tr('detail.addLabelPlaceholder')}
+          />
+          <button
+            type="button"
+            className="ms-btn"
+            data-testid="detail-add-label-btn"
+            disabled={patching || !newLabelInput.trim()}
+            onClick={handleAddCustomLabel}
+          >
+            + {tr('detail.addLabelBtn')}
+          </button>
+        </form>
       </div>
 
       <TicketComments
-        activeCwd={activeCwd} ticketKey={item.key} scope={scope} api={api} sync={sync} locale={locale} tr={tr}
-        comments={comments} commentDraft={commentDraft} onUpdateCommentDraft={onUpdateCommentDraft}
-        onCommentsUpdated={setComments} onError={setErrorMsg} flashToast={flashToast}
+        activeCwd={activeCwd}
+        ticketKey={item.key}
+        scope={scope}
+        api={api}
+        sync={sync}
+        locale={locale}
+        tr={tr}
+        comments={comments}
+        commentDraft={commentDraft}
+        onUpdateCommentDraft={onUpdateCommentDraft}
+        onCommentsUpdated={setComments}
+        onError={setErrorMsg}
+        onOpenExternalUrl={handleOpenExternal}
+        flashToast={flashToast}
       />
-    </section>
+    </DetailShell>
   )
 }

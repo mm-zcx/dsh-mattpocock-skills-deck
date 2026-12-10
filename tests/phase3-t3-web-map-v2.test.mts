@@ -1138,7 +1138,8 @@ describe('阶段三 #03：原生探索地图 V2 像素卡片墙、规格容器�
       React.act,
       '切换至规格容器后应展示 data-container-kind=spec 与 2 张实施票',
     )
-    assert.equal(specHeader.style.getPropertyValue('border-color'), 'var(--ms-spec-blue, #1D4ED8)')
+    assert.equal(specHeader.getAttribute('data-container-kind'), 'spec')
+    assert.equal(specHeader.className.includes('is-spec'), true, '规格容器头部应由双模语义类 is-spec 与 [data-container-kind="spec"] 驱动')
     assert.equal(rootEl.querySelector('[data-testid="map-v2-count-total"]')?.textContent.includes('2'), true)
 
     // 切换至 65 张子票的探索地图
@@ -1160,7 +1161,8 @@ describe('阶段三 #03：原生探索地图 V2 像素卡片墙、规格容器�
       React.act,
       '65 张子票大地图应完成两阶段加载并渲染全部 65 张卡片',
     )
-    assert.equal(mapHeader.style.getPropertyValue('border-color'), 'var(--ms-map-purple, #c084fc)')
+    assert.equal(mapHeader.getAttribute('data-container-kind'), 'map')
+    assert.equal(mapHeader.className.includes('is-map'), true, '探索地图头部应由双模语义类 is-map 与 [data-container-kind="map"] 驱动')
 
     const bigMapCalls = mapDetailCalls.slice(callsBeforeBigMap)
     assert.equal(bigMapCalls[0]?.mode, 'projection', '切换容器首跳应先发 mode=projection')

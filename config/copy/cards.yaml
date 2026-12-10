@@ -35,6 +35,10 @@ zh:
   card.newSession: 新会话
   card.copyLink: 复制链接
   card.openLink: 打开链接
+  card.moreActions: 更多操作
+  card.context: 附上下文
+  card.detail: 详情
+  card.cardWall: 卡片墙
   card.execute: 执行
   card.updated: 更新 {n}
   card.lastUpdate: 最近更新 {n}（{d}）
@@ -92,6 +96,10 @@ en:
   card.newSession: New session
   card.copyLink: Copy link
   card.openLink: Open link
+  card.moreActions: More actions
+  card.context: Context
+  card.detail: Details
+  card.cardWall: Card wall
   card.execute: Execute
   card.updated: Updated {n}
   card.lastUpdate: Last update {n} ({d})

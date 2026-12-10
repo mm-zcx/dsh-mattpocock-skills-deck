@@ -121,16 +121,28 @@ function buildAndRender(tickets: any[], kind?: 'map' | 'spec') {
     'D2 被阻塞票画阻塞封条并指向阻塞者 #1')
 }
 
-// ---- E 组：头部编号徽章 #目录/编号 与 地图紫 / 规格蓝 身份色分流 ----
+// ---- E 组：头部编号徽章 #目录/编号 与 地图紫 / 规格蓝 双模语义身份色分流 ----
 {
   const { headerHtml: mapHtml } = buildAndRender([openTicket()], 'map')
   const { headerHtml: specHtml } = buildAndRender([openTicket()], 'spec')
+  const tokensCss = fs.readFileSync(path.join(ROOT, 'src/web/styles/tokens.css'), 'utf8')
+  const mapV2Css = fs.readFileSync(path.join(ROOT, 'src/web/styles/map-v2.css'), 'utf8')
   check(mapHtml.includes('data-testid="map-v2-badge-key"') && mapHtml.includes('#default/1228'),
     'E1/E2 头部编号徽章显示 #目录/编号 (#default/1228)')
-  check(mapHtml.includes('data-container-kind="map"') && mapHtml.includes('#c084fc'),
-    'E3 探索地图使用探索紫 #c084fc')
-  check(specHtml.includes('data-container-kind="spec"') && specHtml.includes('#1D4ED8'),
-    'E3b 规格容器使用规格蓝 #1D4ED8')
+  check(
+    mapHtml.includes('data-container-kind="map"')
+      && mapHtml.includes('is-map')
+      && tokensCss.includes('--ms-map-purple: #c084fc')
+      && mapV2Css.includes('var(--ms-map-border)'),
+    'E3 探索地图由双模语义令牌与探索紫基准常量 #c084fc 驱动',
+  )
+  check(
+    specHtml.includes('data-container-kind="spec"')
+      && specHtml.includes('is-spec')
+      && tokensCss.includes('--ms-spec-blue: #1D4ED8')
+      && mapV2Css.includes('var(--ms-spec-border)'),
+    'E3b 规格容器由双模语义令牌与规格蓝基准常量 #1D4ED8 驱动',
+  )
   check(mapHtml.includes('地图'), 'E5 头部显示地图标题')
 }
 

@@ -1,5 +1,5 @@
 /**
- * src/web/features/board/BoardFilters.tsx —— 任务板顶区工具条、快捷筛选胶囊、状态、多选标签与关键字检索
+ * src/web/features/board/BoardFilters.tsx —— 紧凑两行任务板筛选栏（搜索/状态/动作 + 单行横滑快捷与标签轨）
  */
 
 import * as React from 'react'
@@ -32,7 +32,6 @@ export interface BoardFiltersProps {
 const COMPACT_LABELS_LIMIT = 8
 
 export function BoardFilters({
-  locale,
   tr,
   backendId,
   rev,
@@ -85,7 +84,7 @@ export function BoardFilters({
   ]
 
   const stateOptions: ReadonlyArray<{ readonly id: TicketFilterState; readonly label: string; readonly count: number }> = [
-    { id: 'open', label: locale === 'zh' ? '开放' : 'Open', count: counts.open },
+    { id: 'open', label: tr('board.stateOpen'), count: counts.open },
     { id: 'closed', label: tr('list.state.closed'), count: counts.closed },
     { id: 'all', label: tr('list.state.all'), count: counts.total },
   ]
@@ -94,165 +93,157 @@ export function BoardFilters({
     ? availableLabels
     : availableLabels.slice(0, COMPACT_LABELS_LIMIT)
 
+  const refreshTooltip = `${tr('nav.refreshTip')} · ${backendId || tr('panel.noRepo')} · rev:${rev}`
+
   return (
     <div
-      className="ms-pixel-card"
+      className="ms-pixel-card ms-board-filters"
       data-testid="board-filters"
-      style={{ gap: '8px', padding: '8px 10px' }}
+      data-rev={String(rev)}
+      data-backend-id={backendId ?? ''}
     >
-      <div className="ms-pixel-card-hd">
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-          <span className="ms-pixel-badge is-spec">
-            {backendId || tr('panel.noRepo')}
-          </span>
-          <span className="ms-pixel-num" data-testid="board-rev">
-            rev:{rev}
-          </span>
-        </div>
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            className="ms-btn is-active"
-            data-testid="board-open-create-btn"
-            onClick={onOpenCreate}
-          >
-            + {locale === 'zh' ? '新建' : 'New'}
-          </button>
-          <button
-            type="button"
-            className="ms-btn"
-            data-testid="board-open-label-colors-btn"
-            onClick={onOpenLabelColors}
-            title={tr('lc.entryTip')}
-          >
-            {tr('lc.title')}
-          </button>
-          <button
-            type="button"
-            className="ms-btn"
-            data-testid="board-refresh-btn"
-            disabled={refreshing}
-            onClick={onRefresh}
-            title={tr('nav.refreshTip')}
-          >
-            {refreshing ? tr('list.refreshing') : tr('nav.refresh')}
-          </button>
-        </div>
-      </div>
+      <span className="ms-sr-only" data-testid="board-rev">
+        rev:{rev}
+      </span>
 
-      <div className="ms-capsule-row" data-testid="board-quick-filters">
-        {quickCapsules.map((cap) => {
-          const active = draft.quickFilter === cap.id
-          return (
-            <button
-              key={cap.id}
-              type="button"
-              className={`ms-capsule-chip ${cap.cls}`}
-              aria-pressed={active}
-              data-testid={`quick-filter-${cap.id}`}
-              style={active ? { borderColor: 'var(--ms-primary)', background: 'var(--ms-interactive-active)' } : undefined}
-              onClick={() => onUpdateDraft({ quickFilter: cap.id })}
-            >
-              <span>{cap.label}</span>
-              <strong>{cap.count}</strong>
-            </button>
-          )
-        })}
-      </div>
-
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px' }}>
-        <div style={{ display: 'inline-flex', gap: '4px', flexWrap: 'wrap' }}>
-          {stateOptions.map((opt) => {
-            const active = draft.filterState === opt.id
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                className={`ms-btn ${active ? 'is-active' : ''}`}
-                aria-pressed={active}
-                data-testid={`state-filter-${opt.id}`}
-                onClick={() => onUpdateDraft({ filterState: opt.id })}
-              >
-                {opt.label} ({opt.count})
-              </button>
-            )
-          })}
-        </div>
-
-        <input
-          type="text"
-          className="ms-path-input"
-          data-testid="board-search-input"
-          aria-label={locale === 'zh' ? '搜索工单' : 'Search tickets'}
-          value={draft.searchQuery}
-          onChange={(e) => onUpdateDraft({ searchQuery: e.target.value })}
-          placeholder={locale === 'zh' ? '按编号、标题或标签搜索…' : 'Search #key, title, or label…'}
-        />
-
-        {hasActiveFilters && (
-          <button
-            type="button"
-            className="ms-btn"
-            data-testid="board-clear-filters-btn"
-            onClick={clearAllFilters}
-          >
-            {tr('list.filterClear')}
-          </button>
-        )}
-      </div>
-
-      {availableLabels.length > 0 && (
-        <div
-          style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px' }}
-          data-testid="board-label-filters"
-        >
-          {visibleLabels.map((name) => {
-            const selected = draft.filterLabels.some((x) => x.toLowerCase() === name.toLowerCase())
-            const hex = colorByLabelLower[name.toLowerCase()]
-            return (
-              <button
-                key={name}
-                type="button"
-                className={`ms-pixel-chip ${selected ? 'is-active' : ''}`}
-                aria-pressed={selected}
-                data-testid={`label-filter-${name}`}
-                style={{
-                  cursor: 'pointer',
-                  borderColor: selected ? 'var(--ms-primary)' : (hex ? `#${hex}` : 'var(--ms-card-border)'),
-                  background: selected ? 'var(--ms-interactive-active)' : 'var(--ms-bg)',
-                  color: selected ? 'var(--ms-primary)' : 'var(--ms-fg)',
-                  fontWeight: selected ? 700 : 400,
-                }}
-                onClick={() => toggleLabel(name)}
-              >
-                {hex && (
-                  <span
-                    style={{
-                      width: '8px',
-                      height: '8px',
-                      borderRadius: '999px',
-                      background: `#${hex}`,
-                      display: 'inline-block',
-                    }}
-                  />
-                )}
-                <span>{name}</span>
-              </button>
-            )
-          })}
-          {availableLabels.length > COMPACT_LABELS_LIMIT && (
+      {/* 第 1 行：搜索 + 条件清空 + 状态分段 + 紧凑动作组 */}
+      <div className="ms-board-filter-row1">
+        <div className="ms-board-search-wrap">
+          <input
+            type="text"
+            className="ms-path-input ms-board-search-input"
+            data-testid="board-search-input"
+            aria-label={tr('board.searchAria')}
+            value={draft.searchQuery}
+            onChange={(e) => onUpdateDraft({ searchQuery: e.target.value })}
+            placeholder={tr('board.searchPlaceholder')}
+          />
+          {hasActiveFilters && (
             <button
               type="button"
-              className="ms-btn"
-              onClick={() => setShowAllLabels((v) => !v)}
+              className="ms-btn is-ghost ms-board-clear-btn"
+              data-testid="board-clear-filters-btn"
+              onClick={clearAllFilters}
             >
-              {showAllLabels
-                ? tr('list.collapse')
-                : `+${availableLabels.length - COMPACT_LABELS_LIMIT}`}
+              {tr('list.filterClear')}
             </button>
           )}
         </div>
-      )}
+
+        <div className="ms-board-row1-controls">
+          <div className="ms-segmented-group" role="group" aria-label={tr('list.filterActive')}>
+            {stateOptions.map((opt) => {
+              const active = draft.filterState === opt.id
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={`ms-seg-btn ${active ? 'is-active' : ''}`}
+                  aria-pressed={active}
+                  data-testid={`state-filter-${opt.id}`}
+                  onClick={() => onUpdateDraft({ filterState: opt.id })}
+                >
+                  {opt.label} ({opt.count})
+                </button>
+              )
+            })}
+          </div>
+
+          <div className="ms-board-filter-actions">
+            <button
+              type="button"
+              className="ms-btn is-primary"
+              data-testid="board-open-create-btn"
+              onClick={onOpenCreate}
+            >
+              + {tr('board.newTicket')}
+            </button>
+            <button
+              type="button"
+              className="ms-btn"
+              data-testid="board-open-label-colors-btn"
+              onClick={onOpenLabelColors}
+              title={tr('lc.entryTip')}
+            >
+              {tr('lc.title')}
+            </button>
+            <button
+              type="button"
+              className="ms-btn"
+              data-testid="board-refresh-btn"
+              disabled={refreshing}
+              onClick={onRefresh}
+              title={refreshTooltip}
+            >
+              {refreshing ? tr('list.refreshing') : tr('nav.refresh')}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* 第 2 行：单行横滑轨合并快捷筛选胶囊与标签筛选 */}
+      <div className="ms-board-chip-rail">
+        <div className="ms-board-quick-group" data-testid="board-quick-filters">
+          {quickCapsules.map((cap) => {
+            const active = draft.quickFilter === cap.id
+            return (
+              <button
+                key={cap.id}
+                type="button"
+                className={`ms-capsule-chip ${cap.cls}${active ? ' is-active' : ''}`}
+                aria-pressed={active}
+                data-testid={`quick-filter-${cap.id}`}
+                onClick={() => onUpdateDraft({ quickFilter: cap.id })}
+              >
+                <span>{cap.label}</span>
+                <strong>{cap.count}</strong>
+              </button>
+            )
+          })}
+        </div>
+
+        {availableLabels.length > 0 && (
+          <>
+            <span className="ms-board-rail-sep" aria-hidden="true" />
+            <div className="ms-board-label-group" data-testid="board-label-filters">
+              {visibleLabels.map((name) => {
+                const selected = draft.filterLabels.some((x) => x.toLowerCase() === name.toLowerCase())
+                const hex = colorByLabelLower[name.toLowerCase()]
+                return (
+                  <button
+                    key={name}
+                    type="button"
+                    className={`ms-pixel-chip ms-board-label-chip ${selected ? 'is-active' : ''}`}
+                    aria-pressed={selected}
+                    data-testid={`label-filter-${name}`}
+                    onClick={() => toggleLabel(name)}
+                  >
+                    {hex && (
+                      <span
+                        className="ms-label-dot"
+                        aria-hidden="true"
+                        style={{ background: `#${hex}` }}
+                      />
+                    )}
+                    <span>{name}</span>
+                  </button>
+                )
+              })}
+              {availableLabels.length > COMPACT_LABELS_LIMIT && (
+                <button
+                  type="button"
+                  className="ms-btn is-ghost ms-board-more-labels-btn"
+                  onClick={() => setShowAllLabels((v) => !v)}
+                >
+                  {showAllLabels
+                    ? tr('list.collapse')
+                    : `+${availableLabels.length - COMPACT_LABELS_LIMIT}`}
+                </button>
+              )}
+            </div>
+          </>
+        )}
+      </div>
     </div>
   )
 }

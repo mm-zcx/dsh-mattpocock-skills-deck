@@ -1,13 +1,14 @@
 /**
- * src/web/features/map-v2/index.tsx —— 原生探索地图 V2 像素卡片墙页签入口
+ * src/web/features/map-v2/index.tsx —— 原生探索地图 V2 卡片墙页签入口
  *
  * 组装：
  *   1. 容器选择器（MapContainerSelector）：提取全部探索地图与规格容器，支持无容器空态与草稿直跳；
  *   2. 两阶段取数流水线：打开/切换容器先发 `mode: 'projection'` 立即可绘，再发 `mode: 'live'` 补齐最新子票；
  *      全链路携带 `workspaceScoped: true`、`domain: 'map-v2-detail'`、`abortPreviousInDomain: true`，
  *      严格丢弃 `isStaleOrAbortedResult` 响应，防止切仓或快速切换容器串台；
- *   3. 100% 复用 `#02` 的 `mapDetailPageModelOf()`，驱动档案头（`MapProfileHeader`）、
- *      纯 CSS Grid 零抖动卡片墙（`TicketCardWall`）及按需详情抽屉（`MapTicketDetailDrawer`）。
+ *   3. 100% 复用 `mapDetailPageModelOf()`，驱动档案头（`MapProfileHeader`）、
+ *      纯 CSS Grid 零抖动卡片墙（`TicketCardWall`）及全页替换式详情视图（`MapTicketDetailDrawer`），
+ *      保活选择器 DOM 并记忆 `.ms-main.scrollTop` 位置。
  */
 
 import * as React from 'react'
@@ -18,7 +19,7 @@ import type { FeatureTabProps } from '../../shell/feature-props.js'
 import { canonicalizeWorkspaceCwd, useClientStore } from '../../state/store.js'
 import { MapContainerSelector } from './MapContainerSelector.js'
 import { MapProfileHeader } from './MapProfileHeader.js'
-import { MapTicketDetailDrawer } from './MapTicketDetailDrawer.js'
+import { MapTicketDetailDrawer, type DrawerBlockerRef } from './MapTicketDetailDrawer.js'
 import { TicketCardWall } from './TicketCardWall.js'
 import {
   buildColorMapForModel,
@@ -39,7 +40,7 @@ import {
   type MapFeedErrorInfo,
   type MapFeedLoadStatus,
 } from './map-v2-controller.js'
-import type { MapTicketRow, TicketCardFacts } from './model/index.js'
+import type { ContainerKind, MapTicketRow, TicketCardFacts } from './model/index.js'
 
 interface MapDetailFetchState {
   readonly cwd: string
@@ -59,6 +60,9 @@ interface DrawerTarget {
   readonly actionLabel: string
   readonly actionDisabled: boolean
   readonly scope: { readonly effort?: string; readonly feature?: string }
+  readonly containerKind: ContainerKind
+  readonly isContainerSelf: boolean
+  readonly initialBlockedBy: readonly DrawerBlockerRef[]
 }
 
 async function copyTextSafe(text: string): Promise<boolean> {
@@ -88,6 +92,40 @@ async function copyTextSafe(text: string): Promise<boolean> {
   return false
 }
 
+function extractInitialBlockers(facts: TicketCardFacts, row: MapTicketRow | undefined): DrawerBlockerRef[] {
+  const out: DrawerBlockerRef[] = []
+  const seen = new Set<string>()
+  if (facts.blockedBy && facts.blockedBy.no) {
+    const key = String(facts.blockedBy.no).trim()
+    if (key) {
+      seen.add(key)
+      out.push({ key, title: facts.blockedBy.title || '', state: 'open' })
+    }
+  }
+  const rawBlocked = (row as (MapTicketRow & { blockedBy?: unknown }) | undefined)?.blockedBy
+  if (Array.isArray(rawBlocked)) {
+    for (const b of rawBlocked) {
+      if (typeof b === 'string' || typeof b === 'number') {
+        const key = String(b).trim()
+        if (key && !seen.has(key)) {
+          seen.add(key)
+          out.push({ key, title: '', state: 'open' })
+        }
+      } else if (b && typeof b === 'object') {
+        const rec = b as Record<string, unknown>
+        const key = String(rec.key ?? rec.number ?? '').trim()
+        if (key && !seen.has(key)) {
+          seen.add(key)
+          const title = typeof rec.title === 'string' ? rec.title.trim() : ''
+          const stateRaw = typeof rec.state === 'string' ? rec.state.trim().toLowerCase() : 'open'
+          out.push({ key, title, state: stateRaw === 'closed' || stateRaw === 'merged' ? 'closed' : 'open' })
+        }
+      }
+    }
+  }
+  return out
+}
+
 export function MapV2Feature({
   store,
   api,
@@ -102,6 +140,10 @@ export function MapV2Feature({
 }: FeatureTabProps) {
   const bucket = useClientStore(store, (s) => store.getWorkspaceBucket(activeCwd))
   const draft = useClientStore(store, (s) => store.getWorkspaceDraft(activeCwd))
+
+  const rootRef = React.useRef<HTMLElement | null>(null)
+  const savedScrollTopRef = React.useRef<number>(0)
+  const prevDetailOpenRef = React.useRef<boolean>(false)
 
   const containers = React.useMemo(() => extractContainersFromBucket(bucket), [bucket])
   const partitioned = React.useMemo(
@@ -154,6 +196,32 @@ export function MapV2Feature({
     [selectedContainerId, visibleContainers],
   )
 
+  const activeDetail = drawerTarget && drawerTarget.cwd === activeCwd ? drawerTarget : null
+
+  const getMainScrollContainer = React.useCallback((): HTMLElement | null => {
+    const root = rootRef.current
+    if (!root || typeof root.closest !== 'function') return null
+    return root.closest('.ms-main') as HTMLElement | null
+  }, [])
+
+  const captureWallScroll = React.useCallback(() => {
+    const mainEl = getMainScrollContainer()
+    if (mainEl && typeof mainEl.scrollTop === 'number') {
+      savedScrollTopRef.current = mainEl.scrollTop
+    }
+  }, [getMainScrollContainer])
+
+  React.useEffect(() => {
+    const isOpen = Boolean(activeDetail)
+    const mainEl = getMainScrollContainer()
+    if (isOpen && !prevDetailOpenRef.current) {
+      if (mainEl) mainEl.scrollTop = 0
+    } else if (!isOpen && prevDetailOpenRef.current) {
+      if (mainEl) mainEl.scrollTop = savedScrollTopRef.current
+    }
+    prevDetailOpenRef.current = isOpen
+  }, [activeDetail, getMainScrollContainer])
+
   // 从任务板等外部入口通过 draft.selectedContainerKey 直跳时，自动切入对应归档/进行中视图并消费草稿键
   React.useEffect(() => {
     if (!activeCwd || !draftMatchedContainer) return
@@ -168,7 +236,7 @@ export function MapV2Feature({
     }
   }, [activeCwd, canonCwd, draftMatchedContainer, store])
 
-  // 切仓或切换容器时关闭上一容器打开的详情抽屉
+  // 切仓或切换容器时关闭上一容器打开的详情视图
   React.useEffect(() => {
     setDrawerTarget(null)
   }, [activeCwd, selectedContainerId])
@@ -306,6 +374,7 @@ export function MapV2Feature({
     })
     const key = facts.rowKey || (facts.number !== null ? String(facts.number) : '')
     if (!key) return
+    captureWallScroll()
     setDrawerTarget({
       cwd: activeCwd,
       ticketKey: key,
@@ -315,8 +384,11 @@ export function MapV2Feature({
       actionLabel: payload.actionLabel,
       actionDisabled: !facts.actionGate.clickable,
       scope: scopeForContainer(container),
+      containerKind: container.kind,
+      isContainerSelf: false,
+      initialBlockedBy: extractInitialBlockers(facts, row),
     })
-  }, [activeCwd, renderPrompt, tr])
+  }, [activeCwd, captureWallScroll, renderPrompt, tr])
 
   const adapted = React.useMemo(() => {
     if (!selectedContainer) return null
@@ -430,6 +502,10 @@ export function MapV2Feature({
     setRefreshNonce((n) => n + 1)
   }, [])
 
+  const handleTicketMutated = React.useCallback(() => {
+    setRefreshNonce((n) => n + 1)
+  }, [])
+
   const isSnapshotLoading = bucket?.syncState === 'loading'
   const isRefreshing = Boolean(isSnapshotLoading || activeFetchState?.liveSyncing)
   const isSelectedArchived = Boolean(
@@ -439,156 +515,168 @@ export function MapV2Feature({
 
   return (
     <section
-      className="ms-map-v2-root"
+      ref={rootRef}
+      className={`ms-map-v2-root${activeDetail ? ' is-detail-open' : ''}`}
       data-feature-tab="map-v2"
       data-testid="map-v2-root"
-      style={{ display: 'flex', flexDirection: 'column', gap: '10px', minWidth: 0 }}
     >
-      <MapContainerSelector
-        containers={visibleContainers}
-        activeCount={partitioned.active.length}
-        archivedCount={partitioned.archived.length}
-        archiveMode={archiveMode}
-        selectedId={selectedContainerId}
-        locale={locale}
-        tr={tr}
-        refreshing={isRefreshing}
-        onChangeArchiveMode={handleChangeArchiveMode}
-        onSelectContainer={handleSelectContainer}
-        onRefresh={handleRefresh}
-      />
+      <div className="ms-map-wall-pane" hidden={Boolean(activeDetail)}>
+        <MapContainerSelector
+          containers={visibleContainers}
+          activeCount={partitioned.active.length}
+          archivedCount={partitioned.archived.length}
+          archiveMode={archiveMode}
+          selectedId={selectedContainerId}
+          locale={locale}
+          tr={tr}
+          refreshing={isRefreshing}
+          onChangeArchiveMode={handleChangeArchiveMode}
+          onSelectContainer={handleSelectContainer}
+          onRefresh={handleRefresh}
+        />
 
-      {!bucket || (!bucket.snapshot && isSnapshotLoading) ? (
-        <div className="ms-loading" data-testid="map-v2-loading-snapshot">
-          {tr('list.loading')}
-        </div>
-      ) : containers.length === 0 ? (
-        <div className="ms-empty-state ms-map-no-containers" data-testid="map-v2-empty-containers">
-          <p className="ms-muted-text" style={{ margin: 0 }}>
-            {locale === 'zh'
-              ? '当前工作区暂无探索地图或规格容器。可在任务板创建探索地图或通过 /wayfinder / /to-spec 生成。'
-              : 'No exploration maps or spec containers in this workspace yet. Create one from the board or via /wayfinder / /to-spec.'}
-          </p>
-        </div>
-      ) : visibleContainers.length === 0 ? (
-        archiveMode === 'active' ? (
-          <div className="ms-empty-state ms-map-empty-active" data-testid="map-v2-empty-active">
-            <p className="ms-muted-text" style={{ margin: 0 }}>
-              {locale === 'zh'
-                ? '当前工作区暂无进行中的探索地图或规格容器。'
-                : 'No active exploration maps or spec containers in this workspace.'}
-            </p>
-            {partitioned.archived.length > 0 && (
-              <div style={{ marginTop: '8px' }}>
-                <button
-                  type="button"
-                  className="ms-btn is-active"
-                  data-testid="map-v2-goto-archived-btn"
-                  onClick={() => handleChangeArchiveMode('archived')}
-                >
-                  {locale === 'zh'
-                    ? `查看已完成归档 (${partitioned.archived.length})`
-                    : `View Archived (${partitioned.archived.length})`}
-                </button>
-              </div>
-            )}
+        {!bucket || (!bucket.snapshot && isSnapshotLoading) ? (
+          <div className="ms-loading" data-testid="map-v2-loading-snapshot">
+            {tr('list.loading')}
           </div>
+        ) : containers.length === 0 ? (
+          <div className="ms-empty-state ms-map-no-containers" data-testid="map-v2-empty-containers">
+            <p className="ms-muted-text ms-map-empty-text">
+              {locale === 'zh'
+                ? '当前工作区暂无探索地图或规格容器。可在任务板创建探索地图或通过 /wayfinder / /to-spec 生成。'
+                : 'No exploration maps or spec containers in this workspace yet. Create one from the board or via /wayfinder / /to-spec.'}
+            </p>
+          </div>
+        ) : visibleContainers.length === 0 ? (
+          archiveMode === 'active' ? (
+            <div className="ms-empty-state ms-map-empty-active" data-testid="map-v2-empty-active">
+              <p className="ms-muted-text ms-map-empty-text">
+                {locale === 'zh'
+                  ? '当前工作区暂无进行中的探索地图或规格容器。'
+                  : 'No active exploration maps or spec containers in this workspace.'}
+              </p>
+              {partitioned.archived.length > 0 && (
+                <div className="ms-map-empty-action">
+                  <button
+                    type="button"
+                    className="ms-btn is-primary"
+                    data-testid="map-v2-goto-archived-btn"
+                    onClick={() => handleChangeArchiveMode('archived')}
+                  >
+                    {locale === 'zh'
+                      ? `查看已完成归档 (${partitioned.archived.length})`
+                      : `View Archived (${partitioned.archived.length})`}
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="ms-empty-state ms-map-empty-archived" data-testid="map-v2-empty-archived">
+              <p className="ms-muted-text ms-map-empty-text">
+                {locale === 'zh'
+                  ? '当前工作区暂无已完成归档的探索地图或规格容器。'
+                  : 'No archived exploration maps or spec containers in this workspace yet.'}
+              </p>
+              {partitioned.active.length > 0 && (
+                <div className="ms-map-empty-action">
+                  <button
+                    type="button"
+                    className="ms-btn"
+                    data-testid="map-v2-goto-active-btn"
+                    onClick={() => handleChangeArchiveMode('active')}
+                  >
+                    {locale === 'zh'
+                      ? `返回进行中 (${partitioned.active.length})`
+                      : `Back to In Progress (${partitioned.active.length})`}
+                  </button>
+                </div>
+              )}
+            </div>
+          )
         ) : (
-          <div className="ms-empty-state ms-map-empty-archived" data-testid="map-v2-empty-archived">
-            <p className="ms-muted-text" style={{ margin: 0 }}>
-              {locale === 'zh'
-                ? '当前工作区暂无已完成归档的探索地图或规格容器。'
-                : 'No archived exploration maps or spec containers in this workspace yet.'}
-            </p>
-            {partitioned.active.length > 0 && (
-              <div style={{ marginTop: '8px' }}>
-                <button
-                  type="button"
-                  className="ms-btn"
-                  data-testid="map-v2-goto-active-btn"
-                  onClick={() => handleChangeArchiveMode('active')}
-                >
-                  {locale === 'zh'
-                    ? `返回进行中 (${partitioned.active.length})`
-                    : `Back to In Progress (${partitioned.active.length})`}
-                </button>
-              </div>
-            )}
-          </div>
-        )
-      ) : (
-        selectedContainer && adapted && (
-          <>
-            <MapProfileHeader
-              profile={adapted.model.profile}
-              counts={adapted.model.counts}
-              feed={adapted.model.feed}
-              locale={locale}
-              tr={tr}
-              liveSyncing={Boolean(activeFetchState?.liveSyncing)}
-              feedErrorMessage={activeFetchState?.errorInfo?.message || adapted.model.feed.failedMessage}
-              feedPartial={adapted.partial}
-              feedSource={adapted.feedSource}
-              containerActionLabel={containerAction?.label || tr('card.execute')}
-              hasSourceUrl={Boolean(selectedContainer.url)}
-              archived={isSelectedArchived}
-              onRetry={handleRetry}
-              onOpenContainerArchive={() => {
-                setDrawerTarget({
-                  cwd: activeCwd,
-                  ticketKey: selectedContainer.key,
-                  fallbackTitle: selectedContainer.title,
-                  fallbackUrl: selectedContainer.url,
-                  promptText: isSelectedArchived ? '' : (containerAction?.prompt || ''),
-                  actionLabel: containerAction?.label || tr('card.execute'),
-                  actionDisabled: isSelectedArchived,
-                  scope: scopeForContainer(selectedContainer),
-                })
-              }}
-              onOpenContainerSource={() => {
-                if (!selectedContainer.url) return
-                if (/^https?:\/\//i.test(selectedContainer.url)) host.openExternal(selectedContainer.url)
-                else host.openFile(selectedContainer.url)
-              }}
-              onTriggerContainerAction={() => {
-                if (!containerAction) return
-                void deliverPrompt(containerAction.prompt, {
-                  mode: 'auto',
-                  label: `[#${selectedContainer.key}] ${containerAction.label}`,
-                  title: containerAction.title,
-                  cwd: activeCwd,
-                })
-              }}
-            />
-
-            {drawerTarget && drawerTarget.cwd === activeCwd && (
-              <MapTicketDetailDrawer
-                activeCwd={activeCwd}
-                ticketKey={drawerTarget.ticketKey}
-                fallbackTitle={drawerTarget.fallbackTitle}
-                fallbackUrl={drawerTarget.fallbackUrl}
-                scope={drawerTarget.scope}
-                api={api}
-                sync={sync}
-                host={host}
+          selectedContainer && adapted && (
+            <>
+              <MapProfileHeader
+                profile={adapted.model.profile}
+                counts={adapted.model.counts}
+                feed={adapted.model.feed}
                 locale={locale}
                 tr={tr}
-                promptText={drawerTarget.promptText}
-                actionLabel={drawerTarget.actionLabel}
-                actionDisabled={drawerTarget.actionDisabled}
-                onClose={() => setDrawerTarget(null)}
-                onDeliverPrompt={deliverPrompt}
-                flashToast={flashToast}
+                liveSyncing={Boolean(activeFetchState?.liveSyncing)}
+                feedErrorMessage={activeFetchState?.errorInfo?.message || adapted.model.feed.failedMessage}
+                feedPartial={adapted.partial}
+                feedSource={adapted.feedSource}
+                containerActionLabel={containerAction?.label || tr('card.execute')}
+                hasSourceUrl={Boolean(selectedContainer.url)}
+                archived={isSelectedArchived}
+                onRetry={handleRetry}
+                onOpenContainerArchive={() => {
+                  captureWallScroll()
+                  setDrawerTarget({
+                    cwd: activeCwd,
+                    ticketKey: selectedContainer.key,
+                    fallbackTitle: selectedContainer.title,
+                    fallbackUrl: selectedContainer.url,
+                    promptText: isSelectedArchived ? '' : (containerAction?.prompt || ''),
+                    actionLabel: containerAction?.label || tr('card.execute'),
+                    actionDisabled: isSelectedArchived,
+                    scope: scopeForContainer(selectedContainer),
+                    containerKind: selectedContainer.kind,
+                    isContainerSelf: true,
+                    initialBlockedBy: [],
+                  })
+                }}
+                onOpenContainerSource={() => {
+                  if (!selectedContainer.url) return
+                  if (/^https?:\/\//i.test(selectedContainer.url)) host.openExternal(selectedContainer.url)
+                  else host.openFile(selectedContainer.url)
+                }}
+                onTriggerContainerAction={() => {
+                  if (!containerAction) return
+                  void deliverPrompt(containerAction.prompt, {
+                    mode: 'auto',
+                    label: `[#${selectedContainer.key}] ${containerAction.label}`,
+                    title: containerAction.title,
+                    cwd: activeCwd,
+                  })
+                }}
               />
-            )}
 
-            <TicketCardWall
-              model={adapted.model}
-              locale={locale}
-              tr={tr}
-            />
-          </>
-        )
+              <TicketCardWall
+                model={adapted.model}
+                locale={locale}
+                tr={tr}
+              />
+            </>
+          )
+        )}
+      </div>
+
+      {activeDetail && (
+        <MapTicketDetailDrawer
+          activeCwd={activeCwd}
+          ticketKey={activeDetail.ticketKey}
+          fallbackTitle={activeDetail.fallbackTitle}
+          fallbackUrl={activeDetail.fallbackUrl}
+          scope={activeDetail.scope}
+          containerKind={activeDetail.containerKind}
+          isContainerSelf={activeDetail.isContainerSelf}
+          archived={isSelectedArchived}
+          colorOf={colorOf}
+          initialBlockedBy={activeDetail.initialBlockedBy}
+          api={api}
+          sync={sync}
+          host={host}
+          locale={locale}
+          tr={tr}
+          promptText={activeDetail.promptText}
+          actionLabel={activeDetail.actionLabel}
+          actionDisabled={activeDetail.actionDisabled}
+          onClose={() => setDrawerTarget(null)}
+          onTicketMutated={handleTicketMutated}
+          onDeliverPrompt={deliverPrompt}
+          flashToast={flashToast}
+        />
       )}
     </section>
   )

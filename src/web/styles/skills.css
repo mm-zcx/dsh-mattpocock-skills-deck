@@ -1,5 +1,5 @@
 /**
- * src/web/styles/skills.css —— 原生双语技能页签与全高阅读器样式（纯 CSS 弹性滚动 + 容器查询）
+ * src/web/styles/skills.css —— 原生双语技能页签、搜索过滤、未安装降权与全高阅读器样式
  */
 
 .ms-skills-root {
@@ -26,6 +26,10 @@
   border: 1px solid var(--ms-border);
   background: var(--ms-card);
   flex-shrink: 0;
+}
+
+.ms-skills-rec-bar[hidden] {
+  display: none;
 }
 
 .ms-skills-rec-title {
@@ -76,12 +80,23 @@
   color: var(--ms-muted-fg);
 }
 
+.ms-skills-star {
+  margin-left: var(--ms-space-2);
+  color: var(--ms-warning-accent);
+}
+
 .ms-skills-dot {
   width: 8px;
   height: 8px;
   border-radius: 2px;
   display: inline-block;
   flex-shrink: 0;
+}
+
+.ms-skills-row-dot {
+  width: 9px;
+  height: 9px;
+  margin-top: 4px;
 }
 
 .ms-skills-dot[data-importance="core"] {
@@ -99,11 +114,47 @@
   border: 1.5px solid var(--ms-card-border);
 }
 
+/* ── 轻搜索框 + 重要度分段过滤工具条 ─────────────────────────────────── */
+.ms-skills-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ms-space-6);
+  min-width: 0;
+}
+
+.ms-skills-search-input {
+  flex: 1 1 150px;
+  min-width: 0;
+}
+
+.ms-skills-imp-filter {
+  flex-shrink: 0;
+}
+
 .ms-skills-list-error {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--ms-space-8);
+  padding: var(--ms-space-8) var(--ms-space-10);
+}
+
+.ms-skills-error-text,
+.ms-skills-empty-text {
+  margin: 0;
+}
+
+.ms-skills-error-desc {
+  margin-top: 0;
+}
+
+.ms-skills-empty-filter {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--ms-space-8);
+  text-align: center;
 }
 
 .ms-skills-rows {
@@ -130,6 +181,11 @@
   border-color: var(--ms-spec-border);
 }
 
+.ms-skills-row[data-installed="false"] {
+  border-style: dashed;
+  opacity: 0.78;
+}
+
 .ms-skills-row-main {
   display: flex;
   align-items: flex-start;
@@ -138,11 +194,27 @@
   min-width: 0;
 }
 
+.ms-skills-row-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .ms-skills-row-name {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ms-space-4);
   font-family: var(--ms-font-mono);
   font-size: var(--ms-text-sm);
   font-weight: 600;
   word-break: break-word;
+}
+
+.ms-skills-uninstalled-badge {
+  font-family: var(--ms-font-sans);
+  font-weight: 500;
+  color: var(--ms-muted-fg);
+  border-style: dashed;
 }
 
 .ms-skills-row-desc {
@@ -154,11 +226,11 @@
 .ms-skills-row-actions {
   display: flex;
   align-items: center;
-  gap: var(--ms-space-6);
+  gap: var(--ms-space-4);
   flex-shrink: 0;
 }
 
-/* 全高技能详情阅读器 */
+/* ── 全高技能详情阅读器 ──────────────────────────────────────────────── */
 .ms-skills-reader {
   display: flex;
   flex-direction: column;
@@ -199,6 +271,10 @@
   flex-shrink: 0;
 }
 
+.ms-skills-spacer {
+  flex: 1 1 auto;
+}
+
 .ms-skills-reader-body {
   flex: 1 1 auto;
   min-height: 0;
@@ -210,14 +286,29 @@
   gap: var(--ms-space-10);
 }
 
+/* 默认折叠原生 details 目录大纲 */
 .ms-skills-toc {
-  padding: var(--ms-space-8) var(--ms-space-10);
+  padding: var(--ms-space-6) var(--ms-space-10);
   border-radius: var(--ms-radius-sm);
   border: 1px solid var(--ms-border);
   background: var(--ms-bg);
+}
+
+.ms-skills-toc-summary {
+  font-size: var(--ms-text-sm);
+  font-weight: 600;
+  color: var(--ms-secondary-fg);
+  cursor: pointer;
+  user-select: none;
+}
+
+.ms-skills-toc-list {
   display: flex;
   flex-direction: column;
-  gap: var(--ms-space-4);
+  gap: var(--ms-space-2);
+  margin-top: var(--ms-space-6);
+  padding-top: var(--ms-space-6);
+  border-top: 1px solid var(--ms-border);
 }
 
 .ms-skills-toc-item {
@@ -232,117 +323,16 @@
   cursor: pointer;
 }
 
+.ms-skills-toc-item[data-heading-level="3"] {
+  padding-left: var(--ms-space-16);
+}
+
 .ms-skills-toc-item:hover {
   background: var(--ms-interactive-hover);
 }
 
-.ms-skills-md {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ms-space-8);
-  font-size: var(--ms-text-base);
-  line-height: 1.6;
-  word-break: break-word;
-}
-
-.ms-skills-h1,
-.ms-skills-h2,
-.ms-skills-h3,
-.ms-skills-h4,
-.ms-skills-h5,
-.ms-skills-h6 {
-  margin: var(--ms-space-8) 0 var(--ms-space-2);
-  font-weight: 700;
-  line-height: 1.35;
-}
-
-.ms-skills-h1 {
-  font-size: var(--ms-text-lg);
-}
-
-.ms-skills-h2 {
-  font-size: var(--ms-text-md);
-  border-bottom: 1px solid var(--ms-border);
-  padding-bottom: var(--ms-space-4);
-}
-
-.ms-skills-h3 {
-  font-size: var(--ms-text-base);
-}
-
-.ms-skills-h4,
-.ms-skills-h5,
-.ms-skills-h6 {
-  font-size: var(--ms-text-sm);
-  color: var(--ms-secondary-fg);
-}
-
-.ms-skills-p {
-  margin: 0;
-}
-
-.ms-skills-ul,
-.ms-skills-ol {
-  margin: 0;
-  padding-left: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: var(--ms-space-4);
-}
-
-.ms-skills-task {
-  display: inline-flex;
-  align-items: flex-start;
-  gap: var(--ms-space-6);
-}
-
-.ms-skills-pre {
-  margin: 0;
-  padding: var(--ms-space-8) var(--ms-space-10);
-  border-radius: var(--ms-radius-sm);
-  border: 1px solid var(--ms-border);
-  background: var(--ms-muted);
-  color: var(--ms-code-fg);
-  font-family: var(--ms-font-mono);
-  font-size: var(--ms-text-xs);
-  overflow-x: auto;
-  white-space: pre;
-}
-
-.ms-skills-inline-code {
-  padding: 1px var(--ms-space-4);
-  border-radius: var(--ms-radius-xs);
-  background: var(--ms-muted);
-  color: var(--ms-code-fg);
-  font-family: var(--ms-font-mono);
-  font-size: var(--ms-text-xs);
-}
-
-.ms-skills-quote {
-  margin: 0;
-  padding: var(--ms-space-4) var(--ms-space-10);
-  border-left: 3px solid var(--ms-spec-accent);
-  background: var(--ms-muted);
-  color: var(--ms-secondary-fg);
-  border-radius: 0 var(--ms-radius-xs) var(--ms-radius-xs) 0;
-}
-
-.ms-skills-hr {
-  border: none;
-  border-top: 1px solid var(--ms-border);
-  margin: var(--ms-space-6) 0;
-}
-
-.ms-skills-md-img {
-  max-width: 100%;
-  height: auto;
-  border-radius: var(--ms-radius-sm);
-}
-
-.ms-skills-ext-link {
-  color: var(--ms-spec-fg);
-  text-decoration: underline;
-  word-break: break-all;
+.ms-skills-toc-num {
+  margin-right: var(--ms-space-6);
 }
 
 .ms-skills-ref-btn {

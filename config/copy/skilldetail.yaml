@@ -17,6 +17,13 @@ zh:
   sd.imp.core: 核心
   sd.imp.common: 常用
   sd.imp.rare: 备用
+  sd.imp.all: 全部
+  sd.searchPlaceholder: 搜索技能名或说明…
+  sd.searchAria: 搜索技能
+  sd.uninstalled: 未安装
+  sd.emptyFilter: 没有匹配的技能
+  sd.resetFilter: 重置筛选
+  sd.tocCount: 本篇目录（{n} 节）
   sd.imp.star: 推荐
   sd.imp.coreTip: 默认工作流里的一段，或者开工前、收尾时要用的技能。
   sd.imp.commonTip: 多数任务里顺手会用到的支撑技能。
@@ -56,6 +63,13 @@ en:
   sd.imp.core: Core
   sd.imp.common: Common
   sd.imp.rare: Rare
+  sd.imp.all: All
+  sd.searchPlaceholder: Search skill name or description…
+  sd.searchAria: Search skills
+  sd.uninstalled: Not installed
+  sd.emptyFilter: No matching skills
+  sd.resetFilter: Reset filters
+  sd.tocCount: Contents ({n} sections)
   sd.imp.star: Recommended
   sd.imp.coreTip: A step in the default workflow, or a skill used before starting or when wrapping up.
   sd.imp.commonTip: A supporting skill used on most tasks.

@@ -1,14 +1,15 @@
 /**
- * src/web/features/map-v2/MapTicketCard.tsx —— 探索地图 V2 纯 CSS 像素子票卡片
+ * src/web/features/map-v2/MapTicketCard.tsx —— 探索地图 V2 纯 CSS 子票卡片（动作收敛 + 焦橙阻塞语义）
  *
- * 零 JS 测量约定：严禁调用 getBoundingClientRect / offsetHeight / clientWidth 或写回 style.height；
- * 所有宽度适配、折行与多列网格排版完全由 `ms-map-card` / `ms-pixel-card` 语义类名驱动。
+ * 零 JS 测量约定：严禁调用几何读取或写回元素尺寸；
+ * 所有宽度适配、状态色阶与多列网格排版完全由语义类名与 Design Token 驱动。
  */
 
 import * as React from 'react'
 
 import { normalizeColor } from '../../../shared/label-color/src/colors.js'
 import type { LocaleCode } from '../../inline/shared-prefs.js'
+import { CardMoreMenu } from '../../shared/CardMoreMenu.js'
 import type { TranslateFn } from '../../shell/i18n.js'
 import type { IssueCardProps, TicketCardFacts } from './model/index.js'
 
@@ -21,7 +22,11 @@ export interface MapTicketCardProps {
   readonly onFocusBlocker?: (blockerCardId: string | null) => void
 }
 
-function resolveTagColorHex(rawColor: string | undefined, colorOf: Record<string, string> | null | undefined, label: string): string {
+function resolveTagColorHex(
+  rawColor: string | undefined,
+  colorOf: Record<string, string> | null | undefined,
+  label: string,
+): string {
   const direct = normalizeColor(rawColor)
   if (direct) return `#${direct}`
   const mapped = colorOf ? normalizeColor(colorOf[label]) : null
@@ -31,7 +36,6 @@ function resolveTagColorHex(rawColor: string | undefined, colorOf: Record<string
 export function MapTicketCard({
   card,
   facts,
-  locale,
   tr,
   lit,
   onFocusBlocker,
@@ -48,7 +52,7 @@ export function MapTicketCard({
       ? 'ms-pixel-badge is-ready'
       : facts.status === 'doing'
         ? 'ms-pixel-badge is-spec'
-        : 'ms-pixel-badge'
+        : 'ms-pixel-badge is-blocked'
 
   const statusText = isClosed
     ? tr('card.closedSeal')
@@ -58,15 +62,30 @@ export function MapTicketCard({
         ? tr('card.doing')
         : tr('card.blockedCount')
 
-  const borderColor = lit
-    ? 'var(--ms-warning)'
-    : isClosed
-      ? 'var(--ms-border)'
-      : facts.status === 'blocked'
-        ? 'var(--ms-danger)'
-        : facts.status === 'ready'
-          ? 'var(--ms-success)'
-          : 'var(--ms-card-border)'
+  const moreItems = [
+    {
+      id: 'new-session',
+      label: tr('card.newSession'),
+      testId: `map-v2-card-new-${rowKey}`,
+      disabled: actionDisabled,
+      title: actionTip || tr('card.newSession'),
+      onClick: () => {
+        if (!actionDisabled) card.onNew?.()
+      },
+    },
+    {
+      id: 'copy-link',
+      label: tr('card.copyLink'),
+      testId: `map-v2-card-copy-${rowKey}`,
+      onClick: () => card.onCopy?.(),
+    },
+    {
+      id: 'open-source',
+      label: tr('card.openLink'),
+      testId: `map-v2-card-open-source-${rowKey}`,
+      onClick: () => card.onOpen?.(),
+    },
+  ]
 
   return (
     <article
@@ -77,14 +96,9 @@ export function MapTicketCard({
       data-ticket-status={facts.status}
       data-ticket-action={card.action || 'execute'}
       data-lit={lit ? '1' : '0'}
-      style={{
-        borderColor,
-        opacity: isClosed ? 0.78 : 1,
-        minWidth: 0,
-      }}
     >
       <div className="ms-pixel-card-hd ms-map-card-hd">
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
+        <div className="ms-map-card-hd-leading">
           {card.noText && (
             <span className="ms-pixel-num ms-map-card-no" data-testid={`map-v2-card-no-${rowKey}`}>
               {card.noText}
@@ -100,7 +114,7 @@ export function MapTicketCard({
           </span>
         </div>
 
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+        <div className="ms-map-card-hd-trailing">
           {card.claimedBy && (
             <span className="ms-pixel-chip" data-testid={`map-v2-card-claimed-${rowKey}`}>
               {tr('card.claimedBy', { n: card.claimedBy })}
@@ -119,24 +133,12 @@ export function MapTicketCard({
         className="ms-pixel-card-title ms-map-card-title-btn"
         data-testid={`map-v2-card-open-${rowKey}`}
         onClick={() => card.onCard?.()}
-        style={{
-          textAlign: 'left',
-          border: 'none',
-          background: 'transparent',
-          padding: 0,
-          color: 'inherit',
-          cursor: card.onCard ? 'pointer' : 'default',
-          font: 'inherit',
-          fontWeight: 600,
-          fontSize: '13px',
-          wordBreak: 'break-word',
-        }}
       >
         {card.title || card.noText}
       </button>
 
       {Array.isArray(card.tags) && card.tags.length > 0 && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+        <div className="ms-map-card-tags">
           {card.tags.map((tag, idx) => {
             const labelText = tag.text || ''
             if (!labelText) return null
@@ -144,15 +146,9 @@ export function MapTicketCard({
             return (
               <span key={`${labelText}-${idx}`} className="ms-pixel-chip ms-map-tag">
                 <span
+                  className="ms-label-dot"
                   aria-hidden="true"
-                  style={{
-                    width: '7px',
-                    height: '7px',
-                    borderRadius: '50%',
-                    background: dotColor,
-                    display: 'inline-block',
-                    flexShrink: 0,
-                  }}
+                  style={{ background: dotColor }}
                 />
                 <span>{labelText}</span>
               </span>
@@ -164,20 +160,13 @@ export function MapTicketCard({
       {card.blockedBy && (
         <button
           type="button"
-          className="ms-pixel-chip is-bug ms-map-blocked-seal"
+          className="ms-pixel-chip is-blocked ms-map-blocked-seal"
           data-testid={`map-v2-card-blocked-${rowKey}`}
           onClick={() => onFocusBlocker?.(card.blockedBy?.cardId ?? null)}
-          style={{
-            justifyContent: 'flex-start',
-            textAlign: 'left',
-            cursor: card.blockedBy.cardId ? 'pointer' : 'default',
-            width: '100%',
-            overflow: 'hidden',
-          }}
         >
           <span>{tr('card.blockedSeal', { n: `#${card.blockedBy.no || ''}` })}</span>
           {card.blockedBy.title && (
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <span className="ms-map-ellipsis-text">
               {card.blockedBy.title}
             </span>
           )}
@@ -188,25 +177,21 @@ export function MapTicketCard({
         <div
           className="ms-pixel-chip ms-map-blocks-chip"
           data-testid={`map-v2-card-blocks-${rowKey}`}
-          style={{ width: '100%', overflow: 'hidden' }}
         >
           <span>{tr('card.blockerIs')}</span>
           <span>{`#${card.blocksChip.no || ''}`}</span>
           {card.blocksChip.title && (
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <span className="ms-map-ellipsis-text">
               {card.blocksChip.title}
             </span>
           )}
         </div>
       )}
 
-      <div
-        className="ms-map-card-actions"
-        style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: 'auto', paddingTop: '4px' }}
-      >
+      <div className="ms-map-card-actions">
         <button
           type="button"
-          className="ms-btn is-active ms-map-card-btn-main"
+          className="ms-btn is-primary ms-map-card-btn-main"
           data-testid={`map-v2-card-main-${rowKey}`}
           disabled={actionDisabled}
           aria-disabled={actionDisabled ? 'true' : undefined}
@@ -220,44 +205,18 @@ export function MapTicketCard({
 
         <button
           type="button"
-          className="ms-btn ms-map-card-btn-new"
-          data-testid={`map-v2-card-new-${rowKey}`}
-          disabled={actionDisabled}
-          aria-disabled={actionDisabled ? 'true' : undefined}
-          title={actionTip || tr('card.newSession')}
-          onClick={() => {
-            if (!actionDisabled) card.onNew?.()
-          }}
-        >
-          {tr('card.newSession')}
-        </button>
-
-        <button
-          type="button"
-          className="ms-btn ms-map-card-btn-detail"
+          className="ms-btn is-ghost ms-map-card-btn-detail"
           data-testid={`map-v2-card-detail-${rowKey}`}
           onClick={() => card.onCard?.()}
         >
-          {locale === 'zh' ? '详情' : 'Detail'}
+          {tr('card.detail')}
         </button>
 
-        <button
-          type="button"
-          className="ms-btn ms-map-card-btn-copy"
-          data-testid={`map-v2-card-copy-${rowKey}`}
-          onClick={() => card.onCopy?.()}
-        >
-          {tr('card.copyLink')}
-        </button>
-
-        <button
-          type="button"
-          className="ms-btn ms-map-card-btn-open"
-          data-testid={`map-v2-card-open-source-${rowKey}`}
-          onClick={() => card.onOpen?.()}
-        >
-          {tr('card.openLink')}
-        </button>
+        <CardMoreMenu
+          items={moreItems}
+          testId={`map-v2-card-more-${rowKey}`}
+          ariaLabel={tr('card.moreActions')}
+        />
       </div>
     </article>
   )

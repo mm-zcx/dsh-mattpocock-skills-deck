@@ -378,6 +378,16 @@ async function main(): Promise<void> {
     // ---- 真 React 渲染 MapTicketCard：页面画出来的是结案态（is-closed + 已结案），不再标可接 ----
     const esbuild = await import('esbuild')
     registerHooks({
+      resolve(specifier, context, nextResolve) {
+        if ((specifier.startsWith('./') || specifier.startsWith('../')) && specifier.endsWith('.js') && context.parentURL?.startsWith('file:')) {
+          const parentFile = fileURLToPath(context.parentURL)
+          const tsxCandidate = path.resolve(path.dirname(parentFile), specifier.slice(0, -3) + '.tsx')
+          if (existsSync(tsxCandidate)) {
+            return { url: new URL(specifier.slice(0, -3) + '.tsx', context.parentURL).href, shortCircuit: true }
+          }
+        }
+        return nextResolve(specifier, context)
+      },
       load(url, context, nextLoad) {
         if (url.endsWith('.tsx')) {
           const src = readFileSync(fileURLToPath(url), 'utf8')

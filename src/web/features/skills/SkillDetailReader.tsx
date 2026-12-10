@@ -4,7 +4,7 @@
  * 约定与边界：
  *   1. 纯 CSS 弹性布局（`flex: 1 1 auto` / `min-height: 0` / 正文独立滚动），严禁 JS 几何量改循环；
  *   2. 只要后端返回中文译文（`layer.zh`），无论当前界面语言为中文还是英文，均渲染 `[data-testid="skill-lang-toggle"]`；
- *   3. 英文态复制 `path`，中文态复制 `pathZh || path`；目录大纲与 Markdown 正文全部经纯 React 元素安全渲染；
+ *   3. 英文态复制 `path`，中文态复制 `pathZh || path`；目录大纲改为默认折叠原生 `<details>`（所有锚点项常驻 DOM）；
  *   4. 点击正文内 `/<skill-name>` 按钮压入新一层详情，顶部提供栈深提示与逐层返回动作。
  */
 
@@ -31,6 +31,7 @@ export interface SkillDetailReaderProps {
   readonly onCopyPath: () => void
   readonly onTrigger: (skillName: string) => void
   readonly onOpenSkill: (skillName: string) => void
+  readonly onOpenExternalUrl?: (url: string) => void
 }
 
 export function SkillDetailReader({
@@ -44,6 +45,7 @@ export function SkillDetailReader({
   onCopyPath,
   onTrigger,
   onOpenSkill,
+  onOpenExternalUrl,
 }: SkillDetailReaderProps) {
   const bodyRef = React.useRef<HTMLDivElement | null>(null)
 
@@ -71,9 +73,10 @@ export function SkillDetailReader({
             lang: activeLang,
             skillNames: KNOWN_SKILL_NAME_SET,
             onOpenSkill,
+            onOpenExternalUrl,
           })
         : null,
-    [activeLang, activeMarkdown, layer.phase, onOpenSkill],
+    [activeLang, activeMarkdown, layer.phase, onOpenExternalUrl, onOpenSkill],
   )
 
   React.useEffect(() => {
@@ -113,48 +116,18 @@ export function SkillDetailReader({
       data-skill-name={layer.skillName}
       data-phase={layer.phase}
       aria-label={`/${layer.skillName}`}
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        flex: '1 1 auto',
-        minHeight: 0,
-        overflow: 'hidden',
-        padding: 0,
-        gap: 0,
-      }}
     >
-      <header
-        className="ms-skills-reader-top"
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '6px',
-          padding: '8px 10px',
-          borderBottom: '1px solid var(--ms-border)',
-          background: 'var(--ms-secondary)',
-          flexShrink: 0,
-        }}
-      >
+      <header className="ms-skills-reader-top">
         <button
           type="button"
-          className="ms-btn"
+          className="ms-btn is-ghost"
           data-testid="skill-detail-back"
           onClick={onClose}
         >
           {backLabel}
         </button>
 
-        <strong
-          className="ms-skills-reader-title"
-          data-testid="skill-detail-title"
-          style={{
-            fontFamily: 'var(--ms-font-mono)',
-            fontSize: '12.5px',
-            minWidth: 0,
-            wordBreak: 'break-word',
-          }}
-        >
+        <strong className="ms-skills-reader-title" data-testid="skill-detail-title">
           /{layer.skillName}
         </strong>
 
@@ -167,7 +140,7 @@ export function SkillDetailReader({
           {tr('sd.stack', { n: String(stackDepth), m: String(SKILL_STACK_MAX) })}
         </span>
 
-        <span style={{ flex: '1 1 auto' }} />
+        <span className="ms-skills-spacer" />
 
         {canToggleLang && (
           <button
@@ -187,15 +160,6 @@ export function SkillDetailReader({
         ref={bodyRef}
         className="ms-skills-reader-body"
         data-testid="skill-detail-body"
-        style={{
-          flex: '1 1 auto',
-          minHeight: 0,
-          overflowY: 'auto',
-          padding: '10px 12px',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '10px',
-        }}
       >
         {layer.phase === 'loading' && (
           <div className="ms-loading" data-testid="skill-detail-loading">
@@ -205,13 +169,13 @@ export function SkillDetailReader({
 
         {layer.phase === 'error' && (
           <div className="ms-error-card" role="alert" data-testid="skill-detail-error">
-            <p className="ms-muted-text" style={{ marginTop: 0 }}>
+            <p className="ms-muted-text ms-skills-error-desc">
               {layer.errorMessage || tr('sd.fail')}
             </p>
             <div className="ms-action-row">
               <button
                 type="button"
-                className="ms-btn is-active"
+                className="ms-btn is-primary"
                 data-testid="skill-detail-retry"
                 onClick={onRetry}
               >
@@ -232,48 +196,34 @@ export function SkillDetailReader({
         {layer.phase === 'ready' && (
           <>
             {headings.length > 0 && (
-              <nav
+              <details
                 className="ms-skills-toc"
                 data-testid="skill-detail-toc"
-                aria-label={tr('sd.toc')}
-                style={{
-                  padding: '8px 10px',
-                  borderRadius: '6px',
-                  border: '1px solid var(--ms-border)',
-                  background: 'var(--ms-bg)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '4px',
-                }}
               >
-                <div style={{ fontSize: '11.5px', fontWeight: 700, marginBottom: '2px' }}>
-                  {tr('sd.toc')}
-                </div>
-                {headings.map((heading) => (
-                  <button
-                    key={heading.id}
-                    type="button"
-                    className="ms-skills-toc-item"
-                    data-testid={`skill-toc-item-${heading.index}`}
-                    data-heading-level={String(heading.level)}
-                    onClick={() => handleJumpToHeading(heading.index)}
-                    style={{
-                      textAlign: 'left',
-                      background: 'transparent',
-                      border: 'none',
-                      padding: heading.level === 3 ? '2px 4px 2px 14px' : '2px 4px',
-                      color: 'var(--ms-fg)',
-                      fontSize: '12px',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <span className="ms-pixel-num" style={{ marginRight: '6px' }}>
-                      {heading.index + 1}.
-                    </span>
-                    <span>{heading.text}</span>
-                  </button>
-                ))}
-              </nav>
+                <summary
+                  className="ms-skills-toc-summary"
+                  data-testid="skill-detail-toc-summary"
+                >
+                  {tr('sd.tocCount', { n: headings.length })}
+                </summary>
+                <nav className="ms-skills-toc-list" aria-label={tr('sd.toc')}>
+                  {headings.map((heading) => (
+                    <button
+                      key={heading.id}
+                      type="button"
+                      className="ms-skills-toc-item"
+                      data-testid={`skill-toc-item-${heading.index}`}
+                      data-heading-level={String(heading.level)}
+                      onClick={() => handleJumpToHeading(heading.index)}
+                    >
+                      <span className="ms-pixel-num ms-skills-toc-num">
+                        {heading.index + 1}.
+                      </span>
+                      <span>{heading.text}</span>
+                    </button>
+                  ))}
+                </nav>
+              </details>
             )}
 
             {renderedMarkdown}
@@ -281,19 +231,7 @@ export function SkillDetailReader({
         )}
       </div>
 
-      <footer
-        className="ms-skills-reader-bot"
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '6px',
-          padding: '8px 10px',
-          borderTop: '1px solid var(--ms-border)',
-          background: 'var(--ms-secondary)',
-          flexShrink: 0,
-        }}
-      >
+      <footer className="ms-skills-reader-bot">
         <button
           type="button"
           className="ms-btn"
@@ -307,18 +245,18 @@ export function SkillDetailReader({
 
         <button
           type="button"
-          className="ms-btn"
+          className="ms-btn is-ghost"
           data-testid="skill-scroll-top"
           onClick={handleScrollToTop}
         >
           {tr('sd.top')}
         </button>
 
-        <span style={{ flex: '1 1 auto' }} />
+        <span className="ms-skills-spacer" />
 
         <button
           type="button"
-          className="ms-btn is-active"
+          className="ms-btn is-primary"
           data-testid="skill-detail-trigger"
           onClick={() => onTrigger(layer.skillName)}
         >

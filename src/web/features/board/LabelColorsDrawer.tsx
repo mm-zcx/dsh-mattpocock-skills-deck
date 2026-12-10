@@ -1,5 +1,5 @@
 /**
- * src/web/features/board/LabelColorsDrawer.tsx —— 工作区标签配色管理抽屉（复用 shared/label-color）
+ * src/web/features/board/LabelColorsDrawer.tsx —— 全页工作区标签配色子视图（吸顶返回栏 + 自然单层滚动 + 吸底保存栏）
  */
 
 import * as React from 'react'
@@ -12,6 +12,7 @@ import {
   pickChangedRows,
 } from '../../../shared/label-color/src/colors.js'
 import type { WebApiClient } from '../../api/client.js'
+import { DetailShell } from '../../shared/DetailShell.js'
 import type { TranslateFn } from '../../shell/i18n.js'
 import type { WebClientStore } from '../../state/store.js'
 import { contrastTextForHex, isStaleOrAbortedBoardResult } from './board-model.js'
@@ -127,31 +128,50 @@ export function LabelColorsDrawer({
   }
 
   return (
-    <section className="ms-pixel-card" data-testid="label-colors-drawer" style={{ gap: '8px' }}>
-      <div className="ms-pixel-card-hd">
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+    <DetailShell
+      as="section"
+      className="ms-board-subview"
+      testId="label-colors-drawer"
+      backTestId="label-colors-close-btn"
+      backLabel={`← ${tr('list.back')}`}
+      onBack={onClose}
+      headerLeading={
+        <>
           <span className="ms-pixel-badge is-map">{tr('lc.title')}</span>
           {pendingChanges.length > 0 && (
             <span className="ms-pixel-chip is-triage">{tr('lc.draftHint')}</span>
           )}
-        </div>
-        <div style={{ display: 'inline-flex', gap: '4px' }}>
-          <button type="button" className="ms-btn" onClick={() => void loadRows()} disabled={loading}>
-            {tr('lc.retry')}
+        </>
+      }
+      headerTrailing={
+        <button type="button" className="ms-btn" onClick={() => void loadRows()} disabled={loading}>
+          {tr('lc.retry')}
+        </button>
+      }
+      footer={
+        <>
+          <button type="button" className="ms-btn" onClick={onClose}>
+            {tr('lc.exit')}
           </button>
-          <button type="button" className="ms-btn" data-testid="label-colors-close-btn" onClick={onClose}>
-            {tr('lc.close')}
+          <button
+            type="button"
+            className="ms-btn is-primary"
+            data-testid="label-colors-save-btn"
+            disabled={saving || pendingChanges.length === 0 || hasInvalidDraft}
+            onClick={() => void handleSave()}
+          >
+            {saving ? tr('lc.saving') : `${tr('lc.save')}${pendingChanges.length > 0 ? ` (${pendingChanges.length})` : ''}`}
           </button>
-        </div>
-      </div>
-
+        </>
+      }
+    >
       {errorMsg && (
-        <div className="ms-error-card" role="alert" style={{ padding: '6px 8px' }}>
+        <div className="ms-error-card ms-board-inline-alert" role="alert">
           {errorMsg}
         </div>
       )}
       {statusMsg && (
-        <div className="ms-muted-text" data-testid="label-colors-status" style={{ margin: 0 }}>
+        <div className="ms-muted-text ms-board-status-line" data-testid="label-colors-status">
           {statusMsg}
         </div>
       )}
@@ -164,7 +184,7 @@ export function LabelColorsDrawer({
           <p className="ms-muted-text">{tr('lc.emptyDesc')}</p>
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '320px', overflowY: 'auto' }}>
+        <div className="ms-label-colors-list">
           {rows.map((row) => {
             const rawVal = Object.prototype.hasOwnProperty.call(draftColors, row.name)
               ? draftColors[row.name]
@@ -176,56 +196,42 @@ export function LabelColorsDrawer({
             return (
               <div
                 key={row.name}
+                className={`ms-label-color-row${invalid ? ' is-invalid' : dirty ? ' is-dirty' : ''}`}
                 data-testid={`label-color-row-${row.name}`}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '6px',
-                  flexWrap: 'wrap',
-                  padding: '5px 8px',
-                  borderRadius: '6px',
-                  border: `1px solid ${invalid ? 'var(--ms-danger)' : dirty ? 'var(--ms-primary)' : 'var(--ms-border)'}`,
-                  background: 'var(--ms-bg)',
-                }}
               >
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: '100px', flex: '1 1 120px' }}>
+                <div className="ms-label-color-info">
                   <span
-                    className="ms-pixel-chip"
+                    className="ms-pixel-chip ms-label-color-preview"
                     style={validHex ? {
-                      alignSelf: 'flex-start',
                       background: `#${validHex}`,
                       borderColor: `#${validHex}`,
                       color: contrastTextForHex(validHex),
-                    } : { alignSelf: 'flex-start' }}
+                    } : undefined}
                   >
                     {row.name}
                   </span>
                   {row.description && (
-                    <span className="ms-pixel-num" style={{ fontSize: '10.5px' }}>
-                      {row.description}
-                    </span>
+                    <span className="ms-pixel-num">{row.description}</span>
                   )}
                 </div>
 
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                <div className="ms-label-color-controls">
                   <input
                     type="color"
+                    className="ms-color-swatch"
                     aria-label={`${row.name} ${tr('lc.colorValue')}`}
                     title={tr('lc.swatchTip')}
                     value={validHex ? `#${validHex}` : '#808080'}
                     onChange={(e) => handleDraftChange(row.name, e.target.value)}
-                    style={{ width: '28px', height: '24px', padding: 0, border: 'none', background: 'transparent', cursor: 'pointer' }}
                   />
                   <input
                     type="text"
-                    className="ms-path-input"
+                    className="ms-path-input ms-color-hex-input"
                     data-testid={`label-color-input-${row.name}`}
                     aria-label={`${row.name} hex`}
                     value={rawVal}
                     placeholder={tr('lc.uncolored')}
                     onChange={(e) => handleDraftChange(row.name, e.target.value)}
-                    style={{ width: '92px', flex: 'none', fontFamily: 'var(--ms-font-mono)' }}
                   />
                 </div>
               </div>
@@ -233,21 +239,6 @@ export function LabelColorsDrawer({
           })}
         </div>
       )}
-
-      <div className="ms-action-row" style={{ justifyContent: 'flex-end' }}>
-        <button type="button" className="ms-btn" onClick={onClose}>
-          {tr('lc.exit')}
-        </button>
-        <button
-          type="button"
-          className="ms-btn is-active"
-          data-testid="label-colors-save-btn"
-          disabled={saving || pendingChanges.length === 0 || hasInvalidDraft}
-          onClick={() => void handleSave()}
-        >
-          {saving ? tr('lc.saving') : `${tr('lc.save')}${pendingChanges.length > 0 ? ` (${pendingChanges.length})` : ''}`}
-        </button>
-      </div>
-    </section>
+    </DetailShell>
   )
 }

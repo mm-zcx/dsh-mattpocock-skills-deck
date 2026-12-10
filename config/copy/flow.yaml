@@ -70,6 +70,16 @@ zh:
   list.copyLinkTitle: 复制链接
   list.openInTrackerTitle: "在当前 Tracker 打开 #{n}"
   detail.viewOnTracker: 打开原票
+  detail.closeBtn: 关闭
+  detail.reopenBtn: 重开
+  detail.addLabelPlaceholder: 添加标签…
+  detail.addLabelBtn: 标签
+  detail.commentsTitle: 评论 ({n})
+  board.newTicket: 新建
+  board.searchPlaceholder: 按编号、标题或标签搜索…
+  board.searchAria: 搜索工单
+  board.stateOpen: 开放
+  map.feedDetailsSummary: 同步详情
   detail.viewOnTrackerHint: 点此打开原票查看
   detail.authFailCta: 去原平台处理后重试
   detail.err.networkShort: 暂时连不上远端仓库，冷却中，稍等几秒再试
@@ -344,6 +354,16 @@ en:
   list.copyLinkTitle: Copy link
   list.openInTrackerTitle: "Open #{n} in the current tracker"
   detail.viewOnTracker: Open issue
+  detail.closeBtn: Close
+  detail.reopenBtn: Reopen
+  detail.addLabelPlaceholder: Add label…
+  detail.addLabelBtn: Label
+  detail.commentsTitle: Comments ({n})
+  board.newTicket: New
+  board.searchPlaceholder: Search #key, title, or label…
+  board.searchAria: Search tickets
+  board.stateOpen: Open
+  map.feedDetailsSummary: Sync details
   detail.viewOnTrackerHint: Click to open the issue
   detail.authFailCta: Resolve on the platform, then retry
   detail.err.networkShort: Cannot reach the remote repository right now; try again in a few seconds.

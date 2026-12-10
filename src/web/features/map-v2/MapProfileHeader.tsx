@@ -1,9 +1,8 @@
 /**
- * src/web/features/map-v2/MapProfileHeader.tsx —— 探索地图 / 规格容器档案头与馈送状态条
+ * src/web/features/map-v2/MapProfileHeader.tsx —— 探索地图 / 规格容器档案头与折叠式馈送状态条
  *
  * 所有计数（总数 / 可接 / 在办 / 被挡 / 已完成）100% 直接读取 `model.counts` / `model.profile`，
- * 不在视图层另写第二套统计口径；并通过 `data-container-kind="map" | "spec"` 严格区分探索地图紫
- * `#c084fc`（`--ms-map-purple`）与规格蓝 `#1D4ED8`（`--ms-spec-blue`）身份色。
+ * 身份色由双模语义属性 `[data-container-kind="map"|"spec"]` 驱动（移除覆写暗色补丁的内联颜色）。
  */
 
 import * as React from 'react'
@@ -56,8 +55,8 @@ export function MapProfileHeader({
   onOpenContainerSource,
   onTriggerContainerAction,
 }: MapProfileHeaderProps) {
+  const [feedDetailsOpen, setFeedDetailsOpen] = React.useState(false)
   const isSpec = profile.kind === 'spec'
-  const accentColor = isSpec ? 'var(--ms-spec-blue, #1D4ED8)' : 'var(--ms-map-purple, #c084fc)'
   const badgeText = formatBadgeText(profile)
   const kindText = tr(isSpec ? 'type.spec' : 'type.map')
 
@@ -67,6 +66,7 @@ export function MapProfileHeader({
     .join(' · ')
 
   const showRetry = Boolean(feedErrorMessage || feed.state === 'failed' || feedPartial)
+  const hasFeedAlert = Boolean(liveSyncing || feedErrorMessage || feed.state === 'failed' || feedPartial || feed.capped)
 
   return (
     <section
@@ -74,18 +74,13 @@ export function MapProfileHeader({
       data-testid="map-v2-profile-header"
       data-container-kind={profile.kind}
       data-archived={archived ? '1' : '0'}
-      style={{
-        borderColor: archived ? 'var(--ms-border)' : accentColor,
-        gap: '8px',
-      }}
     >
       <div className="ms-pixel-card-hd ms-map-header-top">
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', minWidth: 0 }}>
+        <div className="ms-map-header-meta">
           <span
             className={`ms-pixel-badge ${isSpec ? 'is-spec' : 'is-map'}`}
             data-testid="map-v2-kind-badge"
             data-container-kind={profile.kind}
-            style={{ borderColor: accentColor, color: accentColor }}
           >
             {kindText}
           </span>
@@ -101,11 +96,11 @@ export function MapProfileHeader({
           )}
         </div>
 
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
+        <div className="ms-map-header-actions">
           {!archived && (
             <button
               type="button"
-              className="ms-btn is-active"
+              className="ms-btn is-primary"
               data-testid="map-v2-container-action-btn"
               onClick={onTriggerContainerAction}
             >
@@ -114,7 +109,7 @@ export function MapProfileHeader({
           )}
           <button
             type="button"
-            className={`ms-btn${archived ? ' is-active' : ''}`}
+            className={`ms-btn${archived ? ' is-primary' : ''}`}
             data-testid="map-v2-container-archive-btn"
             title={tr('map.archiveTitle')}
             onClick={onOpenContainerArchive}
@@ -124,7 +119,7 @@ export function MapProfileHeader({
           {hasSourceUrl && (
             <button
               type="button"
-              className="ms-btn"
+              className="ms-btn is-ghost"
               data-testid="map-v2-container-open-btn"
               onClick={onOpenContainerSource}
             >
@@ -137,126 +132,116 @@ export function MapProfileHeader({
       <h2
         className="ms-pixel-card-title ms-map-header-title"
         data-testid="map-v2-profile-title"
-        style={{ fontSize: '14px', margin: 0 }}
       >
         {profile.title || badgeText}
       </h2>
 
       {profile.hasDestination ? (
-        <p className="ms-muted-text ms-map-destination" data-testid="map-v2-destination" style={{ margin: 0 }}>
+        <p className="ms-muted-text ms-map-destination" data-testid="map-v2-destination">
           {profile.destination}
         </p>
       ) : (
         profile.kind === 'map' && (
-          <p className="ms-muted-text ms-map-destination is-empty" data-testid="map-v2-destination-empty" style={{ margin: 0 }}>
+          <p className="ms-muted-text ms-map-destination is-empty" data-testid="map-v2-destination-empty">
             {tr('list.noDest')}
           </p>
         )
       )}
 
-      {/* 计数行 100% 源自 model.counts，与卡片墙渲染张数严格一致 */}
-      <div
-        className="ms-map-counts"
-        data-testid="map-v2-counts"
-        style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}
-      >
-        <span className="ms-pixel-chip" data-testid="map-v2-count-total">
-          {locale === 'zh' ? `总计 ${counts.total}` : `Total ${counts.total}`}
-        </span>
-        <span className="ms-pixel-chip is-ready" data-testid="map-v2-count-ready">
-          {tr('map.grpTakeable', { n: counts.ready })}
-        </span>
-        <span className="ms-pixel-chip" data-testid="map-v2-count-doing">
-          {tr('map.grpClaimed', { n: counts.doing })}
-        </span>
-        <span className="ms-pixel-chip is-triage" data-testid="map-v2-count-blocked">
-          {tr('map.grpBlocked', { n: counts.blocked })}
-        </span>
-        <span className="ms-pixel-chip" data-testid="map-v2-count-closed">
-          {tr('map.grpClosed', { n: counts.closed })}
-        </span>
-      </div>
-
-      {/* 进度条 + 馈送状态条 */}
-      <div
-        className="ms-map-feed-bar"
-        data-testid="map-v2-feed-status"
-        data-feed-state={feed.state}
-        data-feed-source={feedSource}
-        data-live-syncing={liveSyncing ? '1' : '0'}
-        style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}
-      >
-        <span className="ms-pixel-num">{tr('map.progressCap')}</span>
-        <div
-          className="ms-map-progress-track"
-          data-testid="map-v2-progress-track"
-          style={{
-            flex: '1 1 80px',
-            height: '6px',
-            minWidth: '64px',
-            borderRadius: '999px',
-            background: 'var(--ms-muted)',
-            overflow: 'hidden',
-          }}
-        >
-          <div
-            className="ms-map-progress-fill"
-            data-testid="map-v2-progress-fill"
-            style={{
-              width: `${profile.progressPercent}%`,
-              height: '100%',
-              background: accentColor,
-            }}
-          />
+      {/* 合并 5 枚统计胶囊与紧凑进度条 */}
+      <div className="ms-map-metrics-block">
+        <div className="ms-map-counts" data-testid="map-v2-counts">
+          <span className="ms-pixel-chip" data-testid="map-v2-count-total">
+            {locale === 'zh' ? `总计 ${counts.total}` : `Total ${counts.total}`}
+          </span>
+          <span className="ms-pixel-chip is-ready" data-testid="map-v2-count-ready">
+            {tr('map.grpTakeable', { n: counts.ready })}
+          </span>
+          <span className="ms-pixel-chip" data-testid="map-v2-count-doing">
+            {tr('map.grpClaimed', { n: counts.doing })}
+          </span>
+          <span className="ms-pixel-chip is-blocked" data-testid="map-v2-count-blocked">
+            {tr('map.grpBlocked', { n: counts.blocked })}
+          </span>
+          <span className="ms-pixel-chip" data-testid="map-v2-count-closed">
+            {tr('map.grpClosed', { n: counts.closed })}
+          </span>
         </div>
-        <span className="ms-pixel-num" data-testid="map-v2-progress-percent">
-          {`${profile.progressPercent}%`}
-        </span>
 
-        {segmentsText && (
-          <span className="ms-pixel-num ms-map-feed-segments" data-testid="map-v2-feed-segments">
-            {segmentsText}
+        <div
+          className="ms-map-feed-bar"
+          data-testid="map-v2-feed-status"
+          data-feed-state={feed.state}
+          data-feed-source={feedSource}
+          data-live-syncing={liveSyncing ? '1' : '0'}
+        >
+          <span className="ms-pixel-num">{tr('map.progressCap')}</span>
+          <div className="ms-map-progress-track" data-testid="map-v2-progress-track">
+            <div
+              className="ms-map-progress-fill"
+              data-testid="map-v2-progress-fill"
+              style={{ width: `${profile.progressPercent}%` }}
+            />
+          </div>
+          <span className="ms-pixel-num" data-testid="map-v2-progress-percent">
+            {`${profile.progressPercent}%`}
           </span>
-        )}
+        </div>
 
-        {liveSyncing && (
-          <span className="ms-sync-badge" data-testid="map-v2-live-syncing">
-            {tr('map.subCountLoading')}
-          </span>
-        )}
-
-        {feedPartial && !liveSyncing && (
-          <span className="ms-sync-badge is-reconnecting" data-testid="map-v2-feed-partial">
-            {locale === 'zh' ? '部分/降级数据' : 'Partial / fallback'}
-          </span>
-        )}
-
-        {feed.capped && (
-          <span className="ms-sync-badge is-reconnecting" data-testid="map-v2-feed-capped">
-            {tr('map.subCountCapped', { n: 1000 })}
-          </span>
-        )}
-
-        {feedErrorMessage && (
-          <span className="ms-sync-badge is-degraded" data-testid="map-v2-feed-error" role="alert">
-            {feedErrorMessage}
-          </span>
-        )}
-
-        {showRetry && (
-          <button
-            type="button"
-            className="ms-btn"
-            data-testid="map-v2-retry-btn"
-            onClick={onRetry}
+        {(segmentsText || hasFeedAlert) && (
+          <details
+            className="ms-map-feed-details"
+            data-testid="map-v2-feed-details"
+            open={hasFeedAlert || feedDetailsOpen}
+            onToggle={(e) => setFeedDetailsOpen(Boolean((e.currentTarget as HTMLDetailsElement).open))}
           >
-            {tr('map.subCountRetry')}
-          </button>
+            <summary className="ms-map-feed-summary">
+              <span>{tr('map.feedDetailsSummary')}</span>
+              {liveSyncing && (
+                <span className="ms-sync-badge is-loading" data-testid="map-v2-live-syncing">
+                  {tr('map.subCountLoading')}
+                </span>
+              )}
+              {feedPartial && !liveSyncing && (
+                <span className="ms-sync-badge is-reconnecting" data-testid="map-v2-feed-partial">
+                  {locale === 'zh' ? '部分/降级数据' : 'Partial / fallback'}
+                </span>
+              )}
+              {feed.capped && (
+                <span className="ms-sync-badge is-reconnecting" data-testid="map-v2-feed-capped">
+                  {tr('map.subCountCapped', { n: 1000 })}
+                </span>
+              )}
+              {feedErrorMessage && (
+                <span className="ms-sync-badge is-degraded" data-testid="map-v2-feed-error" role="alert">
+                  {feedErrorMessage}
+                </span>
+              )}
+            </summary>
+
+            <div className="ms-map-feed-details-body">
+              {segmentsText && (
+                <span className="ms-pixel-num ms-map-feed-segments" data-testid="map-v2-feed-segments">
+                  {segmentsText}
+                </span>
+              )}
+              {showRetry && (
+                <button
+                  type="button"
+                  className="ms-btn"
+                  data-testid="map-v2-retry-btn"
+                  onClick={onRetry}
+                >
+                  {tr('map.subCountRetry')}
+                </button>
+              )}
+            </div>
+          </details>
         )}
       </div>
 
       {profile.errorText && (
-        <div className="ms-error-card" data-testid="map-v2-profile-error" role="alert" style={{ padding: '6px 8px' }}>
+        <div className="ms-error-card ms-map-profile-error" data-testid="map-v2-profile-error" role="alert">
           {profile.errorText}
         </div>
       )}

@@ -498,3 +498,400 @@ body {
 .ms-shell-root[data-pane-bar-pos="bottom"] .ms-toast {
   bottom: 40px;
 }
+
+/* ── 无障碍仅读屏隐藏原语 ────────────────────────────────────────────── */
+.ms-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ── 通用 7px 标签色点与表单原语 ─────────────────────────────────────── */
+.ms-label-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--ms-radius-pill);
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.ms-textarea {
+  width: 100%;
+  padding: var(--ms-space-6) var(--ms-space-8);
+  border-radius: var(--ms-radius-sm);
+  border: 1px solid var(--ms-card-border);
+  background: var(--ms-bg);
+  color: var(--ms-fg);
+  font-family: var(--ms-font-sans);
+  font-size: var(--ms-text-sm);
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.ms-textarea:hover {
+  border-color: var(--ms-secondary-fg);
+}
+
+.ms-chip-remove-btn {
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 0 var(--ms-space-2);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.ms-chip-remove-btn:hover {
+  color: var(--ms-danger-fg);
+}
+
+/* ── 卡片「···」更多操作菜单原语（原生 details + 绝对定位浮层） ─────── */
+.ms-more-menu {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.ms-more-trigger {
+  list-style: none;
+  user-select: none;
+}
+
+.ms-more-trigger::-webkit-details-marker {
+  display: none;
+}
+
+.ms-more-menu[open] > .ms-more-trigger {
+  background: var(--ms-interactive-hover);
+  color: var(--ms-fg);
+}
+
+.ms-more-popover {
+  position: absolute;
+  top: calc(100% + var(--ms-space-4));
+  right: 0;
+  z-index: 80;
+  min-width: 132px;
+  padding: var(--ms-space-4);
+  border-radius: var(--ms-radius-md);
+  border: 1px solid var(--ms-card-border);
+  background: var(--ms-card);
+  color: var(--ms-card-fg);
+  box-shadow: var(--ms-shadow-md);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-2);
+}
+
+.ms-more-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: var(--ms-space-6) var(--ms-space-8);
+  border: none;
+  border-radius: var(--ms-radius-xs);
+  background: transparent;
+  color: var(--ms-fg);
+  font-family: var(--ms-font-sans);
+  font-size: var(--ms-text-sm);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.ms-more-item:hover:not(:disabled) {
+  background: var(--ms-interactive-hover);
+}
+
+.ms-more-item:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+/* ── 跨页签统一详情与全页子视图骨架（DetailShell） ───────────────────── */
+.ms-detail-shell {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+  gap: 0;
+}
+
+.ms-detail-shell[data-container-kind="map"] {
+  border-color: var(--ms-map-border);
+}
+
+.ms-detail-shell[data-container-kind="spec"] {
+  border-color: var(--ms-spec-border);
+}
+
+.ms-detail-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ms-space-6);
+  padding: var(--ms-space-8) var(--ms-space-10);
+  border-bottom: 1px solid var(--ms-border);
+  background: var(--ms-secondary);
+  flex-shrink: 0;
+}
+
+.ms-detail-header-leading,
+.ms-detail-header-trailing {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ms-space-4);
+  min-width: 0;
+}
+
+.ms-detail-back-btn {
+  padding-left: var(--ms-space-4);
+  padding-right: var(--ms-space-6);
+  font-weight: 500;
+}
+
+.ms-detail-scroll-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--ms-space-10) var(--ms-space-12);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-10);
+}
+
+.ms-detail-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--ms-space-6);
+  padding: var(--ms-space-8) var(--ms-space-10);
+  border-top: 1px solid var(--ms-border);
+  background: var(--ms-secondary);
+  flex-shrink: 0;
+}
+
+.ms-detail-title {
+  margin: 0;
+  font-size: var(--ms-text-md);
+  font-weight: 600;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.ms-detail-blocked-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ms-space-4);
+}
+
+.ms-detail-body-card {
+  padding: var(--ms-space-10) var(--ms-space-12);
+  border-radius: var(--ms-radius-sm);
+  border: 1px solid var(--ms-border);
+  background: var(--ms-bg);
+}
+
+.ms-detail-actions-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ms-space-6);
+}
+
+.ms-detail-labels-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-6);
+  padding-top: var(--ms-space-4);
+  border-top: 1px solid var(--ms-border);
+}
+
+.ms-detail-label-chips,
+.ms-detail-triage-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ms-space-4);
+}
+
+.ms-detail-add-label-form {
+  display: flex;
+  align-items: center;
+  gap: var(--ms-space-4);
+}
+
+.ms-detail-comments-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-8);
+  padding-top: var(--ms-space-6);
+  border-top: 1px solid var(--ms-border);
+}
+
+.ms-detail-section-title {
+  font-size: var(--ms-text-sm);
+  font-weight: 600;
+}
+
+.ms-detail-comments-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-6);
+}
+
+.ms-comment-card {
+  padding: var(--ms-space-8) var(--ms-space-10);
+  border-radius: var(--ms-radius-sm);
+  border: 1px solid var(--ms-border);
+  background: var(--ms-bg);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-4);
+}
+
+.ms-comment-meta {
+  font-size: var(--ms-text-xs);
+  color: var(--ms-muted-fg);
+}
+
+.ms-comment-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-6);
+}
+
+.ms-comment-form-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* ── 跨页签通用 SafeMarkdown 排版（工单详情 / 评论 / 技能阅读器共享） ── */
+.ms-md {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-8);
+  font-size: var(--ms-text-base);
+  line-height: 1.6;
+  word-break: break-word;
+  min-width: 0;
+}
+
+.ms-comment-md {
+  font-size: var(--ms-text-sm);
+  gap: var(--ms-space-6);
+}
+
+.ms-md-h1,
+.ms-md-h2,
+.ms-md-h3 {
+  margin: var(--ms-space-6) 0 var(--ms-space-2);
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.ms-md-h1 {
+  font-size: var(--ms-text-lg);
+}
+
+.ms-md-h2 {
+  font-size: var(--ms-text-md);
+  border-bottom: 1px solid var(--ms-border);
+  padding-bottom: var(--ms-space-4);
+}
+
+.ms-md-h3 {
+  font-size: var(--ms-text-base);
+}
+
+.ms-md-p {
+  margin: 0;
+}
+
+.ms-md-ul,
+.ms-md-ol {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-4);
+}
+
+.ms-md-task-li {
+  list-style: none;
+  margin-left: -14px;
+}
+
+.ms-md-task {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: var(--ms-space-6);
+}
+
+.ms-md-pre {
+  margin: 0;
+  padding: var(--ms-space-8) var(--ms-space-10);
+  border-radius: var(--ms-radius-sm);
+  border: 1px solid var(--ms-border);
+  background: var(--ms-muted);
+  color: var(--ms-code-fg);
+  font-family: var(--ms-font-mono);
+  font-size: var(--ms-text-xs);
+  line-height: 1.5;
+  overflow-x: auto;
+  white-space: pre;
+  max-width: 100%;
+}
+
+.ms-md-inline-code {
+  padding: 1px var(--ms-space-4);
+  border-radius: var(--ms-radius-xs);
+  background: var(--ms-muted);
+  color: var(--ms-code-fg);
+  font-family: var(--ms-font-mono);
+  font-size: var(--ms-text-xs);
+}
+
+.ms-md-quote {
+  margin: 0;
+  padding: var(--ms-space-6) var(--ms-space-10);
+  border-left: 3px solid var(--ms-spec-accent);
+  background: var(--ms-muted);
+  color: var(--ms-secondary-fg);
+  border-radius: 0 var(--ms-radius-xs) var(--ms-radius-xs) 0;
+}
+
+.ms-md-hr {
+  border: none;
+  border-top: 1px solid var(--ms-border);
+  margin: var(--ms-space-4) 0;
+}
+
+.ms-md-img {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--ms-radius-sm);
+}
+
+.ms-md-ext-link {
+  color: var(--ms-spec-fg);
+  text-decoration: underline;
+  word-break: break-all;
+}

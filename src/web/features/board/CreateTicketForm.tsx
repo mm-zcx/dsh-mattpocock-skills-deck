@@ -1,11 +1,12 @@
 /**
- * src/web/features/board/CreateTicketForm.tsx —— 新建工单向导（issue / bug / spec / map）
+ * src/web/features/board/CreateTicketForm.tsx —— 全页新建工单向导（吸顶返回栏 + 自然单层滚动 + 吸底提交栏）
  */
 
 import * as React from 'react'
 
 import type { WebApiClient } from '../../api/client.js'
 import type { LocaleCode } from '../../inline/shared-prefs.js'
+import { DetailShell } from '../../shared/DetailShell.js'
 import type { TranslateFn } from '../../shell/i18n.js'
 import type { SyncController } from '../../state/sync-controller.js'
 import { isStaleOrAbortedBoardResult } from './board-model.js'
@@ -137,33 +138,52 @@ export function CreateTicketForm({
   ]
 
   return (
-    <section className="ms-pixel-card" data-testid="create-ticket-form" style={{ gap: '8px' }}>
-      <div className="ms-pixel-card-hd">
+    <DetailShell
+      as="section"
+      className="ms-board-subview"
+      testId="create-ticket-form"
+      backTestId="create-cancel-btn"
+      backLabel={`← ${tr('list.back')}`}
+      onBack={onCancel}
+      headerLeading={
         <span className="ms-pixel-badge is-spec">
           {locale === 'zh' ? '新建工单' : 'New Ticket'}
         </span>
-        <button type="button" className="ms-btn" data-testid="create-cancel-btn" onClick={onCancel}>
-          {tr('switch.cancel')}
-        </button>
-      </div>
-
+      }
+      footer={
+        <>
+          <button type="button" className="ms-btn" onClick={onCancel}>
+            {tr('switch.cancel')}
+          </button>
+          <button
+            type="button"
+            className="ms-btn is-primary"
+            data-testid="create-submit-btn"
+            disabled={submitting || !title.trim()}
+            onClick={() => void handleSubmit()}
+          >
+            {submitting ? tr('panel.submitting') : tr('env.formSubmit')}
+          </button>
+        </>
+      }
+    >
       <form
-        style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}
+        className="ms-board-form"
         onSubmit={(e) => {
           e.preventDefault()
           void handleSubmit()
         }}
       >
         <div
+          className="ms-segmented-group"
           role="group"
           aria-label={tr('create.kindGroupAria')}
-          style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', alignItems: 'center' }}
         >
           {kindOptions.map((opt) => (
             <button
               key={opt.id}
               type="button"
-              className={`ms-btn ${kind === opt.id ? 'is-active' : ''}`}
+              className={`ms-seg-btn ${kind === opt.id ? 'is-active' : ''}`}
               data-testid={`create-kind-${opt.id}`}
               aria-pressed={kind === opt.id}
               onClick={() => handleChangeKind(opt.id)}
@@ -183,25 +203,15 @@ export function CreateTicketForm({
         />
 
         <textarea
-          rows={3}
+          rows={5}
+          className="ms-textarea"
           data-testid="create-body-input"
           value={body}
           onChange={(e) => setBody(e.target.value)}
-          placeholder={locale === 'zh' ? '输入正文描述（可选）…' : 'Enter description (optional)…'}
-          style={{
-            width: '100%',
-            padding: '6px 8px',
-            borderRadius: '6px',
-            border: '1px solid var(--ms-card-border)',
-            background: 'var(--ms-bg)',
-            color: 'var(--ms-fg)',
-            fontFamily: 'var(--ms-font-sans)',
-            fontSize: '12px',
-            resize: 'vertical',
-          }}
+          placeholder={locale === 'zh' ? '输入正文描述（支持 Markdown，可选）…' : 'Enter description (Markdown supported, optional)…'}
         />
 
-        <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', alignItems: 'center' }}>
+        <div className="ms-board-form-row">
           <input
             type="text"
             className="ms-path-input"
@@ -214,8 +224,7 @@ export function CreateTicketForm({
             <button
               key={lbl}
               type="button"
-              className="ms-pixel-chip"
-              style={{ cursor: 'pointer' }}
+              className="ms-pixel-chip ms-board-label-chip"
               onClick={() => toggleSuggestedLabel(lbl)}
             >
               +{lbl}
@@ -223,14 +232,13 @@ export function CreateTicketForm({
           ))}
         </div>
 
-        <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', alignItems: 'center' }}>
+        <div className="ms-board-form-row">
           <select
-            className="ms-ws-select"
+            className="ms-ws-select ms-board-scope-select"
             data-testid="create-scope-kind-select"
             aria-label={tr('create.scopeTypeAria')}
             value={scopeKind}
             onChange={(e) => setScopeKind(e.target.value as CreateScopeKind)}
-            style={{ maxWidth: '160px' }}
           >
             <option value="effort">{tr('create.scopeEffort')}</option>
             <option value="feature">{tr('create.scopeFeature')}</option>
@@ -263,26 +271,11 @@ export function CreateTicketForm({
         )}
 
         {errorMsg && (
-          <div className="ms-error-card" role="alert" style={{ padding: '6px 8px' }}>
+          <div className="ms-error-card ms-board-inline-alert" role="alert">
             {errorMsg}
           </div>
         )}
-
-        <div className="ms-action-row" style={{ justifyContent: 'flex-end' }}>
-          <button type="button" className="ms-btn" onClick={onCancel}>
-            {tr('switch.cancel')}
-          </button>
-          <button
-            type="button"
-            className="ms-btn is-active"
-            data-testid="create-submit-btn"
-            disabled={submitting || !title.trim()}
-            onClick={() => void handleSubmit()}
-          >
-            {submitting ? tr('panel.submitting') : tr('env.formSubmit')}
-          </button>
-        </div>
       </form>
-    </section>
+    </DetailShell>
   )
 }

@@ -3,7 +3,7 @@
  *
  * 严格遵循单向依赖与零闭包隔离规范：
  *   - 技能清单与重要程度唯一消费 `src/shared/matt-skills.ts`，文案消费中央词表 `tr('skilldesc.' + name)`；
- *   - 顶部固定通用建议 `/ask-matt` 药丸与清爽单列表视图，打开详情后以内联全高阅读器替换列表区；
+ *   - 列表态展示顶部通用建议 `/ask-matt` 药丸；打开详情后隐藏推荐条释放阅读器满高（DOM 常驻保活）；
  *   - 严禁 import `*.css`、`src/client/`、`src/server/`、`node:*` 或做 JS 几何量改循环。
  */
 
@@ -17,6 +17,7 @@ import { useSkillsController } from './useSkillsController.js'
 
 export function SkillsFeature({
   api,
+  host,
   locale,
   tr,
   activeCwd,
@@ -34,38 +35,24 @@ export function SkillsFeature({
 
   const detailOpen = ctrl.activeLayer !== null
 
+  const handleOpenExternalUrl = React.useCallback((url: string) => {
+    host.openExternal(url)
+  }, [host])
+
   return (
     <section
-      className={`ms-skills-root ${detailOpen ? 'is-detail-open' : ''}`}
+      className={`ms-skills-root${detailOpen ? ' is-detail-open' : ''}`}
       data-feature-tab="skills"
       aria-label={tr('panel.tabSkills')}
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '8px',
-        minWidth: 0,
-        ...(detailOpen ? { height: '100%', minHeight: 0 } : {}),
-      }}
     >
       <div
         className="ms-skills-rec-bar"
         data-testid="skills-recommended-bar"
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '6px',
-          padding: '6px 8px',
-          borderRadius: '8px',
-          border: '1px solid var(--ms-border)',
-          background: 'var(--ms-card)',
-          flexShrink: 0,
-        }}
+        hidden={detailOpen}
       >
         <span
           className="ms-skills-rec-title"
           data-testid="skills-recommended-title"
-          style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ms-muted-fg)' }}
         >
           {tr('skill.generic')}
         </span>
@@ -92,6 +79,7 @@ export function SkillsFeature({
           onCopyPath={ctrl.copyActivePath}
           onTrigger={ctrl.triggerSkill}
           onOpenSkill={ctrl.openSkill}
+          onOpenExternalUrl={handleOpenExternalUrl}
         />
       ) : (
         <SkillsList

@@ -1,5 +1,5 @@
 /**
- * src/web/features/map-v2/TicketCardWall.tsx —— 纯 CSS Grid 零抖动卡片墙
+ * src/web/features/map-v2/TicketCardWall.tsx —— 纯 CSS Grid 零抖动卡片墙与阻塞源平滑定位
  *
  * 严格按照 `model.cards.sequence`（open 接 closed，由 `orderTicketBoard` 排出：在办 → 可接 → 被挡 → 已完成）
  * 顺序渲染每张卡片；严禁在组件内执行任何 JS 布局测量或写回元素尺寸。
@@ -28,13 +28,22 @@ export function TicketCardWall({ model, locale, tr }: TicketCardWallProps) {
 
   const handleFocusBlocker = React.useCallback((blockerCardId: string | null) => {
     if (!blockerCardId) return
-    setLitCardId((prev) => (prev === blockerCardId ? null : blockerCardId))
+    setLitCardId((prev) => {
+      const next = prev === blockerCardId ? null : blockerCardId
+      if (next && typeof document !== 'undefined' && typeof document.getElementById === 'function') {
+        const target = document.getElementById(next)
+        if (target && typeof target.scrollIntoView === 'function') {
+          target.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+        }
+      }
+      return next
+    })
   }, [])
 
   if (model.feed.empty || model.cards.sequence.length === 0) {
     return (
       <div className="ms-empty-state ms-map-empty-wall" data-testid="map-v2-empty-wall">
-        <span className="ms-muted-text" style={{ margin: 0 }}>
+        <span className="ms-muted-text ms-map-empty-text">
           {tr(model.profile.kind === 'spec' ? 'map.specSubCount' : 'map.subCount', { n: 0, c: 0 })}
         </span>
       </div>
@@ -46,12 +55,6 @@ export function TicketCardWall({ model, locale, tr }: TicketCardWallProps) {
       className="ms-map-wall"
       data-testid="map-v2-wall"
       data-card-count={String(model.cards.sequence.length)}
-      style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))',
-        gap: '10px',
-        minWidth: 0,
-      }}
     >
       {model.cards.sequence.map((card, idx) => {
         const facts = orderedFacts[idx]
