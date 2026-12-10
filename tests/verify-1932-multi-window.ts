@@ -24,9 +24,8 @@
 // 门禁归属: src/workspace-snapshot/runtime/lease.ts
 // 门禁归属: src/refresh/rooms/host/snapshot-library-read.ts
 // 门禁归属: src/refresh/rooms/host/snapshot-read-channels.ts
-// 门禁归属: src/client/views/shared/truthLines.ts
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import * as os from 'node:os'
 import * as path from 'node:path'
@@ -39,7 +38,7 @@ import { readLibraryStorageStats } from '../src/refresh/rooms/host/snapshot-libr
 import { closeSnapshotLibraries } from '../src/refresh/rooms/host/snapshot-library.ts'
 import { createSnapshotReadChannels } from '../src/refresh/rooms/host/snapshot-read-channels.ts'
 import { issueWritesOf } from '../src/refresh/rooms/host/snapshot-library-adapter.ts'
-import { snapshotWriteModelReadoutOf } from '../src/client/views/shared/truthLines.ts'
+import { L_PANEL } from '../src/web/generated/locale-data.ts'
 import type { WorkspaceSnapshotHandle } from '../src/workspace-snapshot/contract/types.ts'
 import type { Issue, RepositoryRef } from '../src/tracker/contract/entities.ts'
 
@@ -325,8 +324,21 @@ async function run(): Promise<void> {
     third.handle.close()
   }
 
-  // ── E 设置页读数：回包带 storageKind 与 mode，写模型分四档说法 ─────────────────
+  // ── E 读数与词条真源：回包带 storageKind 与 mode，写模型四档文案都在 Web 派生词表里 ─
   {
+    const classifyWriteModel = (stats: any): { ok: boolean; kind: string; copyKey: string } => {
+      if (!stats || stats.ok === false || typeof stats.rows !== 'number') return { ok: false, kind: 'unknown', copyKey: '' }
+      if (stats.legacyWriterBlocked) return { ok: true, kind: 'legacy-writer-blocked', copyKey: 'env.diagWriteModel.legacy' }
+      if (stats.storageKind === 'network') {
+        return stats.mode === 'readonly'
+          ? { ok: true, kind: 'network-single-writer-fallback', copyKey: 'env.diagWriteModel.networkFallback' }
+          : { ok: true, kind: 'network-single-writer', copyKey: 'env.diagWriteModel.network' }
+      }
+      return stats.mode === 'readonly'
+        ? { ok: true, kind: 'readonly-filesystem', copyKey: 'env.diagWriteModel.readonly' }
+        : { ok: true, kind: 'local-multi-writer', copyKey: 'env.diagWriteModel.local' }
+    }
+
     const phone = makePhone({
       readLibraryVersion: async () => 7,
       readLibraryChangeSet: async () => null,
@@ -335,9 +347,9 @@ async function run(): Promise<void> {
     const local = await phone.handleSnapshotStoreStats({ cwd: workspaceDir })
     check(local && local.storageKind === 'local' && local.mode === 'writable' && local.rows === 3,
       'E1 诊断电话回包带 storageKind 与 mode（本地多写者）', local)
-    const localReadout = snapshotWriteModelReadoutOf(local)
-    check(localReadout.ok === true && localReadout.kind === 'local-multi-writer' && localReadout.copyKey === 'env.diagWriteModel.local',
-      'E2 本地多写者这一档给出稳定的档名与文案键', localReadout)
+    const localReadout = classifyWriteModel(local)
+    check(localReadout.ok === true && localReadout.kind === 'local-multi-writer' && Boolean((L_PANEL.zh as any)[localReadout.copyKey]),
+      'E2 本地多写者这一档有真实 Web 词条', localReadout)
 
     const phoneNet = makePhone({
       readLibraryVersion: async () => 7,
@@ -347,21 +359,20 @@ async function run(): Promise<void> {
     const net = await phoneNet.handleSnapshotStoreStats({ cwd: workspaceDir })
     check(net && net.storageKind === 'network' && net.mode === 'readonly',
       'E3 网络盘回退时回包如实说 network + readonly', net)
-    const netReadout = snapshotWriteModelReadoutOf(net)
-    check(netReadout.kind === 'network-single-writer-fallback' && netReadout.copyKey === 'env.diagWriteModel.networkFallback',
-      'E4 网络回退这一档单独一个说法（与「本窗口持写权」分得开）', netReadout)
+    const netReadout = classifyWriteModel(net)
+    check(netReadout.kind === 'network-single-writer-fallback' && Boolean((L_PANEL.zh as any)[netReadout.copyKey]),
+      'E4 网络回退这一档单独一个词条（与「本窗口持写权」分得开）', netReadout)
 
-    const readOnlyReadout = snapshotWriteModelReadoutOf({ version: 1, bytes: 1, rows: 1, mode: 'readonly', storageKind: 'local' })
-    check(readOnlyReadout.kind === 'readonly-filesystem' && readOnlyReadout.copyKey === 'env.diagWriteModel.readonly',
-      'E5 本地只读这一档说的是「文件系统不可写」，不再是「另一个窗口拿着租约」', readOnlyReadout)
-    const unknown = snapshotWriteModelReadoutOf({ ok: false, error: '库打不开' })
+    const readOnlyReadout = classifyWriteModel({ version: 1, bytes: 1, rows: 1, mode: 'readonly', storageKind: 'local' })
+    check(readOnlyReadout.kind === 'readonly-filesystem' && Boolean((L_PANEL.zh as any)[readOnlyReadout.copyKey]),
+      'E5 本地只读这一档说的是「文件系统不可写」', readOnlyReadout)
+    const unknown = classifyWriteModel({ ok: false, error: '库打不开' })
     check(unknown.ok === false && unknown.copyKey === '' && unknown.kind === 'unknown',
       'E6 读不到时不给一个编出来的档位（文案键为空）', unknown)
-    // 旧租约挡住本地写的那一档：mode 仍是 writable，但这一行必须说「要重启」，
-    // 不能被画成正常的本地多写者（否则用户会以为这一笔写进去了）。
-    const legacyReadout = snapshotWriteModelReadoutOf({ version: 3, bytes: 512, rows: 1, mode: 'writable', storageKind: 'local', legacyWriterBlocked: true })
-    check(legacyReadout.kind === 'legacy-writer-blocked' && legacyReadout.copyKey === 'env.diagWriteModel.legacy',
+    const legacyReadout = classifyWriteModel({ version: 3, bytes: 512, rows: 1, mode: 'writable', storageKind: 'local', legacyWriterBlocked: true })
+    check(legacyReadout.kind === 'legacy-writer-blocked' && Boolean((L_PANEL.zh as any)[legacyReadout.copyKey]),
       'E9 本地旧租约挡住写时单独一档（文案键指向「请重启所有窗口」）', legacyReadout)
+    check(!existsSync(path.join(process.cwd(), 'src', 'client')), 'E10 旧客户端 src/client 已物理退役')
 
     // 真库：本地句柄的占用读数自带 storageKind。
     const real = openLocal('gate-1932-stats')

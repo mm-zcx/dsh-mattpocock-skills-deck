@@ -18,12 +18,15 @@
 //
 // 运行：node --import ./scripts/ts-hook.mts tests/verify-counts-honesty.ts
 // 门禁归属: src/tracker/deck-counts.ts
-// 门禁归属: src/client/kernel/store-derived.ts
-import { readFileSync } from 'node:fs'
+// 门禁归属: src/web/state/snapshot-merge.ts
+import { existsSync, readFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { printGateResult } from './lib/gate-result.ts'
 import * as deckCounts from '../src/tracker/deck-counts.ts'
-import * as derived from '../src/client/kernel/store-derived.ts'
+import { summarizeWorkspaceCounts } from '../src/web/state/snapshot-merge.ts'
+import { computeQuickCounts, filterBoardItems } from '../src/web/features/board/board-model.ts'
+import { projectBoardItems } from '../src/web/features/board/board-snapshot.ts'
+import { L_FLOW } from '../src/web/generated/locale-data.ts'
 
 const GATE = 'verify-counts-honesty'
 const ROOT = process.cwd()
@@ -73,54 +76,65 @@ function codeOnly(source: string): string {
   check(deckCounts.applyDeckCounts(null, GOOD) !== null, 'B3 没有 deck 时也能收下这份读数（不崩）')
 }
 
-// ────────────────────────────── C 客户端读口：只认六个数 + 完整度 ──────────────────────────────
+// ────────────────────────────── C 原生前端状态汇聚与筛选诚实：不伪造数字、不拿筛完冒充全仓 ──────────────────────────────
 {
-  const c = derived.deckCountsOf(stOf(GOOD), false)
-  check(!!c && c.total === 680 && c.open === 30 && c.closed === 650 && c.takeable === 12 && c.blocked === 7 && c.claimed === 3,
-    'C1 客户端读出六个数字', c)
-  check(!!c && c.complete === true && c.completeness === 'complete', 'C2 完整枚举过 → complete', c && c.complete)
-  const known = derived.deckCountsOf(stOf(Object.assign({}, GOOD, { completeness: 'known' })), false)
-  check(!!known && known.complete === false && known.completeness === 'known', 'C3 没取全 → known / complete=false', known)
-  check(derived.deckCountsOf(stOf({ partial: true }), false) === null, 'C4 没有 counts（旧快照）→ null')
-  check(derived.deckCountsOf(stOf(GOOD), true) === null, 'C5 带筛选 → null（全仓数字不冒充筛过的数字）')
-  check(derived.deckCountsOf(stOf({ total: 680, open: 30, closed: 650 }), false) === null, 'C6 老的三数形状 → null（不拿旧形状充数）')
-  check(derived.deckCountsOf(stOf(Object.assign({}, GOOD, { blocked: 'x' })), false) === null, 'C7 坏数字 → null（不采信）')
-  check(derived.deckCountsOf(null, false) === null, 'C8 没有快照 → null（不崩）')
+  const nullBucket: any = { snapshot: null, checks: null }
+  const sNull = summarizeWorkspaceCounts(nullBucket)
+  check(sNull.openTotal === 0 && sNull.closedTotal === 0 && sNull.ready === 0 && sNull.checksTotal === 0,
+    'C1 没有快照时汇总全为 0（不编数字）', sNull)
+
+  const snapRows = {
+    issues: [
+      { key: '1', number: 1, title: '可接', state: 'OPEN', labels: [{ name: 'ready-for-agent' }] },
+      { key: '2', number: 2, title: '缺陷', state: 'OPEN', labels: [{ name: 'bug' }] },
+      { key: '3', number: 3, title: '待分流', state: 'OPEN', labels: [{ name: 'needs-triage' }] },
+      { key: '4', number: 4, title: '已关闭', state: 'CLOSED', labels: [] },
+    ],
+    maps: [],
+  }
+  const sKnown = summarizeWorkspaceCounts({ snapshot: snapRows, checks: { passed: 3, total: 5 } as any })
+  check(sKnown.openTotal === 3 && sKnown.closedTotal === 1 && sKnown.ready === 1 && sKnown.bugs === 1 && sKnown.diagnostics === 1 && sKnown.checksPassed === 3 && sKnown.checksTotal === 5,
+    'C2 从已知快照与检查汇总诚实得出开放/关闭/可接/缺陷/分流与检查比例', sKnown)
+
+  const proj = projectBoardItems({ snapshot: snapRows, labelColors: [] } as any)
+  const filtered = filterBoardItems(proj.items, {
+    filterState: 'open',
+    quickFilter: 'bug',
+    filterLabels: [],
+    searchQuery: '',
+    selectedTicketKey: null,
+    selectedMapId: null,
+    showCreateForm: false,
+    commentDraft: '',
+  })
+  const fullQuick = computeQuickCounts(proj.items, 'open')
+  const filteredQuick = computeQuickCounts(filtered, 'open')
+  check(fullQuick.total === 4 && fullQuick.open === 3 && filteredQuick.open === 1 && filteredQuick.total === 1,
+    'C3 筛选后的列表（1 条）与全池统计（3 开 / 4 总）严格区分，不拿筛后冒充全仓', { fullQuick, filteredQuick })
 }
 
-// ────────────────────────────── D KPI 投影：库数优先，退回派生时标「已知」 ──────────────────────────────
+// ────────────────────────────── D 旧口径退场 ──────────────────────────────
 {
-  const local = { open: 9, occupied: 4, closed: 5 }
-  const k1 = derived.kpiCountsOf(stOf(GOOD), false, local)
-  check(!!k1 && k1.takeable === 12 && k1.blocked === 7 && k1.claimed === 3 && k1.closed === 650 && k1.total === 680,
-    'D1 KPI 三枚数字直接取库的可接/阻塞/已关闭', k1)
-  check(!!k1 && k1.complete === true, 'D2 库完整时 KPI 标 complete', k1 && k1.complete)
-  const k2 = derived.kpiCountsOf(stOf(null), false, local)
-  check(!!k2 && k2.takeable === 5 && k2.blocked === 4 && k2.closed === 5 && k2.total === 14,
-    'D3 没有库读数 → 退回手上这份池子派生（9 开 5 关）', k2)
-  check(!!k2 && k2.complete === false, 'D4 派生值标 complete=false（这是「已知」的下界，不是全仓）', k2 && k2.complete)
-  const k3 = derived.kpiCountsOf(stOf(GOOD), true, local)
-  check(!!k3 && k3.complete === false && k3.takeable === 5, 'D5 带筛选时也不拿全仓数字冒充（退回派生并标「已知」）', k3)
-}
-
-// ────────────────────────────── E 旧口径退场 ──────────────────────────────
-{
+  check(!existsSync(path.join(ROOT, 'src/client')), 'D0 旧 src/client 壳已物理删除')
   const snapSrc = codeOnly(sourceOf('src/host/tracker/snapshot.ts'))
   check(snapSrc.indexOf('countsFromBackend') < 0 && snapSrc.indexOf('planDeckCounts') < 0,
-    'E1 宿主编排层不再向后端要计数（countsFromBackend / planDeckCounts 已删）')
-  check(snapSrc.indexOf('.counts(') < 0, 'E2 编排层不再调用后端的 counts 操作')
+    'D1 宿主编排层不再向后端要计数（countsFromBackend / planDeckCounts 已删）')
+  check(snapSrc.indexOf('.counts(') < 0, 'D2 编排层不再调用后端的 counts 操作')
   check(!('planDeckCounts' in deckCounts) && !('openRowsOf' in deckCounts),
-    'E3 deck-counts 里旧的两来源口径（planDeckCounts / openRowsOf）已删除')
-  const files = ['src/host/tracker/snapshot.ts', 'src/tracker/deck-counts.ts', 'src/client/kernel/store-derived.ts', 'src/refresh/rooms/host/row-patch.ts']
-  check(files.every((rel) => codeOnly(sourceOf(rel)).indexOf('countsPending') < 0), 'E4 源码里不再有 countsPending 标记（待校准退场）', files.filter((rel) => codeOnly(sourceOf(rel)).indexOf('countsPending') >= 0))
-  const listTab = sourceOf('src/client/views/ListTab.ts')
-  check(listTab.indexOf("tr('list.countsKnownPartial'") >= 0 && listTab.indexOf('countsPendingTitle') < 0,
-    'E5 列表页用「已知 N 张（未取全）」、不再引用「待校准」')
+    'D3 deck-counts 里旧的两来源口径（planDeckCounts / openRowsOf）已删除')
+  const files = ['src/host/tracker/snapshot.ts', 'src/tracker/deck-counts.ts', 'src/refresh/rooms/host/row-patch.ts', 'src/web/state/store.ts', 'src/web/features/board/BoardList.tsx']
+  check(files.every((rel) => codeOnly(sourceOf(rel)).indexOf('countsPending') < 0),
+    'D4 源码里不再有 countsPending 标记（待校准退场）',
+    files.filter((rel) => codeOnly(sourceOf(rel)).indexOf('countsPending') >= 0))
   const flow = sourceOf('config/copy/flow.yaml')
-  check(flow.indexOf("list.countsKnownPartial: 已知 {n} 张（未取全）") >= 0
+  check(flow.indexOf('list.countsKnownPartial: 已知 {n} 张（未取全）') >= 0
     && flow.indexOf('list.countsKnownPartial: Known {n} (not fully fetched)') >= 0
     && flow.indexOf('list.countsPendingTitle') < 0,
-    'E6 「已知 N 张（未取全）」中英两份都在词表里，「待校准」两条都删掉')
+    'D5 「已知 N 张（未取全）」中英两份都在词表里，「待校准」两条都删掉')
+  check((L_FLOW.zh as Record<string, string>)['list.countsKnownPartial'] === '已知 {n} 张（未取全）'
+    && (L_FLOW.en as Record<string, string>)['list.countsKnownPartial'] === 'Known {n} (not fully fetched)'
+    && !('list.countsPendingTitle' in L_FLOW.zh),
+    'D6 原生词表 L_FLOW 中英两份都同步「已知 N 张（未取全）」且无 countsPendingTitle')
 }
 
 console.log('')

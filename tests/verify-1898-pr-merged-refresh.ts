@@ -30,9 +30,11 @@
 // 门禁归属: src/tracker/rooms/github/read/pulls.ts
 // 门禁归属: src/tracker/rooms/github/read/read-page-cap.ts
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { registerHooks } from 'node:module'
 import * as os from 'node:os'
 import * as path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { printGateResult } from './lib/gate-result.ts'
 import { listIssues } from '../src/tracker/rooms/github/read/issues.ts'
 import { createIssueList } from '../src/refresh/rooms/host/issue-list-fetch.ts'
@@ -47,8 +49,9 @@ import {
 import { CLOSED_PULL_REFRESH_MAX_PAGES } from '../src/refresh/kernel/host-budget.ts'
 // 说明符照仓里其它门禁的写法写 .js：钩子会把它落到 src/ 下的同名 .ts（域源码的形状）。
 import { CLOSED_PULL_REFRESH_INTERVAL_MS, PROBE_INTERVAL_MS } from '../src/shared/time-config/values.js'
-import { deckPrListOf } from '../src/client/kernel/deck-pr-list.ts'
-import { prStateKind } from '../src/client/views/shared/stateKind.ts'
+import { detailTopGate, ticketCardFactsOf, ticketCardStatusOf, ticketFactsContextOf } from '../src/web/features/map-v2/model/ticketCardFacts.ts'
+import { cardPropsOf } from '../src/web/features/map-v2/model/cardPropsOf.ts'
+import { summarizeWorkspaceCounts } from '../src/web/state/snapshot-merge.ts'
 
 const GATE = 'verify-1898-pr-merged-refresh'
 let total = 0
@@ -359,61 +362,64 @@ async function main(): Promise<void> {
       'C9 关库重开之后评审也还在', againIssue && againIssue.reviews && againIssue.reviews.length)
 
     // ============================================================
-    // D. 页签：从库里投影出来的那一行就是「已合并」
+    // D. 原生 Web 投影与 React 组件渲染：从库里读出的已合并 PR 落到结案态、不再挂「可接/打开」
     // ============================================================
-    const slice: any = deckPrListOf({ projection: reopened.snapshot, version: reopened.mergeVersion, rows: reopened.snapshot.issues, stateKindOf: prStateKind })
-    const mergedRow = slice.rows.filter(function (r: any): boolean { return String(r.key) === '42' })[0] || null
-    check(!!mergedRow && mergedRow.stateKind === 'merged', 'D1 页签切片里那一行的状态种类是 merged', mergedRow && mergedRow.stateKind)
-    check(slice.total === 50 && slice.merged === 1 && slice.open === 0,
-      'D2 切片四个数：50 条拉取请求里 1 条已合并、0 条打开', { total: slice.total, merged: slice.merged, open: slice.open })
+    const reopenedIssues: any[] = Array.isArray(reopened?.snapshot?.issues) ? reopened.snapshot.issues : []
+    const mergedRow = reopenedIssues.filter(function (x: any): boolean { return String(x.key) === '42' })[0] || null
+    check(!!mergedRow && detailTopGate(mergedRow as any).reason === 'closed' && detailTopGate(mergedRow as any).clickable === false,
+      'D1 动作门按 mergedAt 判成已结案（clickable=false, reason=closed）', mergedRow && detailTopGate(mergedRow as any))
+    const openOrUnmergedCount = reopenedIssues.filter(function (x: any): boolean { return ticketCardStatusOf(x as any, {}) !== 'closed' }).length
+    check(reopenedIssues.length === 50 && openOrUnmergedCount === 0,
+      'D2 50 条关闭/已合并拉取请求全部落入结案口径（0 条误判成开放）', { total: reopenedIssues.length, openOrUnmergedCount })
+    const summaryCounts = summarizeWorkspaceCounts({ snapshot: reopened.snapshot, checks: null })
+    check(summaryCounts.closedTotal === 50 && summaryCounts.openTotal === 0,
+      'D3 原生 Web 计数摘要把已合并 PR 计入 closedTotal（50/0）', summaryCounts)
 
-    // ---- 真渲染：页面画出来的是「已合并」，那一行不再挂「打开」
+    // ---- 真 React 渲染 MapTicketCard：页面画出来的是结案态（is-closed + 已结案），不再标可接 ----
+    const esbuild = await import('esbuild')
+    registerHooks({
+      load(url, context, nextLoad) {
+        if (url.endsWith('.tsx')) {
+          const src = readFileSync(fileURLToPath(url), 'utf8')
+          const transformed = esbuild.transformSync(src, {
+            loader: 'tsx',
+            jsx: 'automatic',
+            format: 'esm',
+            target: 'es2020',
+            sourcefile: fileURLToPath(url),
+          })
+          return { format: 'module', source: transformed.code, shortCircuit: true }
+        }
+        return nextLoad(url, context)
+      },
+    })
     const React: any = (await import('react')).default
     const { renderToStaticMarkup } = await import('react-dom/server')
-    const labels: Record<string, string> = { 'list.state.merged': '已合并', 'list.state.open': '打开', 'list.state.closed': '已关闭', 'pr.empty': '没有拉取请求' }
-    ;(globalThis as any).localStorage = { getItem: function (): any { return null }, setItem: noop, removeItem: noop }
-    ;(globalThis as any).tr = function (key: any): string { return labels[String(key)] || String(key) }
-    ;(globalThis as any).log = noop
-    ;(globalThis as any).idOfParts = function (a: any, b: any): string { return String(a) + '\u0000' + String(b) }
-    ;(globalThis as any).React = React
-    ;(globalThis as any).Ic = function (props: any): any { return '[' + ((props && props.n) || '?') + ']' }
-    ;(globalThis as any).prFilterForList = function (): any { return { isPullRequest: true } }
-    ;(globalThis as any).buildColorOf = function (): any { return {} }
-    ;(globalThis as any).hexA = function (): any { return null }
-    ;(globalThis as any).darken = function (): any { return null }
-    ;(globalThis as any).CONTAINER_ACCENT = { map: '#bc8cff' }
-    ;(globalThis as any).MOTION = { inlineSpinnerMs: 700 }
-    // 渲染这一组只喂「合并了的那一条」：页签的 key 警告是 PrTab 既有的数组字面量形状（不在本票范围），
-    // 喂 50 行会把同一类警告刷 150 行，盖住门禁自己的断言输出；D2 那组已经用整份切片验过四个数。
-    const renderSlice: any = deckPrListOf({ projection: reopened.snapshot, version: reopened.mergeVersion, rows: [mergedRow], stateKindOf: prStateKind })
-    ;(globalThis as any).useDeckViewSlice = function (_st: any, name: string): any { return name === 'prList' ? renderSlice : null }
-    ;(globalThis as any).deckViewCommand = function (): void {}
-    ;(globalThis as any).prStateKind = prStateKind
-    ;(globalThis as any).prIssuesOf = function (): any[] { return [] }
-    const { DswsCtx, createCx } = await import('../src/client/kernel/ctx.ts')
-    ;(globalThis as any).DswsCtx = DswsCtx
-    const services: any = {
-      slots: { register: function (): any { return function (): void {} }, inject: function (_n: string, fn: any): void { try { fn() } catch (e) {} } },
-      locale: { register: function (): any { return function (): void {} }, bind: function (): any { return (globalThis as any).tr } },
-      timer: { timeout: function (fn: any, ms: any): any { return setTimeout(fn, ms) } },
+    const { MapTicketCard } = await import('../src/web/features/map-v2/MapTicketCard.tsx')
+    const cardLabels: Record<string, string> = {
+      'card.closedSeal': '已结案',
+      'card.pickReady': '可接',
+      'card.doing': '在办',
+      'card.blockedCount': '被挡',
+      'card.statusClosed': '已结案',
+      'card.act.execute': '执行',
+      'tip.detailClosedReadonly': '已结案只读',
     }
-    const fakeStore: any = { snapshot: null, sessionId: 'test', tab: 'pr', cwd: tempRoot, issuePath: { current: null, nodes: [] }, noRepoCard: { expanded: false } }
-    const fakeCx: any = createCx({
-      ctx: { get: function (k: any): any { return services[k] }, effect: function (fn: any): any { const r = fn(); return typeof r === 'function' ? r : function (): void {} }, inject: function (_d: any, cb: any): any { cb({ get: function (k: any): any { return services[k] } }); return { dispose: function (): void {} } } },
-      h: React.createElement,
-      rdom: {},
-      storeSvc: { shared: fakeStore, stores: {}, makeStore: function (): any { return fakeStore }, storeOf: function (): any { return fakeStore }, emit: function (): void {}, sub: function (): any { return function (): void {} }, useStore: function (): any { return fakeStore } },
-      localeSvc: { register: function (): any { return function (): void {} }, bind: function (): any { return (globalThis as any).tr } },
-      timer: services.timer,
-      api: { call: async function (): Promise<any> { return { ok: true } }, inject: function (): void {}, copyText: async function (): Promise<void> {} },
-      router: { open: function (): void {}, toggle: function (): void {} },
-    } as any)
-    const { PrTab } = await import('../src/client/views/PrTab.ts')
-    const html: string = renderToStaticMarkup(React.createElement(DswsCtx.Provider as any, { value: fakeCx }, React.createElement(PrTab as any, { st: { snapshot: null, selection: null, backendModules: [], snapMode: 'real' } })))
-    check(html.indexOf('久等的合并请求') >= 0, 'D3 页签把那条拉取请求画出来了（数据来自库投影，不是页面自己挑行）', html.slice(0, 120))
-    check((html.match(/已合并/g) || []).length === 1, 'D4 页签上写着「已合并」（只有那一行一条）', (html.match(/已合并/g) || []).length)
-    check(html.indexOf('>打开<') < 0, 'D5 那一行不再挂「打开」', html.indexOf('>打开<'))
-    check(html.indexOf('data-state="merged"') >= 0, 'D6 那一行的 data-state 也是 merged（浅色层按它换色）', html.slice(0, 200))
+    const tr = (key: string): string => cardLabels[String(key)] || String(key)
+    const factsCtx = ticketFactsContextOf([mergedRow as any], {
+      cardIdPrefix: 'pr-',
+      actionOf: () => 'execute',
+      textOf: tr,
+    })
+    const facts = ticketCardFactsOf(mergedRow as any, factsCtx)
+    const card = cardPropsOf(facts, {})
+    const html: string = renderToStaticMarkup(
+      React.createElement(MapTicketCard as any, { card, facts, locale: 'zh', tr, lit: false }),
+    )
+    check(html.indexOf('久等的合并请求') >= 0, 'D4 MapTicketCard 真组件把该 PR 画出来', html.slice(0, 120))
+    check(html.indexOf('已结案') >= 0 && html.indexOf('is-closed') >= 0, 'D5 页面渲染出已结案标记（已合并行进结案样式）', html.slice(0, 200))
+    check(html.indexOf('>可接<') < 0 && html.indexOf('disabled') >= 0, 'D6 那一行不再挂「可接」且动作按钮置灰不可点', html.slice(0, 200))
+    check(!existsSync(path.join(process.cwd(), 'src', 'client')), 'D7 旧客户端目录 src/client 已在阶段四物理移除')
 
     // ============================================================
     // E. 节拍：不跟着每一拍探测跑

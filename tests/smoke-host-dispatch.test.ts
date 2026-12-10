@@ -1,16 +1,17 @@
-// smoke-host-dispatch.test.ts — Sidecar 宿主分发端到端冒烟（阶段三去 DSH 壳适配）
-// 验证 createSidecarAssembly + createSidecarServices + createLegacyRpcCompatController 的 RPC 路由与处理器信封契约：
-//   1. wf.logGetSwitch → { ok: true, enabled, ... }；未知端点返回错误信封（或抛错被 handleRpc 捕获为 ok:false）；
-//   2. wf.bind + wf.listLabels + wf.setLabelColors 在隔离临时工作区（os.tmpdir()）上完成真实分派，
-//      成功带 labels / applied+failed，失败带 error.kind，非法入参拦截在 parse 档；
-//   3. 已退役的 DSH 命名守护端点（namingPlan / registerNewSessionWatcher）不再存在于分发表中。
+// smoke-host-dispatch.test.ts — Sidecar HTTP Web 通道与服务装配端到端冒烟（阶段四单核无兼容旧壳适配）
+// 验证 createSidecarAssembly + createSidecarServices + createWebRouteHandler 的 HTTP 路由与信封契约：
+//   1. POST /api/v1/logs.status → 200 { ok: true, data: { enabled, ... } }；未知端点返回 404 false；
+//   2. /api/v1/workspace.selectBackend + /api/v1/workspace.labelColors.list + /api/v1/workspace.labelColors.save
+//      在隔离临时工作区（os.tmpdir()）上完成真实分派，非法入参拦截在 invalid_input / 400 档；
+//   3. 已退役旧 /rpc 与 DSH 命名守护端点不再存在于分发表中（404）。
 // 用法: node --import ./scripts/ts-hook.mts tests/smoke-host-dispatch.test.ts
 import fs from 'node:fs'
+import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { createSidecarAssembly } from '../src/server/assembly.js'
 import { createSidecarServices } from '../src/server/services/index.js'
-import { createLegacyRpcCompatController } from '../src/server/http/legacy-rpc-compat.js'
+import { createWebRouteHandler } from '../src/server/http/web-routes.js'
 import { printGateResult } from './lib/gate-result.ts'
 
 let total = 0
@@ -32,81 +33,89 @@ const assembly = await createSidecarAssembly({
   stderrWrite: () => {},
 })
 const services = createSidecarServices(assembly)
-const controller = createLegacyRpcCompatController(services)
+const webHandler = createWebRouteHandler(services)
+const server = http.createServer(async (req, res) => {
+  const handled = await webHandler(req, res)
+  if (!handled) {
+    res.writeHead(404, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ ok: false, error: { code: 'not_found', message: 'Not Found' } }))
+  }
+})
+await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()))
+const addr = server.address() as { port: number }
+const baseUrl = `http://127.0.0.1:${addr.port}`
 
-const dispatchOnce = async (method: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
-  return controller.handleRpc({ method, args })
-}
-
-const callHandler = async (method: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
-  const env = await dispatchOnce(method, args)
-  const val = env && typeof env.value === 'object' && env.value !== null ? (env.value as Record<string, unknown>) : env
-  return val
+const requestApi = async (
+  method: 'GET' | 'POST',
+  routePath: string,
+  body?: unknown,
+): Promise<{ status: number; json: Record<string, unknown> }> => {
+  const res = await fetch(baseUrl + routePath, {
+    method,
+    headers: method === 'POST' ? { 'content-type': 'application/json' } : undefined,
+    body: method === 'POST' ? JSON.stringify(body ?? {}) : undefined,
+  })
+  const json = (await res.json()) as Record<string, unknown>
+  return { status: res.status, json }
 }
 
 try {
-  // 1. 开关读与未知端点错误信封
+  // 1. 开关读与未知端点 404
   {
-    const res = await dispatchOnce('wf.logGetSwitch', {})
-    console.log('  logGetSwitch 结果:', JSON.stringify(res))
-    const val = (res.value as Record<string, unknown>) || {}
-    check(res.ok === true && val.ok === true, 'wf.logGetSwitch dispatch ok=true')
+    const res = await requestApi('POST', '/api/v1/logs.status', {})
+    console.log('  logs.status 结果:', JSON.stringify(res.json))
+    const data = (res.json.data as Record<string, unknown>) || {}
+    check(res.status === 200 && res.json.ok === true && typeof data.enabled === 'boolean', 'POST /api/v1/logs.status ok=true')
 
-    const bad = await callHandler('wf.nonexistent', {})
-    check(bad.ok === false && typeof bad.error === 'string' && bad.error.length > 0, '未知端点 ok=false（错误信封）')
+    const bad = await requestApi('POST', '/api/v1/nonexistent', {})
+    check(bad.status === 404 && bad.json.ok === false, '未知 /api/v1 端点返回 404 ok=false')
   }
 
   // 2. #627 标签配色与工作区绑定路径（隔离临时目录，绝不读写仓库根目录）
   {
-    const bind = await callHandler('wf.bind', { cwd: wsDir, backendId: 'markdown' })
-    check(!!bind && bind.ok === true, '前置：把临时工作区显式绑到 markdown 后端')
+    const bind = await requestApi('POST', '/api/v1/workspace.selectBackend', { cwd: wsDir, backendId: 'markdown' })
+    check(bind.status === 200 && bind.json.ok === true, '前置：通过 /api/v1/workspace.selectBackend 显式绑到 markdown 后端')
 
-    const listEnv = await dispatchOnce('wf.listLabels', { cwd: wsDir })
-    check(listEnv.ok === true, 'wf.listLabels 经兼容控制器命中处理器')
-    const rl = await callHandler('wf.listLabels', { cwd: wsDir })
-    console.log('  listLabels 结果:', JSON.stringify(rl))
-    check(typeof rl.ok === 'boolean', 'wf.listLabels 回了一个信封（ok 是布尔值）')
+    const rl = await requestApi('POST', '/api/v1/workspace.labelColors.list', { cwd: wsDir })
+    console.log('  labelColors.list 结果:', JSON.stringify(rl.json))
+    check(typeof rl.json.ok === 'boolean', '/api/v1/workspace.labelColors.list 回了一个信封（ok 是布尔值）')
     check(
-      rl.ok === true
-        ? Array.isArray(rl.labels)
-        : (!!rl.error && typeof (rl.error as Record<string, unknown>).kind === 'string'),
-      'wf.listLabels 的信封与 ok 自洽：成功带 labels 数组，失败带 error.kind',
+      rl.json.ok === true
+        ? Array.isArray((rl.json.data as Record<string, unknown>)?.rows)
+        : (!!rl.json.error && typeof (rl.json.error as Record<string, unknown>).code === 'string'),
+      'labelColors.list 信封与 ok 自洽：成功带 rows 数组，失败带 error.code',
     )
 
-    const writeEnv = await dispatchOnce('wf.setLabelColors', {
+    const rs = await requestApi('POST', '/api/v1/workspace.labelColors.save', {
       cwd: wsDir,
       changes: [{ name: 'bug', color: '9d7cd8' }],
     })
-    check(writeEnv.ok === true, 'wf.setLabelColors 经兼容控制器命中处理器')
-    const rs = await callHandler('wf.setLabelColors', {
-      cwd: wsDir,
-      changes: [{ name: 'bug', color: '9d7cd8' }],
-    })
-    console.log('  setLabelColors 结果:', JSON.stringify(rs))
-    check(typeof rs.ok === 'boolean', 'wf.setLabelColors 回了一个信封（ok 是布尔值）')
+    console.log('  labelColors.save 结果:', JSON.stringify(rs.json))
+    check(typeof rs.json.ok === 'boolean', '/api/v1/workspace.labelColors.save 回了一个信封（ok 是布尔值）')
     check(
-      rs.ok === true
-        ? (Array.isArray(rs.applied) && Array.isArray(rs.failed))
-        : (!!rs.error && typeof (rs.error as Record<string, unknown>).kind === 'string'),
-      'wf.setLabelColors 的信封与 ok 自洽：成功带 applied/failed，失败带 error.kind',
+      rs.json.ok === true
+        ? (typeof (rs.json.data as Record<string, unknown>)?.updated === 'number' &&
+          typeof (rs.json.data as Record<string, unknown>)?.skipped === 'number')
+        : (!!rs.json.error && typeof (rs.json.error as Record<string, unknown>).code === 'string'),
+      'labelColors.save 信封与 ok 自洽：成功带 updated/skipped，失败带 error.code',
     )
 
-    const rsBad = await callHandler('wf.setLabelColors', {
+    const rsBad = await requestApi('POST', '/api/v1/workspace.labelColors.save', {
       cwd: wsDir,
       changes: '不是一批改动',
     })
-    const rsBadErr = (rsBad.error as Record<string, unknown>) || {}
-    check(rsBad.ok === false && rsBadErr.kind === 'parse', 'wf.setLabelColors 收到不是一批改动 → parse 档')
+    const rsBadErr = (rsBad.json.error as Record<string, unknown>) || {}
+    check(rsBad.status === 400 && rsBad.json.ok === false && rsBadErr.code === 'invalid_input', '非法 changes 入参 → 400 invalid_input')
   }
 
-  // 3. 已退役命名守护端点确认不再暴露
+  // 3. 已退役旧 RPC 路径与命名守护端点确认不再暴露
   {
-    const retiredPlan = await callHandler('wf.namingPlan', {})
-    const retiredWatch = await callHandler('wf.registerNewSessionWatcher', {})
-    check(retiredPlan.ok === false, '已退役 DSH namingPlan 不再响应')
-    check(retiredWatch.ok === false, '已退役 DSH registerNewSessionWatcher 不再响应')
+    const retiredRpc = await requestApi('POST', '/rpc', { method: 'wf.namingPlan', args: {} })
+    const retiredPlan = await requestApi('POST', '/api/v1/wf.namingPlan', {})
+    check(retiredRpc.status === 404 && retiredPlan.status === 404, '已退役 /rpc 与 DSH 命名守护端点不再暴露（均 404）')
   }
 } finally {
+  await new Promise<void>((resolve) => server.close(() => resolve()))
   await assembly.dispose()
   fs.rmSync(tmpRoot, { recursive: true, force: true })
 }

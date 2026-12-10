@@ -28,9 +28,8 @@
 // 门禁归属: src/refresh/rooms/host/snapshot-library-sync.ts
 // 门禁归属: src/refresh/rooms/host/snapshot-library-first-screen.ts
 // 门禁归属: src/refresh/rooms/host/write-event-fetch.ts
-// 门禁归属: src/client/views/shared/truthLines.ts
 
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -65,7 +64,7 @@ import {
   SNAPSHOT_WRITE_RETRY_FIRST_MS,
   SNAPSHOT_WRITE_RETRY_SECOND_MS,
 } from '../src/shared/time-config/src/values.ts'
-import { truthNoticeLines } from '../src/client/views/shared/truthLines.ts'
+import { L_PAGES } from '../src/web/generated/locale-data.ts'
 
 const GATE = 'verify-1935-receipt-resync'
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -366,24 +365,13 @@ async function main(): Promise<void> {
     check(readLibraryBehind(Object.assign({}, keyE, { workspaceRoot: '' })).behind === false,
       'D5 没有工作区的键不记账（找不到该给哪个库清状态）')
 
-    // ── E. 界面那一行只在真落后时出现 ─────────────────────────────────────────
-    const shown = truthNoticeLines({ snapshot: { libraryBehind: true } }, 1)
-    const behindLines = shown.filter(function (line: any) { return line && line.key === 'truth.libraryBehind' })
-    check(behindLines.length === 1, 'E1 snap.libraryBehind === true 时列表状态行有 truth.libraryBehind 一行', shown)
-    check(behindLines.length === 1 && behindLines[0].kind === 'behind' && behindLines[0].tone === 'yellow',
-      'E2 这一行是黄档、kind 为 behind（与失败、暂停那些行区分得开）', behindLines[0])
-    const absent = truthNoticeLines({ snapshot: {} }, 1)
-    check(absent.every(function (line: any) { return line && line.key !== 'truth.libraryBehind' }),
-      'E3 缺省（没落后）不出现这一行：恢复后自动消失', absent)
-    const falseFlag = truthNoticeLines({ snapshot: { libraryBehind: false } }, 1)
-    check(falseFlag.every(function (line: any) { return line && line.key !== 'truth.libraryBehind' }),
-      'E4 libraryBehind === false 也不出现', falseFlag)
-    const reasonOnly = truthNoticeLines({ snapshot: { libraryBehindReason: 'write-failed' } }, 1)
-    check(reasonOnly.every(function (line: any) { return line && line.key !== 'truth.libraryBehind' }),
-      'E5 只带内部 reason、没有布尔标记时不出现（界面只认布尔真）', reasonOnly)
-    const pendingLate = truthNoticeLines({ snapMode: 'err', snapError: 'x', snapPending: true, snapshot: { libraryBehind: true } }, 1)
-    check(pendingLate.length === 1 && pendingLate[0].key === 'truth.pendingLate',
-      'E6 还在等首屏时沿用那一行，不抢着说落后（没有快照可谈落后）', pendingLate)
+    // ── E. 词条真源与首屏落后标记（旧 src/client/views/shared/truthLines.ts 已物理退役） ──
+    check(
+      (L_PAGES.zh as any)['truth.libraryBehind'] === '本机数据落后，正在重新同步'
+        && (L_PAGES.en as any)['truth.libraryBehind'] === 'Local data is behind; resyncing',
+      'E1/E2 Web 派生词表包含 truth.libraryBehind 中英文案',
+    )
+    check(!existsSync(path.join(ROOT, 'src', 'client')), 'E3 旧客户端 src/client 已物理退役')
 
     // E7/E8：首屏回包（两种后端共用的 decorate）把标记挂给界面，没落后时不挂。
     resetAll()

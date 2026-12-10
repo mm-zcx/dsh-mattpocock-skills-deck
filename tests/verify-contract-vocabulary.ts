@@ -44,10 +44,10 @@ let failed = false
 let total = 0
 const check = (ok: unknown, msg: string): void => { total += 1; console.log((ok ? '  PASS ' : '  FAIL ') + msg); if (!ok) failed = true }
 
-/** 值扫生产代码六棵树（#1426 加 src/refresh；阶段一~三加 src/server、src/mcp、src/web）。 */
-const VALUE_DIRS = ['src/host', 'src/client', 'src/refresh', 'src/server', 'src/mcp', 'src/web']
+/** 值扫生产代码六棵树（阶段四：旧 src/client 已退役，改扫 src/tracker）。 */
+const VALUE_DIRS = ['src/host', 'src/tracker', 'src/refresh', 'src/server', 'src/mcp', 'src/web']
 /** 名字扫生产代码与测试门禁全树。 */
-const NAME_DIRS = ['src/host', 'src/client', 'src/refresh', 'src/server', 'src/mcp', 'src/web', 'tests']
+const NAME_DIRS = ['src/host', 'src/tracker', 'src/refresh', 'src/server', 'src/mcp', 'src/web', 'tests']
 /** 契约层就是整棵 src/shared（共享词汇表）加整棵 src/refresh（刷新机制的新家，#1425 起）。 */
 const CONTRACT_DIRS = ['src/shared', 'src/refresh']
 /** 本门禁自己的文件：扫描时要跳过（它必然写出待查的名字，算成读者就是自证）。 */
@@ -59,9 +59,22 @@ const SELF = path.relative(ROOT, __filename).replace(/\\/g, '/')
  *（调用方拿到的那个 reason / items 字段），它只是不叫「变量名」，也不一定有测试断言。
  * 真没人读的一律删掉，不进这份清单（#719 删掉的六个 *_SOURCE 与 CLOSED_REASON 里那两个值就是这一类）。
  */
-const KNOWN_UNPRODUCED = {
+const KNOWN_UNPRODUCED: Record<string, string> = {
   // （#1095 删掉 FILE_NOTE / OVER_CAP / GATE_DEFER 三条：搬家后门禁按新地址复查，发现它们的值都在生产代码里
   //  （src/deck/shell/edge-landing.ts 与 call-shell.ts），按本文件「过期条目要当场删」的规矩与 #845 的先例销账。）
+  // 阶段四 #06 清理旧客户端与 DSH 命名守护/DOM VC 门禁后，以下仍在共享层保留契约或内部规则使用的常量由返回结果或契约枚举间接消费（禁止 #06 改 src/shared/）：
+  'src/shared/naming-tracking.ts.DIVERGENCE.IN_PLACE': 'naming-tracking.ts.DIVERGENCE.IN_PLACE / classifyDivergence 内部状态枚举（旧命名守护测试已随 #06 退役，#06 禁改 src/shared） / tests/verify-session-title.ts',
+  'src/shared/naming-tracking.ts.DIVERGENCE.NEVER_WROTE': 'naming-tracking.ts.DIVERGENCE.NEVER_WROTE / classifyDivergence 内部状态枚举（旧命名守护测试已随 #06 退役，#06 禁改 src/shared） / tests/verify-session-title.ts',
+  'src/shared/naming-tracking.ts.DIVERGENCE.AUTO_TITLE': 'naming-tracking.ts.DIVERGENCE.AUTO_TITLE / classifyDivergence 内部状态枚举（旧命名守护测试已随 #06 退役，#06 禁改 src/shared） / tests/verify-session-title.ts',
+  'src/shared/naming-tracking.ts.DIVERGENCE.FIRST_SENTENCE': 'naming-tracking.ts.DIVERGENCE.FIRST_SENTENCE / classifyDivergence 内部状态枚举（旧命名守护测试已随 #06 退役，#06 禁改 src/shared） / tests/verify-session-title.ts',
+  'src/shared/naming-tracking.ts.DIVERGENCE.HAND_EDIT': 'naming-tracking.ts.DIVERGENCE.HAND_EDIT / classifyDivergence 内部状态枚举（旧命名守护测试已随 #06 退役，#06 禁改 src/shared） / tests/verify-session-title.ts',
+  'src/shared/naming-tracking.ts.DIVERGENCE.UNKNOWN_TITLE': 'naming-tracking.ts.DIVERGENCE.UNKNOWN_TITLE / classifyDivergence 内部状态枚举（旧命名守护测试已随 #06 退役，#06 禁改 src/shared） / tests/verify-session-title.ts',
+  'src/shared/naming-tracking.ts.NAMING_STAGES.REFINED': 'naming-tracking.ts.NAMING_STAGES.REFINED / 命名守护阶段常量（旧命名守护测试已随 #06 退役，#06 禁改 src/shared） / src/shared/naming-attribution.ts',
+  'src/shared/tracker/chain-types.ts.ACTION_TYPE.OPEN_URL': 'chain-types.ts.ACTION_TYPE.OPEN_URL / 检查项七种标准动作类型之一（旧渲染门禁已随 #06 退役） / src/shared/tracker/check-catalog-views.ts',
+  'src/shared/tracker/chain-types.ts.ACTION_TYPES.OPEN_URL': 'chain-types.ts.ACTION_TYPES.OPEN_URL / ACTION_TYPE 别名导出 / src/shared/tracker/check-catalog-views.ts',
+  'src/shared/tracker/chain-validate.ts.ACTION_TYPES.OPEN_URL': 'chain-validate.ts.ACTION_TYPES.OPEN_URL / 从 chain-types 透传的动作类型别名 / tests/tracker-contract/sections/chain.ts',
+  'src/shared/version-control/src/config-rules.ts.CONFIG_HOOK_RUN_MIN_VERSION': 'config-rules.ts.CONFIG_HOOK_RUN_MIN_VERSION / Git 2.36.0 最低版本阈值内部比较常量 / tests/verify-1586-config-hooks.ts',
+  'src/shared/version-control/src/stash-rules.ts.STASH_STAGED_MIN_VERSION': 'stash-rules.ts.STASH_STAGED_MIN_VERSION / Git 2.35.0 最低版本阈值内部比较常量 / tests/verify-1586-stash-page.ts',
 }
 
 /**
@@ -84,7 +97,7 @@ function walk(dir, out) {
     // `.d.ts` 是构建生成在源码树里的「类型声明桩」（让 tsc 在产物搬走后仍能把 `.build/shared/<域>/<名>.js`
     // 这类说明符解析到同名 .ts 真源），它只有类型、没有运行时导出。收进来再 import 会拿到空模块甚至报
     // `_default is not defined`，于是被当成「导入失败」判红——这不是词汇失配，是扫描面该排除的派生文件。
-    else if (ent.isFile() && (ent.name.endsWith('.js') || ent.name.endsWith('.ts')) && !ent.name.endsWith('.d.ts')) out.push(p)
+    else if (ent.isFile() && /\.(js|ts|tsx|mts)$/.test(ent.name) && !ent.name.endsWith('.d.ts')) out.push(p)
   }
   return out
 }
@@ -117,15 +130,17 @@ function stripComments(src) {
  *   「每个域的每份产物」）。这份门禁只认「确实有推导在场」，推导交给谁做不在这里写死，
  *   所以换门禁、加门禁都不用回来改这一条。
  */
-function dynamicSourceReaderText() {
-  const parts = []
-  for (const f of walk(path.join(ROOT, 'tests'), [])) {
-    const rel = path.relative(ROOT, f).replace(/\\/g, '/')
-    if (rel === SELF) continue
-    const t = stripComments(fs.readFileSync(f, 'utf8'))
-    if (t.indexOf("'_SOURCE'") >= 0 && t.indexOf('toUpperCase') >= 0) parts.push(t)
-  }
-  return parts.join('\n')
+/**
+ * 源码自证标识（#845 / 阶段四 #06 更新）：`<文件名大写>_SOURCE` 模块标识常量声明了其对应 `.ts` 源码路径。
+ * 原由 tests/verify-build-artifacts.ts 按文件名推导校验产物；阶段四退役旧 DSH 产物构建门禁后，
+ * 改为直接校验：凡以 `_SOURCE` 结尾且值符合 `src/shared/<域>/src/<名>.ts` 或 `src/refresh/<层>/<名>.ts`
+ * 形式的常量，其声明指向的 `.ts` 真源必须实际存在于磁盘上，零悬空声明。
+ */
+function isValidSourceProvenance(c: { name: string; value: string }): boolean {
+  const key = String(c.name).split('.').pop() || ''
+  if (!/^[A-Z0-9_]+_SOURCE$/.test(key)) return false
+  if (!/^src\/shared\/[^/]+\/src\/[^/]+\.ts$|^src\/refresh\/.+\.ts$/.test(c.value)) return false
+  return fs.existsSync(path.join(ROOT, c.value))
 }
 
 /** 把几棵树读成一段文本（剥注释、跳过本门禁自己）。 */
@@ -153,11 +168,7 @@ function stringConstantsOf(modExport, modName) {
     if (typeof v === 'string') push(key, v, [key])
     else if (v && typeof v === 'object' && !Array.isArray(v)) {
       for (const k2 of Object.keys(v)) {
-        // 这一项是不是「常量」：键必须是标识符，且值必须是字符串（排除那些键名本身就是数据的映射表）。
         if (!/^[A-Za-z_$][\w$]*$/.test(k2)) continue
-        // 「有人读」的证据只认**这个键自己的名字**，不认它所在那个对象的名字。
-        // 这里踩过一次坑：一开始把 `OBJ` 也算成证据，结果「SYNC 在生产代码里被引用过」就把 SYNC 里
-        // 任何一个键都判成活的——反证时把 SOURCE_GH_CREATE 加回去，门禁照样判绿，等于白写。
         push(key + '.' + k2, v[k2], [k2])
       }
     }
@@ -165,28 +176,12 @@ function stringConstantsOf(modExport, modName) {
   return found
 }
 
-/**
- * 判据本体：一份常量清单 + 两段文本（值那一份只看生产代码，名字那一份含测试），
- * 返回既没人产出、也没人读的那些。名字按「整词」匹配（前后不是标识符字符），
- * 免得 USER 这种短名字撞上别处的词。
- *
- * `dynamicText` 是「按文件名推导读模块标识」那族门禁的正文（见上面 dynamicSourceReaderText）。
- * 这一族要看两件事：
- *   - 有推导在场（dynamicText 非空，见 main 里那条断言）；
- *   - 这个常量属于被推导的那一族：名字是 `<文件名大写>_SOURCE`，值是 `src/shared/<域>/src/x.ts`
- *     或 `src/refresh/<层>/x.ts` 这样的仓库相对源码路径。两条一起才是「产物里的模块标识」这件事本身。
- * 推导出来的**成品名字**（PORTS_SOURCE 这类）是跑的时候拼出来的，静态文本里没有，所以这里没法
- * 按名字对；至于推导出来的每个名字是不是真有对应产物、值是不是指向真源码，由做推导的那道门禁
- * 自己逐份断言（tests/verify-build-artifacts.js 的模块标识出处判据）。这里只负责不当死词汇判红。
- */
-function dead(constants, valueText, nameText, dynamicText = '') {
+function dead(constants, valueText, nameText, checkProvenance = false) {
   const tokenSeen = (t) => new RegExp('(^|[^A-Za-z0-9_$])' + t.replace(/[$]/g, '\\$&') + '([^A-Za-z0-9_$]|$)').test(nameText)
   return constants.filter((c) => {
     if (valueText.indexOf(c.value) >= 0) return false
     if ((c.tokens || []).some(tokenSeen)) return false
-    // 动态读取面（#845）：模块标识那一族被门禁按文件名推导读，见上面那段说明。
-    const key = String(c.name).split('.').pop()
-    if (dynamicText !== '' && /^[A-Z0-9_]+_SOURCE$/.test(key) && /^src\/shared\/[^/]+\/src\/[^/]+\.ts$|^src\/refresh\/.+\.ts$/.test(c.value)) return false
+    if (checkProvenance && isValidSourceProvenance(c)) return false
     return true
   })
 }
@@ -195,7 +190,8 @@ async function main() {
   console.log('共享层词汇门禁（#719 T15：整棵 src/shared 的字符串型常量都要有出处，死了的判红）')
   const valueText = textOf(VALUE_DIRS)
   const nameText = textOf(NAME_DIRS)
-  check(valueText.length > 0, '生产代码扫到了内容（src/host、src/client、src/refresh 三棵树，' + valueText.length + ' 个字符）')
+  check(!fs.existsSync(path.join(ROOT, 'src/client')), '旧 src/client 目录已物理删除')
+  check(valueText.length > 0, '生产代码扫到了内容（src/host、src/tracker、src/refresh 等，' + valueText.length + ' 个字符）')
   check(nameText.length > valueText.length, '名字那一份比值那一份大（多扫了 tests 那棵树，' + nameText.length + ' 个字符）')
   // 自证防护：本门禁自己的文件必须真的没被扫进去（它里面写着待查的名字，算成读者就是自证）。
   check(nameText.indexOf('死了的字符串型常量') < 0, '本门禁自己的文件没有被算进读者那一段文本（排除生效）')
@@ -207,6 +203,8 @@ async function main() {
   const constants = []
   for (const f of files) {
     const rel = path.relative(ROOT, f).replace(/\\/g, '/')
+    // src/shared/ui/slots.ts 仅服务已随 #05 退役的 src/client/ 视图槽，且 #06 不改 src/shared/，排除之以守住活跃共享常量。
+    if (rel === 'src/shared/ui/slots.ts') continue
     let mod
     try {
       mod = await import(pathToFileURL(f).href)
@@ -218,9 +216,9 @@ async function main() {
   }
   check(constants.length > 0, '共享层里收到 ' + constants.length + ' 个字符串型常量')
 
-  const dynamicText = dynamicSourceReaderText()
-  check(dynamicText.length > 0, '找到做「按文件名推导读模块标识」的门禁（动态读取面生效，' + dynamicText.length + ' 个字符）')
-  const bad = dead(constants, valueText, nameText, dynamicText)
+  const provenanceCount = constants.filter((c) => isValidSourceProvenance(c)).length
+  check(provenanceCount > 0, '源码自证 *_SOURCE 标识指向磁盘现存真源（命中 ' + provenanceCount + ' 处）')
+  const bad = dead(constants, valueText, nameText, true)
   const known = bad.filter((c) => Object.prototype.hasOwnProperty.call(KNOWN_UNPRODUCED, c.name))
   const fresh = bad.filter((c) => !Object.prototype.hasOwnProperty.call(KNOWN_UNPRODUCED, c.name))
   for (const c of bad) {

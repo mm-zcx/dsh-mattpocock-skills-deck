@@ -5,10 +5,9 @@
  *
  * 三条不能改的约定（改之前先看调用点 index.ts 与对应门禁）：
  * 1. 两条电话的入参与返回形状不变：#1247 转写后与旧 .js 逐行同义；#1612 只在两条电话成功返回之后
- *    各多发布一次设置快照（publishSettingsSnapshot，宿主侧 deck 工具闸门订阅它），电话本身的行为不动。
+ *    各通过注入的内存总线回调发布一次设置快照，电话本身的行为不动。
  * 2. 只写可剥离 TypeScript：不新增运行时语法（禁用 enum 与构造函数参数属性），类型一律 import type 或内联标注。
- * 3. 除导入核里的设置槽位常量（#1612）外不新增依赖：只给已有引用加类型；Node 内建模块的类型缺席由文件内
- *    局部声明与 @ts-expect-error 承接，不装 @types/node。
+ * 3. 不新增额外依赖：只给已有引用加类型；Node 内建模块按原生 ESM 静态导入。
  */
 
 // ---------------------------------------------------------------------------
@@ -41,43 +40,15 @@ type WfArgs = any;
 // 本域 tsconfig 有意不加载任何类型包（types 为空），Node 内建模块的类型声明随 @types/node 一起被挡在门外；运行时一定是 Node，这些模块必然存在。所以只忽略这一行导入的类型错误（纯类型层面，不影响运行时转译）。
 import { mkdir as nodeMkdir, readFile as nodeReadFile, unlink as nodeUnlink, writeFile as nodeWriteFile } from 'node:fs/promises'
 
-// #1612：设置文件里每个工作区多了 deckTools（on / off）这条记录，宿主侧的 deck 工具闸门
-// （src/host/deckToolGate.ts）要按它决定哪些工作区的会话不再拿到 deck 工具。
-// 槽位名定义在核里（src/shared/config-store/src/settings.ts 的 DECK_SETTINGS_BUS_SLOT），
-// 发布方与订阅方都 import 同一个常量，不各写一份（docs/adr/20261021-config-ownership.md）。
-// 本文件在每次成功读 / 写设置之后，把那份归一后的设置文档投到槽位上，闸门订阅这个槽位。
-// 槽位缺席就当场建出来；监听器是谁、有几个都不由本文件关心，逐个调用并吞掉异常，
-// 任何发布动作都不许影响两条设置电话的返回值与串行写队列语义。
-// #1802：补丁合并与内容指纹也定义在同一份核里，与读侧共用同一套「设置文档长什么样」的约定；
-// 文件锁的路径段同样从核里取，避免这里再写一份 .dsh/mattskillsdeck/settings.yaml 的字面量。
+// #1612/#1802：设置变更通知已全面收口到内存事件总线（onSettingsChanged），不再使用全局槽；
+// 补丁合并、内容指纹与文件锁路径段从核里取，避免这里再写一份 .dsh/mattskillsdeck/settings.yaml 的字面量。
 import {
-  DECK_SETTINGS_BUS_SLOT,
   SETTINGS_REL_SEGMENTS,
   mergeSettingsPatch,
   settingsContentHash,
   settingsEmptyDocument,
 } from '../shared/config-store/src/settings.js'
 import { createSettingsPatchWriter } from './settingsPatchWrite.js'
-
-function publishSettingsSnapshot(value?: any): void {
-  try {
-    const g: any = globalThis as any
-    let bus = g[DECK_SETTINGS_BUS_SLOT]
-    if (!bus || typeof bus !== 'object') {
-      bus = { value: null, at: 0, listeners: [] }
-      g[DECK_SETTINGS_BUS_SLOT] = bus
-    }
-    if (!Array.isArray(bus.listeners)) bus.listeners = []
-    bus.value = value
-    bus.at = Date.now()
-    const listeners = bus.listeners.slice()
-    for (const listener of listeners) {
-      try {
-        if (typeof listener === 'function') listener(value)
-      } catch (eListen) {}
-    }
-  } catch (ePublish) {}
-}
 
 // 缺席判据同时认两种失败码：系统直连的 ENOENT 与平台文件服务的 FS_NOT_FOUND。
 // 原因是调用方传进来的读写口可能是真系统文件，也可能是门禁里的假文件，
@@ -121,11 +92,9 @@ export function createSettingsPhones(deps?: any): any {
   const logCtx = input.logCtx || null
   const fsPort = input.fs || null
   const onSettingsChanged = typeof input.onSettingsChanged === 'function' ? input.onSettingsChanged : null
-  const disableGlobalBus = input.disableGlobalBus === true || onSettingsChanged !== null
-  // 注入内存事件总线回调或 disableGlobalBus 时绝不碰 DECK_SETTINGS_BUS_SLOT，仅旧宿主沿用。
+  // 原生 Sidecar 仅通过注入的内存事件总线回调发布快照，绝不向 globalThis 写入旧全局槽。
   function emitSettingsSnapshot(value?: any): void {
     if (onSettingsChanged) { try { onSettingsChanged(value) } catch (eListen) {} }
-    if (!disableGlobalBus) publishSettingsSnapshot(value)
   }
 
   // 系统文件直连的默认实现，门禁可传假文件替换，也兼容 Native FsPort（readText/writeText）。

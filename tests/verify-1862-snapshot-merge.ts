@@ -17,7 +17,7 @@
  */
 // 门禁归属: src/workspace-snapshot
 
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { printGateResult } from './lib/gate-result.ts'
 import { decideCollectionMerge } from '../src/workspace-snapshot/merge/collection.ts'
@@ -174,17 +174,20 @@ function main(): void {
     'C3 起点非法（NaN / 负数 / 小数）归一成 0 或整数，绝不把 NaN 带进比较绕过版本门',
   )
 
-  // ---- 四、构建与类型检查登记：新树漏登记会静默不编译 ----
-  const buildSrc = srcText('scripts/build.mts')
+  // ---- 四、构建与类型检查登记：新树漏登记会静默不编译（阶段四改由 typecheck.mts + build-antigravity.mts 覆盖） ----
+  const typecheckSrc = srcText('scripts/typecheck.mts')
+  const buildAgSrc = srcText('scripts/build-antigravity.mts')
   check(
-    buildSrc.indexOf("'[workspace-snapshot-ts]'") >= 0
-      && buildSrc.indexOf('function buildWorkspaceSnapshotTree') >= 0
-      && buildSrc.indexOf('function checkWorkspaceSnapshotTree') >= 0,
-    'D1 scripts/build.mts 里有 workspace-snapshot 的转译段与类型检查段',
+    !existsSync(path.join(ROOT, 'scripts', 'build.mts'))
+      && typecheckSrc.indexOf('tsconfig*.json') >= 0
+      && buildAgSrc.indexOf('buildSidecarServer') >= 0,
+    'D1 scripts/typecheck.mts 自动发现全部 tsconfig*.json，scripts/build-antigravity.mts 统一构建 Sidecar（旧 scripts/build.mts 已退役）',
   )
   check(
-    /buildWorkspaceSnapshotTree\(\)\s*\ncheckWorkspaceSnapshotTree\(\)/.test(buildSrc),
-    'D2 build.mts 主流程真的调用了这两段（只定义不调用等于没登记）',
+    buildAgSrc.indexOf("entryPoints: [join(ROOT, 'src/server/sidecar-main.ts')]") >= 0
+      && srcText('package.json').indexOf('scripts/build-antigravity.mts') >= 0
+      && srcText('package.json').indexOf('scripts/typecheck.mts') >= 0,
+    'D2 package.json 构建与类型检查入口指向统一构建与类型发现链',
   )
   const tsconfigSrc = srcText('src/workspace-snapshot/tsconfig.json')
   check(

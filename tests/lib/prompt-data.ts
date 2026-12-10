@@ -28,27 +28,26 @@ const { spawnSync } = require('child_process')
 
 // tests/lib/ → 仓库根。调用方传 root 时以调用方为准（有几份门禁自己算了一份 root）。
 const DEFAULT_ROOT = path.resolve(__dirname, '..', '..')
-const PROMPT_DATA_REL = path.join('src', 'client', 'kernel', 'prompt-data.ts')
 const WEB_PROMPT_DATA_REL = path.join('src', 'web', 'generated', 'prompt-data.ts')
+const PROMPT_DATA_REL = WEB_PROMPT_DATA_REL
 
 /**
  * 生成物在不在；不在就跑一次生成器。
  *
  * 为什么允许「现场生成」而不是直接判红：生成物是构建期产物，干净检出（或刚清过仓库内临时产物）时
  * 本来就不该有；门禁要验的是「生成物与 YAML 对得上」以后的行为，不是「你有没有先跑过构建」。
- * 这与 scripts/build.mts 的做法一致：构建期也是先生成再拼装。
+ * 这与 scripts/build-antigravity.mts 的做法一致：构建期也是先生成再构建前端。
  */
 function ensurePromptData(root?: string): string {
   const base = root ? path.resolve(root) : DEFAULT_ROOT
-  const abs = path.join(base, PROMPT_DATA_REL)
   const webAbs = path.join(base, WEB_PROMPT_DATA_REL)
-  if (!fs.existsSync(abs) || !fs.existsSync(webAbs)) {
+  if (!fs.existsSync(webAbs)) {
     const r = spawnSync(process.execPath, [path.join(base, 'scripts', 'generate-prompt-config.mts')], { cwd: base, encoding: 'utf8' })
-    if (r.status !== 0) {
-      throw new Error('提示词数据生成失败（config/prompts/ 下的 YAML → src/client/kernel/prompt-data.ts）：先跑 node scripts/generate-prompt-config.mts 把生成物做出来。\n' + String(r.stdout || '') + String(r.stderr || ''))
+    if (r.status !== 0 || !fs.existsSync(webAbs)) {
+      throw new Error('提示词数据生成失败（config/prompts/ 下的 YAML → src/web/generated/prompt-data.ts）：先跑 node scripts/generate-prompt-config.mts 把生成物做出来。\n' + String(r.stdout || '') + String(r.stderr || ''))
     }
   }
-  return PROMPT_DATA_REL
+  return WEB_PROMPT_DATA_REL
 }
 
 /**

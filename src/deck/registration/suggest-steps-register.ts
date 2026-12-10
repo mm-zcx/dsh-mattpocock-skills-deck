@@ -31,7 +31,7 @@ export interface SuggestRegisterDeps {
 
 // ── 日志依赖归一 ──
 //
-// 原旧宿主通过 globalThis[HOST_LOG_SLOT] 全局槽在后台异步轮询补记日志；
+// 原旧宿主通过 globalThis 全局日志槽在后台异步轮询补记日志；
 // 去壳后的原生 Sidecar 宿主改为显式通过 deps.log 注入日志口，不再依赖全局槽。
 const NOOP_HOST_LOG: SuggestRegisterLogLike = {
   fire: () => {},

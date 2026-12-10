@@ -26,7 +26,8 @@
 // 门禁归属: src/tracker/rooms/github/channels/graphql/queries.ts
 // 门禁归属: src/tracker/rooms/github/support/errors.ts
 // 门禁归属: src/refresh/rooms/host/issue-list-fetch.ts
-// 门禁归属: src/refresh/rooms/client/refresh-timer.ts
+// 门禁归属: src/web/state/store.ts
+// 门禁归属: src/web/state/sync-controller.ts
 // 门禁归属: src/refresh/rooms/host/probe-handler.ts
 // 门禁归属: src/refresh/kernel/budget-admission.ts
 // 门禁归属: src/tracker/rooms/github/support/read-log.ts
@@ -34,11 +35,11 @@
 //
 // 跑法（在插件根目录；不需要先构建，本门禁跑的是真源码）：
 //   node --import ./scripts/ts-hook.mts tests/verify-1418-probe-cost-and-failure.ts
+import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { fileURLToPath } from 'node:url'
-import { compileFn } from './lib/eval-probe.js'
-import { sourceText, spliceableJs } from './lib/source-text.ts'
+import { sourceText } from './lib/source-text.ts'
 import { PAGINATION } from '../src/tracker/contract/pagination.js'
 import { ERROR_KIND } from '../src/tracker/contract/vocabulary.js'
 import { listIssuesPage } from '../src/tracker/rooms/github/read/page.js'
@@ -48,6 +49,8 @@ import { createIssueList } from '../src/refresh/rooms/host/issue-list-fetch.js'
 import { createProbeHandler } from '../src/refresh/rooms/host/probe-handler.js'
 import { decideByBudget } from '../src/refresh/kernel/budget-admission.js'
 import { refusalTextRef } from '../src/refresh/rooms/host/refusal-messages.js'
+import { createClientStore } from '../src/web/state/store.js'
+import { createSyncController } from '../src/web/state/sync-controller.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(HERE, '..')
@@ -63,14 +66,6 @@ const tick = function (): Promise<void> {
   return new Promise(function (resolve) { setTimeout(resolve, 0) })
 }
 const noop = function (): void {}
-
-// 把一份「一源一物」的真源码当模块跑起来：剥掉行首 export（spliceableJs 已做），把跨闭包名字
-// 按参数塞进来，末尾交出这门禁要用的出口。手法与 tests/verify-1355-cross-session-table.ts 同源。
-const loadSpliced = function (relPath: string, exportNames: string[], scope: Record<string, any>): any {
-  const paramNames = Object.keys(scope)
-  const fn = compileFn(paramNames, spliceableJs(relPath) + '\nreturn { ' + exportNames.join(', ') + ' }')
-  return fn.apply(null, paramNames.map(function (k) { return scope[k] }))
-}
 
 // 一次 gh 回包里「一页票」的最小形状（page.ts 只读三层：errors / data.repository.issues）。
 const pageJson = function (opts?: any): string {
@@ -312,182 +307,87 @@ const partB = async function (): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------------------------
-// C. 探测失败要看得见（本组会话进 err、原因带出来、旧快照不丢、恢复即撤、别的失败不被抹）
+// C. 原生 Web 客户端：探测/变化集失败进入 degraded 并保留旧快照，恢复后清空；只轮询当前激活工作区
 // ---------------------------------------------------------------------------------------------
 const partC = async function (): Promise<void> {
-  console.log('#1418 C. 探测失败写进界面状态，恢复那一拍撤掉，别的失败不被误抹')
+  console.log('#1418 C. 原生 Web 客户端失败可见（degraded + 保留旧快照 + 恢复清空 + 只探激活工作区）')
 
-  // 装快照那条路的「剥表」函数同样来自真源码（本段不走装快照，但闭包里那个名字得是真的）。
-  const own: any = loadSpliced('src/client/kernel/work-route-own.js', ['snapshotWithoutWorkRoute'], {
-    host: undefined, log: noop, emit: noop,
-  })
-  const norm = function (x: any): string { return String(x || '').replace(/\\/g, '/').toLowerCase() }
-  const baseSnap = function (): any { return { ok: true, maps: [], issues: [], thinTickets: [], version: 'v1', generatedMs: 1 } }
-  // 一拍探测按工作区各发一条（#324/#653）：夹具按 cwd 决定哪个工作区这一拍失败，别的正常工作。
-  const hostCallFor = function (failByCwd: Record<string, string>): any {
-    return function (method: any, params: any): any {
-      const k: string = norm(params && params.cwd);
-      const err: any = failByCwd[k];
-      if (err) return Promise.resolve({ ok: false, error: err });
-      return Promise.resolve({ ok: true, changed: false });
-    };
-  }
+  const wsA = 'D:\\ws1418'
+  const wsB = 'D:\\ws-other'
+  const store = createClientStore({ initialCwd: '' })
+  const snapshotA = { ok: true, maps: [], issues: [{ key: '1', title: '保留工单', state: 'OPEN' }] }
+  const snapshotB = { ok: true, maps: [], issues: [{ key: '2', title: 'B仓工单', state: 'OPEN' }] }
 
-  const makeProbe = function (opts: any): any {
-    const emits: any[] = []
-    const hostCalls: any[] = []
-    const scope: Record<string, any> = {
-      SYNC: null,
-      SYNC_FALLBACK_PROBE_MS: 60000, SYNC_FOCUS_PROBE_MIN_MS: 60000,
-      SYNC_SNAP_FRESH_MS: 60000, PROBE_AUTO_WAIT_MS: 50,
-      host: { call: function (method: any, params: any): any { hostCalls.push({ method: method, params: params }); return opts.hostCall(method, params) } },
-      // attention 那一份真源码要的中央时间参数（构建里由闭包另一片提供，这里当参数塞进去）。
-      ATTENTION_EXPIRY_MS: 90000, ATTENTION_HEARTBEAT_MS: 20000,
-      getCachedSnapshot: function (): any { return null },
-      sessionStorage: undefined,
-      shared: opts.shared, stores: opts.stores,
-      wsKeyOf: norm, keyOf: norm,
-      log: typeof opts.log === 'function' ? opts.log : noop,
-      dswsLogHash: function (s: any): string { return 'h' + String(s || '').length },
-      dswsLogTrunc: function (s: any, n: any): string { return String(s || '').slice(0, n || 120) },
-      touchProbeAt: noop,
-      emit: function (st: any): void { emits.push(st) },
-      diffSnapshots: function (): any { return { added: [], changed: [], removed: [], issueFlash: {} } },
-      scheduleFlashClear: noop,
-      loadSnapshot: function (): any { return Promise.resolve() },
-      isEnabled: function (): boolean { return false },
-      // 计时器两格都给：timeout 给 scheduleActionProbe，interval 给降档日志里的 timerOk（P1 起要看这一格）。
-      timer: { timeout: function (fn: any, ms: number): any { return setTimeout(fn, ms) }, interval: function (fn: any, ms: number): any { return setTimeout(fn, ms) } },
-      document: undefined, window: undefined,
-      hydrateFromCache: function (): boolean { return false },
-      snapshotWithoutWorkRoute: own.snapshotWithoutWorkRoute,
-      loadOwnWorkRoute: noop,
-      chainEventRefresh: function (): any { return Promise.resolve(null) },
-      loadChain: function (): any { return Promise.resolve(null) },
-      setupPendingOf: function (): boolean { return false },
-      namingGuardianEvent: noop,
-      applySnapshotSelection: noop,
-      flash: noop,
-      tr: function (k: any): string { return String(k) },
-    }
-    // #1418 P1：探测范围与降档搬到了注意力那一片（refresh-timer 已贴 350 有效行上限），
-    //   两片拼进同一个闭包再求值，跟构建里拼进界面闭包是同一个形态。
-    const paramNames = Object.keys(scope)
-    const js = spliceableJs('src/refresh/rooms/client/client-attention-heartbeat.js') + '\n'
-      + spliceableJs('src/refresh/rooms/client/refresh-timer.js')
-    const fn = compileFn(paramNames, js + '\nreturn { probeNow: probeNow, _probeBackoff: _probeBackoff, _attentionPlan: _attentionPlan }')
-    const mod = fn.apply(null, paramNames.map(function (k: string): any { return scope[k] }))
-    return { mod: mod, emits: emits, hostCalls: hostCalls }
-  }
+  store.applySnapshotRead(wsA, { cwd: wsA, backendId: 'github', rev: 5, snapshot: snapshotA, updatedAt: 100 })
+  store.applySnapshotRead(wsB, { cwd: wsB, backendId: 'github', rev: 8, snapshot: snapshotB, updatedAt: 100 })
 
-  // C1. 同一工作区的两个会话：一拍探测失败，两个都要进 err，原因要带出来，旧快照不许丢。
   const rejectMsg = 'gh: Requesting 200 records on the `issues` connection exceeds the `first` limit of 100 records.'
-  const shared1: any = { cwd: 'D:\\ws1418', sessionId: 'sess-A', snapshot: baseSnap(), snapMode: 'real' }
-  const stB1: any = { cwd: 'D:\\ws1418', sessionId: 'sess-B', snapshot: baseSnap() }
-  const stOther: any = { cwd: 'D:\\ws-other', sessionId: 'sess-C', snapshot: baseSnap(), snapMode: 'real' }
-  const p1 = makeProbe({
-    shared: shared1, stores: { stB1: stB1, stOther: stOther },
-    hostCall: hostCallFor({ 'd:/ws1418': rejectMsg }),
-  })
-  p1.mod.probeNow(false)
-  await tick(); await tick()
+  let failChanges: string | null = rejectMsg
+  const polledCwds: string[] = []
+  let hidden = false
+  let epoch = 1
+  const timerIds = new Map<number, () => void>()
+  let nextTid = 1
 
-  check(shared1.snapMode === 'err', 'C、探测失败时主会话进入 err 状态（界面不再停在「没有变化」）', shared1.snapMode)
-  check(stB1.snapMode === 'err', 'C、探测失败时同工作区的另一个会话也进入 err（失败不许只让一个会话看见）', stB1.snapMode)
-  check(String(shared1.snapError || '').indexOf('exceeds the `first` limit') >= 0,
-    'C、失败原因写进 snapError（人能看到到底被什么拒了）', shared1.snapError)
-  check(shared1.snapError === stB1.snapError, 'C、同组会话拿到同一条原因')
-  check(!!shared1.snapFail && shared1.snapFail.kind === 'probe-failed', 'C、失败标记写明是探测这一路留下的（不是取数/配额）', shared1.snapFail && shared1.snapFail.kind)
-  check(!!shared1.snapshot && shared1.snapshot.version === 'v1', 'C、失败不清掉旧快照（有旧数据的人不该看到整屏错误）')
-  check(stOther.snapMode === 'real' && !stOther.snapError, 'C、别的工作区的会话不被误伤', stOther.snapMode)
-  // #1418 P1：一拍只探「人正在看的那个工作区」，不再把每个工作区的 cwd 都轮询一遍。
-  check(p1.hostCalls.length === 1, 'C、一拍只发一条探测（P1：不再逐个轮询所有工作区）', p1.hostCalls.length)
-  const probed = p1.hostCalls.map(function (c: any): string { return norm(c.params && c.params.cwd) }).join('|')
-  check(probed === 'd:/ws1418', 'C、探的是当前工作区，同工作区的两个会话只占一条探测', probed)
-  check(p1.emits.length === 2, 'C、首次失败给同工作区的两个会话各发一次状态变化', p1.emits.length)
-
-  // C2. 同样的失败再来一拍：状态没变，不重复渲染（失败每 5 秒一次，面板不能跟着闪）。
-  const afterFirst: number = p1.emits.length
-  p1.mod.probeNow(false)
-  await tick(); await tick()
-  check(p1.emits.length === afterFirst, 'C、同样的失败不重复发状态变化（不每拍重渲染）', p1.emits.length - afterFirst)
-
-  // C3. 原因变了：要再发一次，人看到的必须是新原因。
-  const p1b = makeProbe({
-    shared: shared1, stores: { stB1: stB1, stOther: stOther },
-    hostCall: hostCallFor({ 'd:/ws1418': 'HTTP 500: Internal Server Error' }),
+  const fakeApi: any = {
+    getSwitchEpoch: () => epoch,
+    advanceSwitchEpoch: () => { epoch += 1; return epoch },
+    subscribeConnection: () => () => {},
+    subscribeRecovered: () => () => {},
+    call: async (route: string, body: any) => {
+      if (route === '/api/v1/prefs.get') return { ok: true, data: { prefs: {} } }
+      if (route === '/api/v1/workspace.list') return { ok: true, data: { workspaces: [], resolvedCwd: wsA } }
+      if (route === '/api/v1/workspace.attention') return { ok: true, data: { ok: true } }
+      if (route === '/api/v1/checks.list') return { ok: true, data: { cwd: body.cwd, backendId: 'github', items: [], passed: 0, total: 0 } }
+      if (route === '/api/v1/workspace.labelColors.list') return { ok: true, data: { rows: [] } }
+      if (route === '/api/v1/snapshot.read') {
+        return { ok: true, data: { cwd: body.cwd, backendId: 'github', rev: 5, snapshot: snapshotA, updatedAt: 200 }, meta: { rev: 5, degraded: false } }
+      }
+      return { ok: true, data: {} }
+    },
+    snapshotChanges: async (req: any) => {
+      polledCwds.push(req.cwd)
+      if (failChanges) return { ok: false, error: { code: 'internal_error', message: failChanges } }
+      return { ok: true, data: { cwd: req.cwd, rev: req.sinceRev, changed: false, unchanged: true, etag: 'e5' } }
+    },
+  }
+  const fakeHost: any = {
+    initWorkspaces: async () => [wsA],
+    getWorkspaceUris: async () => [],
+    getConversationId: () => '',
+    subscribeWorkspaceChanges: () => () => {},
+    setTabTitle: () => {},
+  }
+  const ctrl = createSyncController({
+    api: fakeApi,
+    store,
+    host: fakeHost,
+    windowObj: { innerWidth: 420, innerHeight: 680, addEventListener() {}, removeEventListener() {} } as any,
+    documentObj: { get hidden() { return hidden }, addEventListener() {}, removeEventListener() {} } as any,
+    ResizeObserverCtor: null,
+    setIntervalImpl: (fn) => { const id = nextTid++; timerIds.set(id, fn); return id as any },
+    clearIntervalImpl: (id) => { timerIds.delete(Number(id)) },
   })
-  p1b.mod.probeNow(false)
-  await tick(); await tick()
-  check(shared1.snapError === 'HTTP 500: Internal Server Error', 'C、失败原因换了就跟着换（不把旧原因一直挂着）', shared1.snapError)
-  check(p1b.emits.length === 2, 'C、原因变化给两个会话各发一次状态变化', p1b.emits.length)
+  await ctrl.start()
 
-  // C4. 恢复那一拍（探成功、但整仓没有变化）：标记撤掉、回 real，界面不再说「刷新失败」。
-  const p2 = makeProbe({
-    shared: shared1, stores: { stB1: stB1, stOther: stOther },
-    hostCall: function (): any { return Promise.resolve({ ok: true, changed: false }) },
-  })
-  p2.mod.probeNow(false)
-  await tick(); await tick()
-  check(shared1.snapMode === 'real' && !shared1.snapError && shared1.snapFail === null,
-    'C、探测恢复后主会话回到 real、失败原因清空', shared1.snapMode + '/' + shared1.snapError + '/' + String(shared1.snapFail))
-  check(stB1.snapMode === 'real' && !stB1.snapError && stB1.snapFail === null,
-    'C、探测恢复后同组会话同样清空（不是只清主会话）', stB1.snapMode)
-  check(p2.emits.length === 2, 'C、恢复给两个会话各发一次状态变化', p2.emits.length)
-  check(stOther.snapMode === 'real' && !stOther.snapError, 'C、别的会话不受这次恢复影响', stOther.snapMode)
+  await ctrl.pollOnce()
+  const bA = store.getWorkspaceBucket(wsA)!
+  const bB = store.getWorkspaceBucket(wsB)!
+  check(bA.syncState === 'degraded' && String(bA.lastError || '').indexOf('exceeds the `first` limit') >= 0,
+    'C1 变化集探测失败时进入 degraded 并保存原因到 lastError', bA.syncState + '/' + bA.lastError)
+  check(bA.snapshot === snapshotA, 'C2 探测失败不丢掉已有快照（界面不空白）')
+  check(bB.syncState === 'idle' && !bB.lastError, 'C3 别的工作区不被误伤')
+  check(polledCwds.length === 1 && polledCwds[0] === wsA, 'C4 一拍只探当前激活工作区（不轮询 wsB）', polledCwds)
 
-  // 恢复之后再来一拍成功：没有可变的，不重复渲染。
-  const p2b = makeProbe({
-    shared: shared1, stores: { stB1: stB1, stOther: stOther },
-    hostCall: function (): any { return Promise.resolve({ ok: true, changed: false }) },
-  })
-  p2b.mod.probeNow(false)
-  await tick(); await tick()
-  check(p2b.emits.length === 0, 'C、恢复之后再探成也不重复渲染', p2b.emits.length)
+  failChanges = null
+  await ctrl.pollOnce()
+  check(store.getWorkspaceBucket(wsA)?.syncState === 'idle' && store.getWorkspaceBucket(wsA)?.lastError === null,
+    'C5 探测恢复后回到 idle 且清空 lastError')
 
-  // C5. 没有旧快照的会话：恢复后是 loading（等真正取到快照再说），不许带着失败原因。
-  const shared2: any = { cwd: 'D:\\ws1418b', sessionId: 'sess-D' }
-  const stE2: any = { cwd: 'D:\\ws1418b', sessionId: 'sess-E' }
-  const p3 = makeProbe({
-    shared: shared2, stores: { stE2: stE2 },
-    hostCall: function (): any { return Promise.resolve({ ok: false, error: 'probe-not-ok' }) },
-  })
-  p3.mod.probeNow(false)
-  await tick(); await tick()
-  check(shared2.snapMode === 'err' && !!shared2.snapFail && shared2.snapFail.kind === 'probe-failed',
-    'C、没有旧快照时失败同样进 err（界面要能说出为什么空着）', shared2.snapMode)
-  const p4 = makeProbe({
-    shared: shared2, stores: { stE2: stE2 },
-    hostCall: function (): any { return Promise.resolve({ ok: true, changed: false }) },
-  })
-  p4.mod.probeNow(false)
-  await tick(); await tick()
-  check(shared2.snapMode === 'loading' && !shared2.snapError && shared2.snapFail === null,
-    'C、没有快照的会话恢复后回 loading（不假装已经有数据）', shared2.snapMode)
-
-  // C6. 取数失败（不是探测失败）留下的标记，不许被探测成功抹掉：那是另一条路的事。
-  const shared3: any = { cwd: 'D:\\ws1418c', sessionId: 'sess-F', snapshot: baseSnap(), snapMode: 'err', snapError: '取数失败：仓库读不到', snapFail: { kind: 'fetch-failed', at: 1 } }
-  const p5 = makeProbe({
-    shared: shared3, stores: {},
-    hostCall: function (): any { return Promise.resolve({ ok: true, changed: false }) },
-  })
-  p5.mod.probeNow(false)
-  await tick(); await tick()
-  check(shared3.snapMode === 'err' && shared3.snapError === '取数失败：仓库读不到' && !!shared3.snapFail && shared3.snapFail.kind === 'fetch-failed',
-    'C、探测成功不抹掉取数失败留下的标记（两条失败各有各的清除者）', shared3.snapMode + '/' + shared3.snapError)
-  check(p5.emits.length === 0, 'C、没什么可撤的时候不发状态变化', p5.emits.length)
-
-  // C7. 调用本身被拒（宿主没回话 / 超时）：与 ok:false 一样要让界面看见，别静默。
-  const shared4: any = { cwd: 'D:\\ws1418d', sessionId: 'sess-G', snapshot: baseSnap(), snapMode: 'real' }
-  const p6 = makeProbe({
-    shared: shared4, stores: {},
-    hostCall: function (): any { return Promise.reject(new Error('ECONNRESET: socket hang up')) },
-  })
-  p6.mod.probeNow(false)
-  await tick(); await tick()
-  check(shared4.snapMode === 'err' && String(shared4.snapError || '').indexOf('ECONNRESET') >= 0,
-    'C、宿主调用被拒时同样进 err 并带出原因', shared4.snapMode + '/' + shared4.snapError)
-  check(!!shared4.snapFail && shared4.snapFail.kind === 'probe-failed', 'C、这条路留下的标记同样是探测失败')
+  hidden = true
+  ctrl.recheckVisibility()
+  check(!ctrl.isVisible() && timerIds.size === 0, 'C6 隐藏后立刻停掉轮询定时器，隐藏态零新增请求')
+  ctrl.stop()
 
   // D1. 宿主这层不许把判档丢掉：索引扫描回的是 {kind, error}，探针回包要原样带出 errorKind。
   const probeHandler: any = createProbeHandler({
@@ -509,33 +409,7 @@ const partC = async function (): Promise<void> {
   check(!!probeRes && probeRes.ok === false, 'D、索引扫描失败时探针如实回报失败', probeRes && probeRes.error)
   check(!!probeRes && probeRes.errorKind === 'unsupported',
     'D、探针回包带出判档（宿主边界不许把 kind 压成一句话丢掉）', probeRes && probeRes.errorKind)
-
-  // D2. 客户端日志：失败那行 host.call.fail 要带 errorKind（只记判档枚举，不记原文）。
-  const loggedD: any[] = []
-  const sharedD: any = { cwd: 'D:\\ws1418e', sessionId: 'sess-H', snapshot: baseSnap() }
-  const pd = makeProbe({
-    shared: sharedD, stores: {},
-    hostCall: function (): any { return Promise.resolve({ ok: false, error: '整页被拒', errorKind: 'unsupported' }) },
-    log: function (level: string, event: string, fields: any): void { loggedD.push({ level: level, event: event, fields: fields }) },
-  })
-  pd.mod.probeNow(false)
-  await tick(); await tick()
-  const failRowD: any = loggedD.filter(function (l: any): boolean { return l.event === 'host.call.fail' })[0]
-  check(!!failRowD && failRowD.fields.errorKind === 'unsupported',
-    'D、客户端失败日志写出判档（日志里能看出是哪一档，不再只有散列）', failRowD && failRowD.fields && failRowD.fields.errorKind)
-
-  // D3. 调用本身被拒（异常）：同样要有一个可读的档位。
-  const sharedE: any = { cwd: 'D:\\ws1418f', sessionId: 'sess-I', snapshot: baseSnap() }
-  const pe = makeProbe({
-    shared: sharedE, stores: {},
-    hostCall: function (): any { return Promise.reject(new Error('ECONNRESET: socket hang up')) },
-    log: function (level: string, event: string, fields: any): void { loggedD.push({ level: level, event: event, fields: fields }) },
-  })
-  pe.mod.probeNow(false)
-  await tick(); await tick()
-  const failRowE: any = loggedD.filter(function (l: any): boolean { return l.event === 'host.call.fail' })[1]
-  check(!!failRowE && failRowE.fields.errorKind === 'exception',
-    'D、宿主调用被拒时日志写 exception（这一档不用人去猜）', failRowE && failRowE.fields && failRowE.fields.errorKind)
+  check(!existsSync(path.join(ROOT, 'src', 'refresh', 'rooms', 'client')), 'D、旧客户端 src/refresh/rooms/client 已物理退役')
 
   // D4（#1753）：composer 选择（GitLab / markdown）走 list 探针时，房间上下文里必须带执行器。
   //   缺陷现场是 composer 分支只给了 cwd / platform / fs，glabClient 见到空 exec 直接按 127 回，
@@ -598,85 +472,9 @@ const partC = async function (): Promise<void> {
     'D、装配缺件时不发 list 请求（不在缺件时白打一趟）', composerNoExec.listed.length)
 
   // -------------------------------------------------------------------------------------------
-  // E（#1418 P1）：探测范围收到「人正在看的那个工作区」；连续无变化降档；按族裁决与见底文案
+  // E（#1418 P1）：按族裁决与见底文案（REST 见底不停读、只按真通道判与恢复时刻）
   // -------------------------------------------------------------------------------------------
-  console.log('#1418 E. P1：只探当前工作区、无变化降档、按族裁决（REST 见底不停读）与恢复时刻')
-
-  // E1. 焦点在 wsB：只探 wsB，wsA 的会话不被轮询，也不会被 wsB 的一拍误发状态变化。
-  const sharedA: any = { cwd: 'D:\\wsA', sessionId: 'sess-A', snapshot: baseSnap(), snapMode: 'real' }
-  const stB: any = { cwd: 'D:\\wsB', sessionId: 'sess-B', snapshot: baseSnap(), snapMode: 'real' }
-  const pE1 = makeProbe({
-    shared: sharedA, stores: { stB: stB },
-    hostCall: function (): any { return Promise.resolve({ ok: true, changed: false }) },
-  })
-  pE1.mod._attentionPlan.root = 'D:\\wsB'
-  pE1.mod.probeNow(false, { background: true })
-  await tick(); await tick()
-  const probedE1: string = pE1.hostCalls.map(function (c: any): string { return norm(c.params && c.params.cwd) }).join('|')
-  check(pE1.hostCalls.length === 1 && probedE1 === 'd:/wsb', 'E、焦点在 wsB 时只探 wsB（不轮询 wsA）', probedE1)
-  check(pE1.emits.length === 0, 'E、没被探的 wsA 会话不会被误发状态变化', pE1.emits.length)
-
-  // E2. 后台拍连续无变化：逐级拉长间隔；还没到间隔时直接跳过，一个请求都不发。
-  const logsE2: any[] = []
-  const pE2 = makeProbe({
-    shared: sharedA, stores: { stB: stB },
-    hostCall: function (): any { return Promise.resolve({ ok: true, changed: false }) },
-    log: function (level: string, event: string, fields: any): void { logsE2.push({ level: level, event: event, fields: fields }) },
-  })
-  pE2.mod.probeNow(false, { background: true })
-  await tick(); await tick()
-  check(pE2.mod._probeBackoff.step === 1, 'E、后台拍探成且没变化：退避加一级', pE2.mod._probeBackoff.step)
-  const callsAfterFirst: number = pE2.hostCalls.length
-  pE2.mod.probeNow(false, { background: true })
-  await tick(); await tick()
-  check(pE2.hostCalls.length === callsAfterFirst, 'E、还没到退避间隔的后台拍直接跳过（不再发请求）', pE2.hostCalls.length - callsAfterFirst)
-  pE2.mod._probeBackoff.lastAt = 0
-  pE2.mod.probeNow(false, { background: true })
-  await tick(); await tick()
-  check(pE2.mod._probeBackoff.step === 2, 'E、再过一拍仍无变化：退避加到第二级（间隔翻倍）', pE2.mod._probeBackoff.step)
-  const backoffRow: any = logsE2.filter(function (l: any): boolean { return l.event === 'probe.loop' && l.fields && l.fields.reason === 'backoff' }).pop()
-  check(!!backoffRow && backoffRow.fields.intervalMs === 120000, 'E、降档日志写出拉长后的间隔（120000 毫秒）', backoffRow && backoffRow.fields && backoffRow.fields.intervalMs)
-  check(!!backoffRow && backoffRow.fields.visible === true && backoffRow.fields.timerOk === true,
-    'E、降档日志带可见与计时器两格（沿用 probe.loop 既有字段，不加新字段）', backoffRow && JSON.stringify(backoffRow.fields))
-
-  // E2b. 面板开着时的活跃拍（宿主给的 5 秒档）也要退避，但按 5 秒的基数拉长：
-  //   不许一闲下来就直接跳到 60 秒档，否则「有变化 5 秒内发现」这条就保不住了。
-  const logsE2b: any[] = []
-  const pE2b = makeProbe({
-    shared: sharedA, stores: { stB: stB },
-    hostCall: function (): any { return Promise.resolve({ ok: true, changed: false }) },
-    log: function (level: string, event: string, fields: any): void { logsE2b.push({ level: level, event: event, fields: fields }) },
-  })
-  pE2b.mod.probeNow(false, { background: true, baseMs: 5000 })
-  await tick(); await tick()
-  check(pE2b.mod._probeBackoff.step === 1, 'E、活跃拍探成且没变化：同样退避加一级', pE2b.mod._probeBackoff.step)
-  pE2b.mod._probeBackoff.lastAt = 0
-  pE2b.mod.probeNow(false, { background: true, baseMs: 5000 })
-  await tick(); await tick()
-  const activeBackoff: any = logsE2b.filter(function (l: any): boolean { return l.event === 'probe.loop' && l.fields && l.fields.reason === 'backoff' }).pop()
-  check(!!activeBackoff && activeBackoff.fields.intervalMs === 10000,
-    'E、活跃拍的退避按 5 秒基数算（第二档 10000 毫秒）', activeBackoff && activeBackoff.fields && activeBackoff.fields.intervalMs)
-
-  // E3. 探到变化的那一拍把退避清零：下一拍立刻回到原节奏，不让人等分钟级。
-  let changedE3: boolean = false
-  const logsE3: any[] = []
-  const pE3 = makeProbe({
-    shared: sharedA, stores: { stB: stB },
-    hostCall: function (): any { return Promise.resolve({ ok: true, changed: changedE3 }) },
-    log: function (level: string, event: string, fields: any): void { logsE3.push({ level: level, event: event, fields: fields }) },
-  })
-  pE3.mod._attentionPlan.root = 'D:\\wsB'
-  pE3.mod.probeNow(false, { background: true })
-  await tick(); await tick()
-  check(pE3.mod._probeBackoff.step === 1, 'E、先探成一次没变化（退避到一级）', pE3.mod._probeBackoff.step)
-  changedE3 = true
-  pE3.mod._probeBackoff.lastAt = 0
-  pE3.mod.probeNow(false, { background: true })
-  await tick(); await tick()
-  check(pE3.mod._probeBackoff.step === 0, 'E、探到变化的那一拍退避清零（下一拍回到原节奏）', pE3.mod._probeBackoff.step)
-  const resetRow: any = logsE3.filter(function (l: any): boolean { return l.event === 'probe.loop' && l.fields && l.fields.reason === 'backoff-reset' }).pop()
-  check(!!resetRow && resetRow.fields.intervalMs === 60000,
-    'E、复位那一行写 backoff-reset 并回到原节奏（60000 毫秒）', resetRow && resetRow.fields && resetRow.fields.intervalMs)
+  console.log('#1418 E. P1：按族裁决（REST 见底不停读）与恢复时刻')
 
   // E5. 按族裁决：按「这一次操作真正会出的通道」判，连前置读一起算——
   //   双渠道读两族任一有余即可、计划只剩哪族就走哪族（#1765）；单渠道读只看那一族；

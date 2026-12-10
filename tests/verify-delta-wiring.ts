@@ -249,17 +249,17 @@ async function run() {
   check(cc && cc.ok === true && cc.advanced === true, '③推进口只有一个，而且只许往前走（' + JSON.stringify(cc) + '）')
   check(cc2 && cc2.ok === true && cc2.advanced === false, '③给一个更早的时刻不许把水印拉回去（' + JSON.stringify(cc2) + '）')
 
-  // ---- ④ 客户端那一侧：吃增量、不再无条件整池 ----
+  // ---- ④ 原生 Sidecar 前端那一侧：增量轮询走 snapshot.changes，不回落整池重建 ----
   const stripComments = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
-  // 读 .ts 真源（sourcePath 在同名 .js/.ts 并存时优先 .ts）：判据里的单引号与分支顺序都是源码形态。
-  const clientSrc = fs.readFileSync(path.join(ROOT, sourcePath('src/refresh/rooms/client/refresh-timer.js')), 'utf8')
-  check(/res\.mode === 'deferred'/.test(clientSrc) && /res\.mode === 'stale-dropped'/.test(clientSrc), "④客户端认得出宿主那句「这一次没并进去」（deferred / stale-dropped），那一拍一个请求都不发")
-  // #1891 起客户端不再吃探测回包里的整份快照：探测只负责让宿主把变化先写进库（产生变化的唯一入口），
-  //   这一拍取不取数据交给按库版本推进的同步那一片（版本没变什么都不取，变了才取变化集）。
-  check(!/res\.mode === 'patch'/.test(clientSrc) && !/applySnap\(res\.snapshot/.test(clientSrc), '④客户端不再吃探测回包里的整份快照（数据只从按库版本取的变化集来）')
-  check(/runSnapshotVersionTickGroup\(group, res\.changed \? 'probe-changed' : 'probe-clean'\)/.test(clientSrc), '④这一拍交给版本同步，并把「有没有变化」如实交过去（runSnapshotVersionTickGroup）')
-  const clientCode = stripComments(clientSrc)
-  check((clientCode.match(/loadSnapshot\(primary, true, true\)/g) || []).length === 0, '④探测路不再自己发整份重建（实得 ' + (clientCode.match(/loadSnapshot\(primary, true, true\)/g) || []).length + ' 处）')
+  check(!fs.existsSync(path.join(ROOT, 'src/refresh/rooms/client')), '④旧 src/refresh/rooms/client 壳已物理删除')
+  const syncCtrlCode = stripComments(fs.readFileSync(path.join(ROOT, 'src/web/state/sync-controller.ts'), 'utf8'))
+  const webStoreCode = stripComments(fs.readFileSync(path.join(ROOT, 'src/web/state/store.ts'), 'utf8'))
+  check(/api\.snapshotChanges/.test(syncCtrlCode) && /store\.applySnapshotChanges/.test(syncCtrlCode),
+    '④原生 sync-controller.ts 轮询通道经 /api/v1/snapshot.changes 与 applySnapshotChanges 吃增量结果')
+  check(/if \(needsFullRead/.test(syncCtrlCode) && !/pollOnce[^}]*refreshCurrent/.test(syncCtrlCode),
+    '④原生 pollOnce 仅在 needsFullRead 时触发 readFullWorkspace，不再在轮询里无条件整池重建')
+  check(/applySnapshotChanges/.test(webStoreCode) && /mergeIncrementalSnapshot/.test(webStoreCode),
+    '④原生 store.ts 通过单一入口 mergeIncrementalSnapshot 落增量结果')
 
   // ---- 反证夹具：把「探测一回来就推水印」放回去，判据必须逮住 ----
   // 收口后的代码分住两处：调用方 issueList.ts + 规则与状态 src/refresh/rooms/host/issue-index-scan.js，两份一起扫。

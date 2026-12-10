@@ -40,7 +40,9 @@ interface GateRunResult {
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(HERE, '..')
 const MANIFEST_PATH = path.join(ROOT, 'tests', 'domain-gates-manifest.json')
-const DEFAULT_TIMEOUT_MS = 90_000
+// 阶段四合入 28 扇 VC 门禁后，verify-841-write-phones.ts 单跑（296 条真实 git 子进程断言）实测约 133s，
+// 8 路并发争抢时部分重门禁亦会超过 90s，故单门禁超时放宽至 240s 以免误杀。
+const DEFAULT_TIMEOUT_MS = 240_000
 
 const argv = process.argv.slice(2)
 const listOnly = argv.includes('--list')

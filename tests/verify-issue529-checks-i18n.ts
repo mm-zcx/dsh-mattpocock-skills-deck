@@ -1,57 +1,52 @@
 #!/usr/bin/env node
-// tests/verify-issue529-checks-i18n.ts — #529 回归守卫：语言切换后环境检查面板即时重取
-// 用法：node tests/verify-issue529-checks-i18n.ts（在插件根目录；无需网络）
-// 本门禁只留行为断言：把检查页里那条「快照语言与当前语言不一致」的守卫原文抠出来当场跑。
-const fs = require('fs')
-const path = require('path')
-// 本文件选 compileFn 手法：这段把检查页里抠出来的一行守卫原文当函数体造函数，依赖由 deps 逐个按参数名传进去。
-const { compileFn } = require('./lib/eval-probe.js')
-const root = path.resolve(__dirname, '..')
+// tests/verify-issue529-checks-i18n.ts — #529 回归守卫：语言切换后环境检查面板即时重取与双语重译
+// 阶段四适配：改为检验原生 Sidecar 检查页 ChecksFeature + checks-model + checks-skills-service（零旧 src/client）。
+// 用法：node --import ./scripts/ts-hook.mts tests/verify-issue529-checks-i18n.ts（在插件根目录；无需网络）
+import * as fs from 'node:fs'
+import * as path from 'node:path'
+import { tr } from '../src/web/shell/i18n.ts'
+import { normalizeCheckItems } from '../src/web/features/checks/checks-model.ts'
+
+const root = path.resolve(import.meta.dirname, '..')
 
 let failed = false
 let passed = 0
-const ok = function (name) { passed++; console.log('  PASS', name) }
-const bad = function (name) { failed = true; console.log('  FAIL', name) }
-const check = function (cond, name) { if (cond) ok(name); else bad(name) }
-const read = function (f) { return fs.readFileSync(path.join(root, f), 'utf8') }
-
-// 2026-10-17（转 .ts 前先修）：ChecksTab 的真源是 .ts、同名 .js 是 esbuild 产物，产物会折行，
-//   从产物里抠那一行守卫会抠不到（或抠到被折过的半行）。走共用取源入口拿真源，取到的行与原意一致。
-const { sourceText } = require('./lib/source-text.ts')
-const checksTab = sourceText('src/client/views/ChecksTab.js')
-
-// 判据 4b：语言切换即时重取（面板开着切语言，说明行不许停留在旧语言）。
-//   判据不认字面、认行为：从前这里按字面找 `loadChain(st, true)`，而调用现在多了第三个参数
-//   「为什么重取」（#709 的事件原因：'action-done'），字面对不上就误报；真行为一直没变。
-//   改法是把检查页里那**一份真实调用**抠出来当场跑：喂「快照还是上一门语言」的现场，看它发不发一次 force 重取；
-//   再喂「语言没变」「还没有快照」两种现场，确认它不乱重取（这比字面断言更强，不只是「字符串还在」）。
-const reloadsOnLanguage = function (st, curLang) {
-  const line = (checksTab.split(/\r?\n/).filter(function (l) { return l.indexOf('chainLangLoaded !== curLang') >= 0 })[0] || '').trim()
-  if (!line) return { noGuard: true, reloads: [] }
-  const seen = []
-  const push = function (force, why) { seen.push({ force: force, why: why }); return Promise.resolve(null) }
-  const deps = {
-    st: st, curLang: curLang,
-    loadChain: function (s, force, why) { return push(force, why) },
-    chainEventRefresh: function (s, why) { return push(true, why) },
-    CHAIN_EVENT_REASONS: { enterWorkspace: 'enter-workspace', userRecheck: 'user-recheck', actionDone: 'action-done', writeDone: 'write-done' },
-    promptLang: function () { return curLang },
-  }
-  try {
-    const names = Object.keys(deps)
-    // 本处走 compileFn：参数名与取值都来自同一个 deps，展开传法与原来一致。
-    compileFn(names, line).apply(null, names.map(function (k) { return deps[k] }))
-  } catch (e) { return { threw: String(e && e.message), reloads: seen } }
-  return { reloads: seen }
+const check = function (cond: unknown, name: string) {
+  if (cond) { passed++; console.log('  PASS', name) }
+  else { failed = true; console.log('  FAIL', name) }
 }
-const langChanged = reloadsOnLanguage({ chainSnapshot: { steps: [] }, chainLangLoaded: 'zh' }, 'en')
-const langSame = reloadsOnLanguage({ chainSnapshot: { steps: [] }, chainLangLoaded: 'zh' }, 'zh')
-const langNotLoadedYet = reloadsOnLanguage({ chainSnapshot: null, chainLangLoaded: undefined }, 'zh')
-check(!langChanged.noGuard, '在检查页里找得到「快照语言与当前语言不一致」那条守卫（语言变了要能察觉）')
-check(!langChanged.threw && langChanged.reloads.length === 1 && langChanged.reloads[0].force === true,
-  '语言变了就真的重取一次链、而且是 force（实得 ' + JSON.stringify(langChanged) + '）')
-check(!langSame.threw && langSame.reloads.length === 0, '语言没变就不重取（不许每次渲染都白跑一趟）（实得 ' + JSON.stringify(langSame.reloads) + '）')
-check(!langNotLoadedYet.threw && langNotLoadedYet.reloads.length === 0, '还没有链快照时不误判成「语言变了」（实得 ' + JSON.stringify(langNotLoadedYet.reloads) + '）')
+const read = function (f: string) { return fs.readFileSync(path.join(root, f), 'utf8') }
+
+check(!fs.existsSync(path.join(root, 'src/client')), '旧 src/client 目录已物理删除')
+
+// 1) 原生 ChecksFeature 的 loadChecksList 显式依赖 locale，并向 /api/v1/checks.list 透传 lang: locale；
+//    useEffect 依赖 loadChecksList，从而在切换语言时即时重取环境检查链。
+const checksFeatureSrc = read('src/web/features/checks/index.tsx')
+check(/\/api\/v1\/checks\.list'[\s\S]{0,120}lang:\s*locale/.test(checksFeatureSrc),
+  'ChecksFeature 向 /api/v1/checks.list 透传当前 locale（lang: locale）')
+check(/loadChecksList\s*=\s*React\.useCallback[\s\S]*?\[activeCwd,\s*api,\s*locale,\s*store\]/.test(checksFeatureSrc),
+  'loadChecksList 回调依赖数组含 locale，切语言立即生成新回调')
+check(/React\.useEffect\(\(\)\s*=>\s*\{[\s\S]*?loadChecksList\(\)[\s\S]*?\},\s*\[activeCwd,\s*loadChecksList,\s*loadDetect\]\)/.test(checksFeatureSrc),
+  'ChecksFeature useEffect 监听 loadChecksList，切语言立即触发重取')
+
+// 2) ChecksSkillsService 把 req.lang 透传给后端 checks.handleChain
+const svcSrc = read('src/server/services/checks-skills-service.ts')
+check(/handleChain\(\{[\s\S]{0,160}lang:\s*req\.lang/.test(svcSrc),
+  'ChecksSkillsService 将 req.lang 透传给 checks.handleChain')
+
+// 3) checks-model normalizeCheckItems 根据当前 tr 词表即时输出中文 / 英文标题（不锁死单语旧快照）
+const trOf = (lang: 'zh' | 'en') => (key: string): string => tr(lang, key)
+const rawSteps = [
+  { id: 'env:home', status: 'done' },
+  { id: 'tracker:initialized', status: 'fail' },
+]
+const zhSteps = normalizeCheckItems(rawSteps, trOf('zh'))
+const enSteps = normalizeCheckItems(rawSteps, trOf('en'))
+check(zhSteps.length === 2 && enSteps.length === 2, '中英两次归一化都完整输出 2 条步骤')
+check(zhSteps[0].title !== enSteps[0].title && zhSteps[1].title !== enSteps[1].title,
+  '同一份步骤数据在中文与英文词表下渲染出不同语言标题（' + zhSteps[1].title + ' vs ' + enSteps[1].title + '）')
+check(!/[\u4e00-\u9fff]/.test(enSteps[0].title) && !/[\u4e00-\u9fff]/.test(enSteps[1].title),
+  '切到英文后步骤标题不残留中文（' + JSON.stringify(enSteps.map((s) => s.title)) + '）')
 
 console.log(failed ? '\n[issue529-checks-i18n] FAIL (' + passed + ' passed)' : '\n全部通过 · 环境检查语言切换即时重取门禁生效 (' + passed + ')')
 process.exit(failed ? 1 : 0)

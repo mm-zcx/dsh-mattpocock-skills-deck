@@ -1,9 +1,8 @@
-// verify-locale-config.ts —— 界面词表配置门禁（票 #1294 立，父规格 #1290 Seam 3b）。
+// verify-locale-config.ts —— 界面词表配置门禁（票 #1294 立，父规格 #1290 Seam 3b；阶段四切换至原生 Sidecar 前端）。
 // 门禁归属: config/copy/
 // 门禁归属: config/languages.yaml
-// 门禁归属: src/client/kernel/locale-data.ts
-// 门禁归属: src/client/kernel/locale.ts
-// 门禁归属: src/client/index.ts
+// 门禁归属: src/web/generated/locale-data.ts
+// 门禁归属: src/web/shell/i18n.ts
 // 门禁归属: src/
 //
 // 真源在哪、产物怎么来的（先把这三句话说清楚，后面的判据才有人看得懂）：
@@ -34,12 +33,12 @@
 //      扫产物（#1294 特意让生成物保持单引号字面量），这条判据替它们把形状钉住。
 //   ⑥ 词族清单按目录自动发现：段数 = config/copy/ 下 YAML 份数 = 读出来的族数；不手写清单
 //      （#1289 的教训：手写清单漏掉三份片段、65 条键没人管）。
-//   ⑦ 语言清单驱动：生成物 LANG_CONFIG 与 config/languages.yaml 逐字段相等；客户端注册处
-//      （src/client/index.ts 与 src/client/kernel/locale.ts）按清单逐门注册，代码里不写死
-//      'zh' / 'en' 字面量（加一门语言只改 YAML，不改代码）。
+//   ⑦ 语言清单驱动：生成物 LANG_CONFIG 与 config/languages.yaml 逐字段相等；原生前端国际化入口
+//      （src/web/shell/i18n.ts）从生成物读取 LANG_CONFIG / LOCALE_LANGS / LOCALE_COPY 驱动回退链，
+//      不写死特定语种判断分支（加一门语言只改 YAML，不改代码）。
 //   ⑧ 写死清零：src/ 下手写 TypeScript 里 0 处 `promptLang() === 'en' / 'zh'` 形状的语言判断
 //      （#1294 之前散在 9 处；加第三门语言时这类二元判断会露馅）。
-//   ⑨ 旧片段不并存：src/client/kernel/ 下不再有 locale-<族>.ts —— 真源只有 config/copy/*.yaml 一处。
+//   ⑨ 旧片段与旧内核目录不并存：src/client/kernel/ 已随旧客户端整体退役 —— 真源只有 config/copy/*.yaml 一处。
 //
 // 跑法（在插件根目录执行）：
 //   node --import ./scripts/ts-hook.mts tests/verify-locale-config.ts
@@ -55,11 +54,11 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
   COPY_DIR_REL,
-  LOCALE_DATA_REL,
+  WEB_LOCALE_DATA_REL,
   findHardcodedDurations,
   readCopyConfig,
   readTimeValues,
-  renderLocaleData,
+  renderWebLocaleData,
   resolveTimeTokens,
   quoteTs,
   validateCopyConfig,
@@ -68,7 +67,7 @@ import type { CopyConfig } from '../scripts/lib/copy-config.mts'
 
 const ROOT: string = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 /** 生成物：构建期现场生成的那一份 TypeScript 源码（不入库）。 */
-const GENERATED_FILE: string = path.join(ROOT, LOCALE_DATA_REL)
+const GENERATED_FILE: string = path.join(ROOT, WEB_LOCALE_DATA_REL)
 /** 语言清单（提示词与界面共用）。 */
 const LANGUAGES_REL: string = 'config/languages.yaml'
 /** 生成器脚本（① 要 spawn 它跑 --check）。 */
@@ -81,8 +80,6 @@ const LANG_SECTION_MARK: string = '// ===== 语言清单（config/languages.yaml
 const MERGE_SECTION_MARK: string = '// ===== 合并词表 ====='
 /** 不是手写源码的生成物：清零扫描要跳过它们（生成物里的语言字面量是数据，不是判断）。 */
 const GENERATED_SKIP: ReadonlyArray<string> = [
-  'src/client/kernel/locale-data.ts',
-  'src/client/kernel/prompt-data.ts',
   'src/web/generated/locale-data.ts',
   'src/web/generated/prompt-data.ts',
   'src/shared/time-config/src/values.ts',
@@ -269,7 +266,7 @@ const PROMPT_LANG_CMP = /promptLang\s*\(\s*\)\s*(?:===|!==|==|!=)\s*['"](?:en|zh
 // 开跑
 // ---------------------------------------------------------------------------
 
-console.log('界面词表配置门禁（真源 ' + COPY_DIR_REL + '/ 与 ' + LANGUAGES_REL + '，生成物 ' + LOCALE_DATA_REL + '）')
+console.log('界面词表配置门禁（真源 ' + COPY_DIR_REL + '/ 与 ' + LANGUAGES_REL + '，生成物 ' + WEB_LOCALE_DATA_REL + '）')
 
 // —— ① 生成新鲜度 ——
 // 为什么先跑这一条：后面几条都要拿生成物来比。生成物不在时，生成器会现场生成一份（这也是通过，
@@ -458,7 +455,7 @@ if (config && timeValues) {
         (missingHit ? '' : '；实际报了：' + (missingProblems.length ? firstLines(missingProblems.join('\n'), 5) : '一条都没报 —— 校验器对漏语言段是哑的')),
     )
 
-    const rendered3: string = renderLocaleData(c3, timeValues)
+    const rendered3: string = renderWebLocaleData(c3, timeValues)
     const langIds3: string[] = Object.keys(c3.languages.languages)
     const wantLangUnion: string = 'export type LocaleLang = ' + langIds3.map((id) => quoteTs(id)).join(' | ')
     check(
@@ -506,12 +503,12 @@ if (config && timeValues) {
   let generatedText: string = ''
   try {
     generatedText = fs.readFileSync(GENERATED_FILE, 'utf8')
-    check(true, '读得到生成物 ' + LOCALE_DATA_REL + '（' + generatedText.length + ' 字节）')
+    check(true, '读得到生成物 ' + WEB_LOCALE_DATA_REL + '（' + generatedText.length + ' 字节）')
   } catch (e) {
-    check(false, '读不到生成物 ' + LOCALE_DATA_REL + '：' + (e as Error).message + ' —— 先跑 node ' + GENERATOR_REL)
+    check(false, '读不到生成物 ' + WEB_LOCALE_DATA_REL + '：' + (e as Error).message + ' —— 先跑 node ' + GENERATOR_REL)
   }
   if (generatedText) {
-    const expected: string = renderLocaleData(config, timeValues) + '\n'
+    const expected: string = renderWebLocaleData(config, timeValues) + '\n'
     check(
       generatedText === expected,
       '生成物与内存渲染逐字相等（同一份真源、同一份渲染；对不上说明盘上的生成物不是现在这份 YAML 的产物）',
@@ -735,52 +732,43 @@ if (config && timeValues) {
     }
   }
 
-  // —— ⑦ 语言清单驱动注册 ——
+  // —— ⑦ 语言清单驱动国际化 ——
   // 「加一门语言只改 YAML，不改代码」的可判部分：
-  //   · 注册处按生成物里的清单逐门注册，代码里不出现 'zh' / 'en' 字面量分支（注释已抹掉，只认代码）；
-  //   · index.ts 先拼 localeData 再拼 locale（合并词表得在取词助手之前到位）。
+  //   · 原生前端国际化模块 src/web/shell/i18n.ts 从生成物导入 LANG_CONFIG / LOCALE_LANGS / LOCALE_COPY
+  //     并按回退链动态取词，不写死语种分支判断（注释已抹掉，只认代码）。
   {
-    const indexRel: string = 'src/client/index.ts'
-    const localeRel: string = 'src/client/kernel/locale.ts'
-    let indexMasked: string = ''
-    let localeMasked: string = ''
+    const i18nRel: string = 'src/web/shell/i18n.ts'
+    let i18nMasked: string = ''
     try {
-      indexMasked = maskComments(fs.readFileSync(path.join(ROOT, indexRel), 'utf8'))
-      localeMasked = maskComments(fs.readFileSync(path.join(ROOT, localeRel), 'utf8'))
+      i18nMasked = maskComments(fs.readFileSync(path.join(ROOT, i18nRel), 'utf8'))
     } catch (e) {
-      check(false, '读不到注册处源码：' + (e as Error).message)
+      check(false, '读不到原生前端国际化入口源码：' + (e as Error).message)
     }
-    if (indexMasked && localeMasked) {
-      check(indexMasked.indexOf('localeAdopt(') >= 0,
-        indexRel + ' 的 locale 注册走 localeAdopt（按语言清单逐门 addLanguage + register，见 #1290 的实施决定）')
-      check(localeMasked.indexOf('LANG_CONFIG.languages') >= 0 && localeMasked.indexOf('languageIds()') >= 0,
-        localeRel + ' 从生成物 LANG_CONFIG.languages 算语言清单（languageIds/languageLabelOf/localeAdopt 都按它走）')
+    if (i18nMasked) {
+      check(
+        i18nMasked.indexOf('LANG_CONFIG') >= 0 &&
+          i18nMasked.indexOf('LOCALE_LANGS') >= 0 &&
+          i18nMasked.indexOf('LOCALE_COPY') >= 0 &&
+          i18nMasked.indexOf('buildLanguageFallbackChain') >= 0,
+        i18nRel + ' 从生成物导入 LANG_CONFIG / LOCALE_LANGS / LOCALE_COPY 并由 buildLanguageFallbackChain 驱动取词',
+      )
+      check(
+        i18nMasked.indexOf('../generated/locale-data.js') >= 0 &&
+          i18nMasked.indexOf('../generated/prompt-data.js') >= 0,
+        i18nRel + ' 直接静态导入 src/web/generated/ 下的强类型 ESM 生成物',
+      )
 
-      const hardLangRe = /['"](?:zh|en)['"]/g
+      const hardLocaleBranchRe = /(?:locale|lang)\s*(?:===|!==|==|!=)\s*['"](?:zh|en)['"]|['"](?:zh|en)['"]\s*(?:===|!==|==|!=)\s*(?:locale|lang)/g
       const hardSites: string[] = []
-      for (const [rel, text] of [[indexRel, indexMasked], [localeRel, localeMasked]] as Array<[string, string]>) {
-        let m: RegExpExecArray | null
-        hardLangRe.lastIndex = 0
-        while ((m = hardLangRe.exec(text)) !== null) hardSites.push(rel + ':' + lineOf(text, m.index))
+      let m: RegExpExecArray | null
+      while ((m = hardLocaleBranchRe.exec(i18nMasked)) !== null) {
+        hardSites.push(i18nRel + ':' + lineOf(i18nMasked, m.index))
       }
-      check(hardSites.length === 0,
-        '注册处代码里没有写死的 \'zh\' / \'en\' 字面量（加语言只改 ' + LANGUAGES_REL + '）' +
-          (hardSites.length ? '：' + hardSites.slice(0, 8).join('、') : ''))
-
-      const addLangRe = /addLanguage\s*\(\s*['"]/g
-      const addLangSites: string[] = []
-      let am: RegExpExecArray | null
-      while ((am = addLangRe.exec(localeMasked)) !== null) addLangSites.push(localeRel + ':' + lineOf(localeMasked, am.index))
-      check(addLangSites.length === 0,
-        'addLanguage 的入参来自语言清单而不是写死的 id（代码里 0 处 addLanguage(\'<语言 id>\')）' +
-          (addLangSites.length ? '：' + addLangSites.join('、') : ''))
-
-      // 两个拼接标记本身就是注释行，所以这一条要在原文里找，不能用抹掉注释的文本。
-      const rawIndex: string = fs.readFileSync(path.join(ROOT, indexRel), 'utf8')
-      const dataMark: number = rawIndex.indexOf('// ==== kernel:localeData (spliced by build) ====')
-      const localeMark: number = rawIndex.indexOf('// ==== kernel:locale (spliced by build) ====')
-      check(dataMark >= 0 && localeMark >= 0 && dataMark < localeMark,
-        indexRel + ' 先拼 kernel:localeData 再拼 kernel:locale（合并词表 LOCALE_COPY 要先于取词助手到位）')
+      check(
+        hardSites.length === 0,
+        i18nRel + ' 代码里没有写死的语种分支比较（加语言只改 ' + LANGUAGES_REL + '）' +
+          (hardSites.length ? '：' + hardSites.join('、') : ''),
+      )
     }
   }
 
@@ -813,20 +801,13 @@ if (config && timeValues) {
   }
 
   // —— ⑨ 旧片段不并存 ——
-  // 真源只有 config/copy/*.yaml 一处。旧片段要是哪天被谁「顺手」恢复回来，就是两份真源并存，
-  // 改哪边都不生效 —— 这种文件本地不会报错，只能靠门禁当场点名。
+  // 真源只有 config/copy/*.yaml 一处，旧 src/client/kernel 目录已整体退役。
   {
     const kernelAbs: string = path.join(ROOT, 'src/client/kernel')
-    let leftovers: string[] = []
-    try {
-      leftovers = fs.readdirSync(kernelAbs).filter((n) => /^locale-.*\.(ts|js)$/.test(n) && n !== 'locale-data.ts' && n !== 'locale-data.d.ts')
-    } catch (e) {
-      check(false, '读不到 src/client/kernel/：' + (e as Error).message)
-    }
+    const clientExists: boolean = fs.existsSync(path.join(ROOT, 'src/client')) || fs.existsSync(kernelAbs)
     check(
-      leftovers.length === 0,
-      '旧界面词表片段已全部删掉（src/client/kernel/ 下不再有 locale-<族>.ts，真源只剩 ' + COPY_DIR_REL + '/）' +
-        (leftovers.length ? '：' + leftovers.join('、') : ''),
+      !clientExists,
+      '旧界面词表片段与 src/client/ 已全部退役（真源只剩 ' + COPY_DIR_REL + '/，前端生成物只剩 ' + WEB_LOCALE_DATA_REL + '）',
     )
   }
 }

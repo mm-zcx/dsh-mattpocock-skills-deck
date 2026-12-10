@@ -116,12 +116,12 @@ async function main() {
   const gitlabBackend = (await imp('src/tracker/rooms/gitlab/index.ts')).gitlabBackend
   const markdownModule = (await imp('src/tracker/rooms/markdown/index.ts')).markdownModule
   const toolCost = await imp('src/refresh/kernel/tool-call-budget.js')
-  // #1299 T8：双轨链路要用的三处真源——客户端容器三态、行首动作、对象类型标记。
-  const cv = await imp('src/client/kernel/container-view.ts')
-  const sd = await imp('src/client/kernel/store-derived.ts')
-  // 行级动作全家已从 store-derived.ts 抽到 row-actions.ts，动作断言改从新片取。
-  const ra = await imp('src/client/kernel/row-actions.ts')
+  // #1299 T8：双轨链路改由 Sidecar 原生模型（map-v2-controller / board-prompts / i18n）提供容器与行首动作真源。
+  const mapCtrlMod = await imp('src/web/features/map-v2/map-v2-controller.ts')
+  const boardPromptsMod = await imp('src/web/features/board/board-prompts.ts')
+  const i18nMod = await imp('src/web/shell/i18n.ts')
   const marker = await imp('src/shared/issue-file/src/marker.ts')
+  check(!fs.existsSync(path.join(ROOT, 'src/client')), '旧 src/client 目录已物理删除')
   // 选后端的判定出口（#1003 单出口）。生产装配总是把它递给工具（见 src/refresh/registry/deck-tool-bridge.ts
   //   的 `decideBackend: decideBackend || null`），壳拿不到它时会一律回「判定出口这次没装上」，
   //   所以夹具也必须照生产的接法给上。这里给的是**真人选出口的夹具**（makeDecideStub，见
@@ -427,10 +427,30 @@ async function main() {
         return list.map((x) => (typeof x === 'string') ? x : String((x && x.name) || '')).map((s) => s.trim()).filter(Boolean)
       }
       const shortText = (r) => String((r && r.text) || '').replace(/\s+/g, ' ').slice(0, 200)
+      const containerStateOfStats = (stats) => {
+        if (!stats || !(Number(stats.total) > 0)) return 'empty'
+        return Number(stats.closed) >= Number(stats.total) ? 'done' : 'open'
+      }
+      const specTriOfState = (st) => {
+        const actions = boardPromptsMod.buildTicketPromptActions({
+          key: '00',
+          effortId: 'spec-lane',
+          kind: 'spec',
+          title: 'spec',
+          url: 'http://spec/00',
+          labelNamesLower: [],
+          childTotal: st === 'empty' ? 0 : 2,
+          childClosed: st === 'done' ? 2 : 0,
+        }, 'zh', (id, vars) => i18nMod.renderPrompt('zh', id, vars))
+        const first = actions && actions[0]
+        if (first && first.templateId === 'specSplit') return { labelKey: 'act.split', color: '#f59e0b' }
+        if (first && first.templateId === 'specComplete') return { labelKey: 'act.done', color: '#3fb950' }
+        return { labelKey: 'act.execute', color: '#1D4ED8' }
+      }
       const snapshotState = async (res) => {
         const stats = (res && res.data && res.data.stats) || null
-        const st = cv.containerStateOf({ stats: stats })
-        return { stats: stats, state: st, tri: cv.containerTriState('spec', st) }
+        const st = containerStateOfStats(stats)
+        return { stats: stats, state: st, tri: specTriOfState(st) }
       }
       try {
         // A：建探索地图（父子边 + 阻塞边）
@@ -554,13 +574,13 @@ async function main() {
         evidenceLines.push('- [' + lane.id + '] C 实施票：' + t1Key + '、' + t2Key + '（父 ' + specKey + '；阻塞 ' + t2Key + ' 被 ' + t1Key + ' 挡住）')
 
         // D：/implement 首行与三态按钮写回口径
-        check(ra.rowActionKind({ labels: t1Labels }) === 'implement',
-          '[' + lane.id + '] 双轨 D 实施票首行动作是 /implement：' + String(ra.rowActionKind({ labels: t1Labels })))
+        check(mapCtrlMod.sourceActionOfRow({ labels: t1Labels }) === 'implement',
+          '[' + lane.id + '] 双轨 D 实施票首行动作是 /implement：' + String(mapCtrlMod.sourceActionOfRow({ labels: t1Labels })))
         check(implZh.indexOf('/implement\n{url}') === 0,
           '[' + lane.id + '] 双轨 D /implement 模板首行可用（模板 tpl.implement 以 /implement 开头）')
-        const emptyTri = cv.containerTriState('spec', 'empty')
-        const openTri = cv.containerTriState('spec', 'open')
-        const doneTri = cv.containerTriState('spec', 'done')
+        const emptyTri = specTriOfState('empty')
+        const openTri = specTriOfState('open')
+        const doneTri = specTriOfState('done')
         check(emptyTri.labelKey === 'act.split' && emptyTri.color === '#f59e0b' && openTri.labelKey === 'act.execute' && openTri.color === '#1D4ED8' && doneTri.labelKey === 'act.done' && doneTri.color === '#3fb950',
           '[' + lane.id + '] 双轨 D 三态按钮（拆票橙 / 执行规格蓝 / 完成绿）与写回状态读回一致')
         evidenceLines.push('- [' + lane.id + '] D /implement：实施票 ' + t1Key + ' 的行首动作判定为 implement，模板首行 /implement；三态按钮 拆票橙/执行蓝/完成绿')

@@ -24,9 +24,6 @@
  */
 // 门禁归属: src/workspace-snapshot/runtime/storage-stats.ts
 // 门禁归属: src/refresh/rooms/host/row-patch.ts
-// 门禁归属: src/client/views/shared/detailProjection.ts
-// 门禁归属: src/client/views/ChecksTab.ts
-// 门禁归属: src/client/views/shared/truthLines.ts
 // 门禁归属: src/refresh/rooms/host/snapshot-read-channels.ts
 // 门禁归属: src/refresh/rooms/host/snapshot-library-read.ts
 // 门禁归属: docs/adr/20261030-panel-snapshot-single-source.md
@@ -45,7 +42,7 @@ import {
   readLibraryStorageStats,
 } from '../src/refresh/rooms/host/snapshot-library.ts'
 import { createSnapshotReadChannels } from '../src/refresh/rooms/host/snapshot-read-channels.ts'
-import { snapshotStoreStatsReadoutOf } from '../src/client/views/shared/truthLines.ts'
+import { L_FLOW, L_PANEL } from '../src/web/generated/locale-data.ts'
 
 const GATE = 'verify-1922-retire-eviction'
 const ROOT = process.cwd()
@@ -181,29 +178,21 @@ async function run(): Promise<void> {
       'A6 日志字段白名单的 refresh.patch 里没有淘汰两格（字段与实现同一步退役）', patchLine.slice(0, 240))
   }
 
-  // ── B 界面：只剩三态，淘汰那一档与「曾取过」措辞都不在了 ──────────────────────
+  // ── B 界面与词表：无淘汰状态，词表与原生 Web 无 detailEvicted / detail.evictedAt ──────────
   {
-    const proj = srcText('src/client/views/shared/detailProjection.ts')
-    check(proj.indexOf('detailEvicted') < 0 && proj.indexOf("'evicted'") < 0 && proj.indexOf('detail.evictedAt') < 0,
-      'B1 详情投影不再有「曾取过但被淘汰」这一档（记号字段、档位与文案键都不在）')
+    const webHits = scanFiles(sourceFiles('src/web'), /detailEvicted|detail\.evictedAt|'evicted'/)
+    check(Object.keys(webHits).length === 0,
+      'B1 原生 Web 前端目录没有任何淘汰字段或淘汰档位', webHits)
     const dirtyProj = scanHits({ proj: "if (snapIssue.detailEvicted) return { kind: 'evicted' }" }, /detailEvicted|'evicted'/)
     const cleanProj = scanHits({ proj: "return { kind: 'unknown', atMs: at }" }, /detailEvicted|'evicted'/)
     check(Object.keys(dirtyProj).length === 1 && Object.keys(cleanProj).length === 0,
       'B2 负例自测：界面里再出现淘汰档位会判红，正常三态不误报', { dirtyProj, cleanProj })
-    check(proj.indexOf("kind: 'text'") >= 0 && proj.indexOf("kind: 'none'") >= 0
-      && proj.indexOf("kind: 'unknown'") >= 0 && proj.indexOf("kind: 'loading'") >= 0,
-      'B3 正文格仍是四档：有正文 / 确认没有 / 还没拿到 / 加载中')
-    check(proj.indexOf('detail.bodyNotYet') >= 0 && proj.indexOf('detail.noBody') >= 0,
-      'B4「还没拿到」与「确认没有」仍是两句话，必须分开画')
-
     const flow = srcText('config/copy/flow.yaml')
-    check(flow.indexOf('detail.evictedAt') < 0, 'B5 词表两种语言都不再有「未取（曾在 {time}）」这一条')
+    check(flow.indexOf('detail.evictedAt') < 0 && !(L_FLOW.zh as any)['detail.evictedAt'],
+      'B3 词表与 Web 派生词表均不再有「未取（曾在 {time}）」这一条')
     check(flow.indexOf('detail.noBody') >= 0 && flow.indexOf('detail.bodyNotYet') >= 0 && flow.indexOf('detail.lastKnownData') >= 0,
-      'B6 三态与「上次数据」几句照旧留在词表里')
-
-    const detail = srcText('src/client/views/IssueDetail.ts')
-    check(detail.indexOf('proj.bodySlot') >= 0 && !/被淘汰/.test(detail),
-      'B7 详情页只按投影的正文格画，注释里也不再提「被淘汰」')
+      'B4 三态与「上次数据」几句照旧留在词表里')
+    check(!existsSync(path.join(ROOT, 'src', 'client')), 'B5 旧客户端 src/client 已物理退役')
   }
 
   // ── C 库：没有任何容量淘汰路径 ────────────────────────────────────────────────
@@ -265,20 +254,6 @@ async function run(): Promise<void> {
     check(afterReopen && afterReopen.rows === 7 && afterReopen.bytes > 0 && statSync(dbPath).size > 0,
       'D5 关库重开之后票行数仍是 7，库文件与字节数照常读得到（数据不因容量自行消失）', afterReopen)
 
-    const at0 = snapshotStoreStatsReadoutOf({ bytes: 0, rows: 0 })
-    const at15 = snapshotStoreStatsReadoutOf({ bytes: 1536, rows: 7 })
-    const atOne = snapshotStoreStatsReadoutOf({ bytes: 1048576, rows: 0 })
-    check(at0.ok === true && at0.bytesText === '0 B' && at0.rowsText === '0',
-      'D6 读数为 0 时如实写 0（0 是合法的字节数与行数）', { bytes: at0.bytesText, rows: at0.rowsText })
-    check(at15.bytesText === '1.5 KB' && at15.rowsText === '7', 'D7 字节数折算成人读单位，行数原样显示', at15.bytesText)
-    check(atOne.bytesText === '1 MB', 'D8 整兆不带多余的小数位', atOne.bytesText)
-    const missing = snapshotStoreStatsReadoutOf({ ok: false, error: '库打不开' })
-    const brokenBytes = snapshotStoreStatsReadoutOf({ bytes: -1, rows: 3 })
-    check(missing.ok === false && missing.bytesText === '—' && missing.rowsText === '—',
-      'D9 读不到库占用时诊断读数如实写「—」，不编一个 0', missing)
-    check(brokenBytes.ok === false && brokenBytes.bytesText === '—',
-      'D10 负例：字节数不是非负整数时同样写「—」', brokenBytes)
-
     // 宿主电话：与库里的读数逐项相等
     const lib = {
       readLibraryVersion: async () => {
@@ -300,22 +275,17 @@ async function run(): Promise<void> {
       'D12 电话回的字节数、票行数与版本就是库里的读数', { reply, direct })
     check(reply && reply.rows === 7 && reply.bytes > 0, 'D13 电话读数与真库对得上（7 张票）', reply)
     const failedReply: any = await phone.handleSnapshotStoreStats({})
-    check(failedReply && failedReply.ok === false && snapshotStoreStatsReadoutOf(failedReply).bytesText === '—',
-      'D14 没有工作区时电话如实失败，读数写「—」，不冒充 0', failedReply)
+    check(failedReply && failedReply.ok === false, 'D14 没有工作区时电话如实失败，不冒充 0', failedReply)
 
-    const checks = srcText('src/client/views/ChecksTab.ts')
-    check(checks.indexOf('wf.snapshotStoreStats') >= 0 && checks.indexOf('snapshotStoreStatsReadoutOf') >= 0,
-      'D15 环境检查页的诊断读数调这条电话，并用同一个读数函数')
-    check(checks.indexOf('env.diagLibraryBytes') >= 0 && checks.indexOf('env.diagLibraryRows') >= 0,
-      'D16 诊断读数把库文件字节数与票行数两行都画出来')
     const panelCopy = srcText('config/copy/panel.yaml')
     const countOf = (needle: string): number => panelCopy.split(needle).length - 1
-    check(countOf('env.diagLibraryBytes') === 2 && countOf('env.diagLibraryRows') === 2,
-      'D17 两个文案键在中英词表里各有且只有一份')
-    const compatSrc = srcText('src/server/http/legacy-rpc-compat.ts')
+    check(countOf('env.diagLibraryBytes') === 2 && countOf('env.diagLibraryRows') === 2
+      && Boolean((L_PANEL.zh as any)['env.diagLibraryBytes']) && Boolean((L_PANEL.zh as any)['env.diagLibraryRows']),
+      'D15 两个文案键在中英词表与 Web 派生词表中各有且只有一份')
     const assemblySrc = srcText('src/server/assembly.ts')
-    check(compatSrc.indexOf("'wf.snapshotStoreStats'") >= 0 && assemblySrc.indexOf('snapshot-read-channels.js') >= 0,
-      'D18 兼容桥注册了这条诊断电话，并由 Sidecar assembly 接进同一个读口模块')
+    check(!existsSync(path.join(ROOT, 'src/server/http/legacy-rpc-compat.ts'))
+      && assemblySrc.indexOf('handleSnapshotStoreStats') >= 0,
+      'D16 旧 legacy-rpc-compat 已退役，Sidecar assembly 仍直连 handleSnapshotStoreStats')
 
     // ── E 文档：写下 2026-11-05 的决定 ──────────────────────────────────────────
     const adr = srcText('docs/adr/20261030-panel-snapshot-single-source.md')
@@ -344,16 +314,13 @@ async function run(): Promise<void> {
     check(appendix.indexOf('#1922') >= 0 && appendix.indexOf('2026-11-05') >= 0,
       'E7 日志附录留了一条 2026-11-05（#1922）的修订记录')
 
-    // ── F 归属表 ────────────────────────────────────────────────────────────────
-    const gateMap: any = JSON.parse(srcText('tests/gate-map.json'))
-    const gates: any[] = Array.isArray(gateMap.gates) ? gateMap.gates : []
-    const staleGuards = gates.filter((g: any) => Array.isArray(g.guards) && g.guards.indexOf('src/refresh/kernel/detail-eviction.ts') >= 0)
-    check(staleGuards.length === 0, 'F1 门禁归属表不再指向已删除的淘汰规则模块', staleGuards.map((g: any) => g.file))
-    const self = gates.find((g: any) => g && g.file === 'tests/verify-1922-retire-eviction.ts')
-    check(!!self && self.completionRecord === true && self.expectedAssertions > 0,
-      'F2 本门禁在链上且已登记完成记录与断言条数', self && { completionRecord: self.completionRecord, expectedAssertions: self.expectedAssertions })
-    check(gates.some((g: any) => g && g.file === 'tests/verify-1692-disk-replay-eviction.ts'),
-      'F3 磁盘快照退役那扇门禁还在链上（只把淘汰段退役，别的判据不跟着丢）')
+    // ── F 清单登记（阶段四统一由 domain-gates-manifest.json 管理） ───────────────────
+    const manifest: any = JSON.parse(srcText('tests/domain-gates-manifest.json'))
+    const gatesList: string[] = Array.isArray(manifest.runnableGates) ? manifest.runnableGates : []
+    check(gatesList.includes('tests/verify-1922-retire-eviction.ts'),
+      'F1 本门禁已纳入 tests/domain-gates-manifest.json')
+    check(gatesList.includes('tests/verify-1692-disk-replay-eviction.ts'),
+      'F2 磁盘快照退役那扇门禁仍在清单中')
   } finally {
     closeSnapshotLibraries()
     try { rmSync(tempRoot, { recursive: true, force: true }) } catch { /* 临时目录清不掉不影响结论 */ }

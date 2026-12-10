@@ -34,7 +34,7 @@ import * as path from 'node:path'
 import * as os from 'node:os'
 import { createMarkdownBackend } from '../src/tracker/rooms/markdown/index.ts'
 import { createCommentThreads } from '../src/refresh/rooms/host/comment-thread-fetch.ts'
-import { detailTopGate } from '../src/client/kernel/detail-top-gate.ts'
+import { detailTopGate } from '../src/web/features/map-v2/model/ticketCardFacts.ts'
 import { deriveDeck } from '../src/tracker/deck-derive.ts'
 
 type Ctx = {
@@ -169,6 +169,7 @@ async function hostNodes(host: any): Promise<any[]> {
 }
 
 async function main() {
+  check(!fs.existsSync(path.join(import.meta.dirname, '..', 'src', 'client')), '旧 src/client 目录已物理删除（判据真源迁移到 src/web/features/map-v2/model/ticketCardFacts.ts）')
   const host = makeHost()
 
   console.log('== ① 目标票不存在：三条读路的引用都不带 state（不是 open） ==')

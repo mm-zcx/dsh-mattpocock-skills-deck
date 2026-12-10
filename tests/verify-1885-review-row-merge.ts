@@ -19,13 +19,13 @@
  */
 // 门禁归属: src/shared/snapshot-row-fields.ts
 // 门禁归属: src/refresh/rooms/host/snapshot-view-projection.ts
-// 门禁归属: src/refresh/rooms/client/snapshot-change-merge.ts
+// 门禁归属: src/web/state/snapshot-merge.ts
 
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { printGateResult } from './lib/gate-result.ts'
 import { issueOfRow } from '../src/refresh/rooms/host/snapshot-view-projection.ts'
-import { applySnapshotChangeSet, changeRowPatch } from '../src/refresh/rooms/client/snapshot-change-merge.ts'
+import { mergeIncrementalSnapshot } from '../src/web/state/snapshot-merge.ts'
 import { snapshotRowFieldsOf } from '../src/shared/snapshot-row-fields.ts'
 
 const GATE = 'verify-1885-review-row-merge'
@@ -97,16 +97,16 @@ function has(obj: any, field: string): boolean {
     blockedByGroup: 'complete', mergeInfoGroup: 'complete',
   })
   const issue = issueOfRow(rich)
-  const patch = changeRowPatch(rich, snapshotRowFieldsOf)
-  check(bytes(issue.labels) === bytes(patch.labels) && patch.labels.length === 1 && patch.labels[0].color === '00ff00',
-    'A1 标签：两边写出同一份（含颜色与描述）', { issue: issue.labels, patch: patch.labels })
-  check(bytes(issue.assignees) === bytes(patch.assignees) && patch.assignees[0].login === 'alice',
-    'A2 指派：两边写出同一份', { issue: issue.assignees, patch: patch.assignees })
-  check(issue.parentKey === '100' && patch.parentKey === '100', 'A3 父票：两边都是 100')
-  check(bytes(issue.blockedBy) === bytes(patch.blockedBy) && patch.blockedBy.length === 1 && patch.blockedBy[0].key === '90',
-    'A4 阻塞边：客户端补丁也写 blockedBy，且与宿主投影逐字相等（标准轴第 1 条的核心缺口）', { issue: issue.blockedBy, patch: patch.blockedBy })
-  check(issue.mergedAt !== null && patch.mergedAt === issue.mergedAt, 'A5 合并信息：两边写出同一个 ISO 时间')
-  check(patch.state === 'OPEN' && issue.state === 'open', 'A6 状态：客户端大写、宿主小写，但都是同一个值')
+  const fields: any = snapshotRowFieldsOf(rich)
+  check(fields.labels.known && bytes(issue.labels) === bytes(fields.labels.value) && fields.labels.value.length === 1 && fields.labels.value[0].color === '00ff00',
+    'A1 标签：宿主投影与共享行换算写出同一份（含颜色与描述）', { issue: issue.labels, fields: fields.labels })
+  check(fields.assignees.known && bytes(issue.assignees) === bytes(fields.assignees.value) && fields.assignees.value[0].login === 'alice',
+    'A2 指派：宿主投影与共享行换算写出同一份', { issue: issue.assignees, fields: fields.assignees })
+  check(issue.parentKey === '100' && fields.parentKey.known && fields.parentKey.value === '100', 'A3 父票：两边都是 100')
+  check(fields.blockedBy.known && bytes(issue.blockedBy) === bytes(fields.blockedBy.value) && fields.blockedBy.value.length === 1 && fields.blockedBy.value[0].key === '90',
+    'A4 阻塞边：共享换算也写 blockedBy，且与宿主投影逐字相等', { issue: issue.blockedBy, fields: fields.blockedBy })
+  check(issue.mergedAt !== null && fields.mergedAtMs.known && new Date(fields.mergedAtMs.value).toISOString() === issue.mergedAt, 'A5 合并信息：两边写出同一个时刻')
+  check(issue.state === 'open' && fields.state.known && fields.state.value === 'open', 'A6 状态一致')
 
   for (const [name, fixture] of [
     ['unknown', listRow('8', { labelsGroup: 'unknown', assigneesGroup: 'unknown', parentsGroup: 'unknown', blockedByGroup: 'unknown', mergeInfoGroup: 'unknown' })],
@@ -114,10 +114,11 @@ function has(obj: any, field: string): boolean {
     ['truncated + 空', listRow('10', { labelsGroup: 'truncated', assigneesGroup: 'truncated', parentsGroup: 'truncated', blockedByGroup: 'truncated', mergeInfoGroup: 'unknown' })],
   ] as Array<[string, any]>) {
     const host = issueOfRow(fixture)
-    const client = changeRowPatch(fixture, snapshotRowFieldsOf)
-    const fields = ['labels', 'assignees', 'parentKey', 'blockedBy', 'mergedAt']
-    const leaks = fields.filter((field) => has(host, field) || has(client, field))
-    check(leaks.length === 0, 'A7 ' + name + '：五个关系字段两边都不写（不拿 [] / null 冒充确认没有）', { host, client, leaks })
+    const shared: any = snapshotRowFieldsOf(fixture)
+    const hostFields = ['labels', 'assignees', 'parentKey', 'blockedBy', 'mergedAt']
+    const sharedGroups = ['labels', 'assignees', 'parentKey', 'blockedBy', 'mergedAtMs']
+    const leaks = hostFields.filter((f, idx) => has(host, f) || Boolean(shared[sharedGroups[idx]]?.known))
+    check(leaks.length === 0, 'A7 ' + name + '：五个关系字段两边都标 unknown/不写（不拿 [] / null 冒充确认没有）', { host, leaks })
   }
 
   const emptyComplete = listRow('11', {
@@ -125,19 +126,19 @@ function has(obj: any, field: string): boolean {
     blockedByGroup: 'complete', mergeInfoGroup: 'complete',
   })
   const hostEmpty = issueOfRow(emptyComplete)
-  const clientEmpty = changeRowPatch(emptyComplete, snapshotRowFieldsOf)
-  check(has(hostEmpty, 'labels') && has(clientEmpty, 'labels') && hostEmpty.labels.length === 0 && clientEmpty.labels.length === 0,
-    'A8 complete + 空：两边都写空数组（确认没有）')
-  check(has(hostEmpty, 'parentKey') && hostEmpty.parentKey === null && has(clientEmpty, 'parentKey') && clientEmpty.parentKey === null,
+  const sharedEmpty: any = snapshotRowFieldsOf(emptyComplete)
+  check(has(hostEmpty, 'labels') && sharedEmpty.labels.known && hostEmpty.labels.length === 0 && sharedEmpty.labels.value.length === 0,
+    'A8 complete + 空：两边都标 known 并写空数组（确认没有）')
+  check(has(hostEmpty, 'parentKey') && hostEmpty.parentKey === null && sharedEmpty.parentKey.known && sharedEmpty.parentKey.value === null,
     'A9 complete + 空父票：两边都写 null（确认没有父票）')
-  check(has(hostEmpty, 'blockedBy') && clientEmpty.blockedBy.length === 0, 'A10 complete + 空阻塞：两边都写空数组')
-  check(has(hostEmpty, 'mergedAt') && hostEmpty.mergedAt === null && has(clientEmpty, 'mergedAt') && clientEmpty.mergedAt === null,
+  check(has(hostEmpty, 'blockedBy') && sharedEmpty.blockedBy.known && sharedEmpty.blockedBy.value.length === 0, 'A10 complete + 空阻塞：两边都写空数组')
+  check(has(hostEmpty, 'mergedAt') && hostEmpty.mergedAt === null && sharedEmpty.mergedAtMs.known && sharedEmpty.mergedAtMs.value === null,
     'A11 complete + 未合并：两边都写 null')
 
   const truncatedWithValue = listRow('12', { blockedBy: [{ key: '90', title: '阻塞者' }], blockedByGroup: 'truncated' })
   const hostTrunc = issueOfRow(truncatedWithValue)
-  const clientTrunc = changeRowPatch(truncatedWithValue, snapshotRowFieldsOf)
-  check(bytes(hostTrunc.blockedBy) === bytes(clientTrunc.blockedBy) && clientTrunc.blockedBy.length === 1,
+  const sharedTrunc: any = snapshotRowFieldsOf(truncatedWithValue)
+  check(sharedTrunc.blockedBy.known && bytes(hostTrunc.blockedBy) === bytes(sharedTrunc.blockedBy.value) && sharedTrunc.blockedBy.value.length === 1,
     'A12 truncated 但有值：两边都把已知那一条写出来')
 }
 
@@ -147,101 +148,49 @@ function has(obj: any, field: string): boolean {
 {
   const noStateNoType = listRow('20', { row: { state: null, type: null } })
   const host = issueOfRow(noStateNoType)
-  const client = changeRowPatch(noStateNoType, snapshotRowFieldsOf)
+  const shared: any = snapshotRowFieldsOf(noStateNoType)
   check(!has(host, 'state'), 'B1 库行没有状态：宿主投影不写 state（不兜成 open）', host)
-  check(!has(client, 'state'), 'B2 库行没有状态：客户端补丁也不写 state', client)
+  check(!shared.state.known, 'B2 库行没有状态：共享换算标 state.known=false', shared.state)
   check(!has(host, 'type'), 'B3 库行没有类型：宿主投影不写 type（不兜成 issue）', host)
-  check(!has(client, 'type'), 'B4 库行没有类型：客户端补丁也不写 type', client)
+  check(!shared.type.known, 'B4 库行没有类型：共享换算标 type.known=false', shared.type)
 
   const capitalized = listRow('21', { row: { state: 'CLOSED' } })
-  check(issueOfRow(capitalized).state === 'closed' && changeRowPatch(capitalized, snapshotRowFieldsOf).state === 'CLOSED',
-    'B5 大小写两种写法都认；两边一个写小写、一个写大写（界面口径）')
+  const capFields: any = snapshotRowFieldsOf(capitalized)
+  check(issueOfRow(capitalized).state === 'closed' && capFields.state.known && capFields.state.value === 'closed',
+    'B5 大小写两种写法都认；两边统一归一化小写')
   const spec = listRow('22', { row: { type: 'spec' } })
-  check(issueOfRow(spec).type === 'spec' && changeRowPatch(spec, snapshotRowFieldsOf).type === 'spec',
+  const specFields: any = snapshotRowFieldsOf(spec)
+  check(issueOfRow(spec).type === 'spec' && specFields.type.known && specFields.type.value === 'spec',
     'B6 类型是 spec 时两边照写，不被默认值吞掉')
-  check(!has(changeRowPatch(listRow('23'), snapshotRowFieldsOf), 'body'), 'B7 客户端补丁不写正文（正文属于详情，列表行没有）')
+  check(!has(snapshotRowFieldsOf(listRow('23')), 'body'), 'B7 共享换算不写正文（正文属于详情，列表行没有）')
 }
 
 // ---------------------------------------------------------------------------
-// C 落点由宿主回包给；客户端只照单落位（规格 D1 / §12）
+// C 原生 Web 增量合入与防重算（替代已退役 src/refresh/rooms/client/snapshot-change-merge.ts）
 // ---------------------------------------------------------------------------
 {
-  const map = { key: '100', effortId: '', type: 'map', title: '地图 100', state: 'OPEN', tickets: [{ key: '1', effortId: '', title: '旧子票' }], stats: { total: 1 } }
-  const before = { ok: true, maps: [map], issues: [{ key: '2', effortId: '', title: '旧未挂图票' }], thinTickets: [] }
+  const map = { key: '100', effortId: '', type: 'map', title: '地图 100', state: 'OPEN', tickets: [{ key: '1', effortId: '', title: '旧子票', labels: [{ name: 'ready-for-agent' }] }], stats: { total: 1 } }
+  const before = { ok: true, maps: [map], issues: [{ key: '2', effortId: '', title: '旧未挂图票', state: 'OPEN', labels: [{ name: 'ready-for-agent' }], parentKey: '100' }] }
+  const after = mergeIncrementalSnapshot(before, {
+    version: 9,
+    changed: [
+      { key: '1', effortId: '', title: '子票一（改）' },
+      { key: '5', effortId: '', title: '新未挂图票', state: 'OPEN' },
+    ],
+    missing: ['2'],
+    counts: { total: 2, open: 2 },
+  }) as any
+  check(after.version === 9 && after.deck.total === 2, 'C1 增量合入同步推进版本号与 deck 计数', after)
+  check(after.maps[0].tickets[0].title === '子票一（改）' && after.maps[0].tickets[0].labels.length === 1,
+    'C2 已有子票局部补丁合并，未覆盖字段（labels）与 stats 原样保留', after.maps[0])
+  check(!after.issues.some((r: any) => r.key === '2') && after.issues.some((r: any) => r.key === '5'),
+    'C3 missing 墓碑移除旧票、changed 新增未挂图票', after.issues)
 
-  const mapRow = listRow('100', { row: { type: 'map', title: '地图 100（改过）' }, placement: { place: 'map' } })
-  const childRow = listRow('3', { row: { title: '三' }, placement: { place: 'child', containerEffortId: '', containerKey: '100' } })
-  const thinRow = listRow('4', { row: { state: 'closed' }, placement: { place: 'thin', containerEffortId: '', containerKey: '100' } })
-  const issueRow = listRow('5', { placement: { place: 'issue' } })
-  const merged: any = applySnapshotChangeSet(before, [mapRow, childRow, thinRow, issueRow], [], { idOf: idOf, rowFieldsOf: snapshotRowFieldsOf })
-  check(!!merged, 'C1 合并成功（有基线、有行换算）')
-  const after = merged.snapshot
-  check(after.maps[0].title === '地图 100（改过）' && after.maps[0].tickets.length === 2 && after.maps[0].stats && after.maps[0].stats.total === 1,
-    'C2 map 落点：只换容器头，tickets 与 stats 这些客户端派生格保留', after.maps[0])
-  check(after.maps[0].tickets[1].key === '3' && after.maps[0].tickets[1].title === '三',
-    'C3 child 落点：新子票挂到宿主点名的容器里', after.maps[0].tickets)
-  check(after.thinTickets.length === 1 && after.thinTickets[0].key === '4' && after.thinTickets[0].state === 'CLOSED',
-    'C4 thin 落点：已关闭容器里的已关闭子票只进瘦身行', after.thinTickets)
-  check(after.issues.some((row: any) => row.key === '5'), 'C5 issue 落点：未挂图票进 issues')
-  check(after.maps[0].tickets.some((row: any) => row.key === '4') === false, 'C6 thin 行没有同时留在容器子票里')
-  check(merged.redrawn.indexOf(idOf({ effortId: '', key: '3' })) >= 0 && merged.redrawn.indexOf(idOf({ effortId: '', key: '4' })) >= 0,
-    'C7 新加进来的行都进重画名单', merged.redrawn)
-}
-
-// ---------------------------------------------------------------------------
-// C8 不知道的组并进已有行时，不抹掉已知值
-// ---------------------------------------------------------------------------
-{
-  const before = {
-    ok: true, maps: [], thinTickets: [],
-    issues: [{
-      key: '30', effortId: '', title: '旧标题', state: 'OPEN',
-      labels: [{ name: 'ready-for-agent' }], assignees: [{ login: 'alice' }],
-      parentKey: '100', blockedBy: [{ key: '90', title: '阻塞者' }], mergedAt: null,
-    }],
-  }
-  const changed = listRow('30', { labelsGroup: 'unknown', assigneesGroup: 'unknown', parentsGroup: 'unknown', blockedByGroup: 'unknown', mergeInfoGroup: 'unknown' })
-  const merged: any = applySnapshotChangeSet(before, [changed], [], { idOf: idOf, rowFieldsOf: snapshotRowFieldsOf })
-  const row = merged.snapshot.issues[0]
-  check(row.labels.length === 1 && row.labels[0].name === 'ready-for-agent', 'C8 unknown 标签不覆盖已知标签', row.labels)
-  check(row.assignees.length === 1 && row.assignees[0].login === 'alice', 'C9 unknown 指派不覆盖已知指派', row.assignees)
-  check(row.parentKey === '100', 'C10 unknown 父票不覆盖已知父票', row.parentKey)
-  check(row.blockedBy.length === 1 && row.blockedBy[0].key === '90', 'C11 unknown 阻塞不覆盖已知阻塞', row.blockedBy)
-  check(row.mergedAt === null && has(row, 'mergedAt'), 'C12 unknown 合并信息不覆盖已知的 null', row.mergedAt)
-}
-
-// ---------------------------------------------------------------------------
-// C13 墓碑与容器删除照单执行
-// ---------------------------------------------------------------------------
-{
-  const before = {
-    ok: true,
-    maps: [{ key: '100', effortId: '', type: 'map', title: '地图', state: 'OPEN', tickets: [{ key: '1', effortId: '', title: '子票' }] }],
-    issues: [{ key: '2', effortId: '', title: '未挂图票' }],
-    thinTickets: [{ key: '3', effortId: '', title: '瘦身' }],
-  }
-  const merged: any = applySnapshotChangeSet(before, [], [
-    { effortId: '', key: '1', deletedAtMs: 10 },
-    { effortId: '', key: '2', deletedAtMs: 10 },
-    { effortId: '', key: '3', deletedAtMs: 10 },
-    { effortId: '', key: '100', deletedAtMs: 10 },
-  ], { idOf: idOf, rowFieldsOf: snapshotRowFieldsOf })
-  check(merged.snapshot.maps.length === 0, 'C13 容器被判不存在：整项拿掉', merged.snapshot.maps)
-  check(merged.snapshot.issues.length === 0 && merged.snapshot.thinTickets.length === 0,
-    'C14 容器子票、未挂图票、瘦身行都被拿掉', merged.snapshot)
-  check(merged.removed.length === 4, 'C15 四张票都进删除名单（界面据此拿掉）', merged.removed)
-}
-
-// ---------------------------------------------------------------------------
-// C16 静态判据：客户端不再按 parentKey 自己判容器归属
-// ---------------------------------------------------------------------------
-{
-  const source = readFileSync(path.join(process.cwd(), 'src/refresh/rooms/client/snapshot-change-merge.ts'), 'utf8')
+  const mergeSrc = readFileSync(path.join(process.cwd(), 'src/web/state/snapshot-merge.ts'), 'utf8')
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/^\s*\/\/.*$/gm, '')
-  check(source.indexOf('changePlacementOf(item)') >= 0, 'C16 客户端从 item.placement 取落点（宿主回包带来）')
-  check(!/patch\.parentKey\s*\)/.test(source) && !/mapIndexOf\([^\n]*patch\.parentKey/.test(source),
-    'C17 客户端不再拿 patch.parentKey 去查容器（领域规则不在客户端重算）')
+  check(mergeSrc.indexOf('parentKey') < 0, 'C4 原生 Web mergeIncrementalSnapshot 不查 parentKey 自行判容器归属')
+  check(!existsSync(path.join(process.cwd(), 'src/refresh/rooms/client/snapshot-change-merge.ts')), 'C5 旧 client 变化集合并文件已物理退役')
 }
 
 console.log('')

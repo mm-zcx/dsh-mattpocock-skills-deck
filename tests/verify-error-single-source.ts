@@ -229,21 +229,9 @@ const STAGE_FORWARD_FILE = 'src/tracker/rooms/markdown/error-fail.ts'
 
 console.log('── A. fail(...) 三个参数（kind, message, raw），或四段且第 4 段是 TRACKER_ERROR_STAGE.<阶段名>')
 {
-  const FAIL_ROOTS = ['src/tracker', 'src/client']
+  const FAIL_ROOTS = ['src/tracker']
   const SHARED_FAIL_FILE = 'src/tracker/kernel/preflight.ts'
-  // 文件自己定义了一份 fail 的放行名单：放行的意思是「它交的不是 TrackerError、没有后端原文可带」，
-  // 只报出来给人看，不判红。本票范围内其余自造 fail 的文件都要判红。
-  const LOCAL_FAIL_WHITELIST = [
-    {
-      // #1251：手写真源已从 .js 改成 .ts，同名 .js 现在是构建产物；白名单必须跟着真源走。
-      // 这个文件今天写的是 `const fail: any = m && m.fail`（从注入的模块上取一份别名，不是自己定义 fail），
-      // A 段的「自造 fail」正则因此不再命中它；条目留着是为了记住 Lead 2026-10-14 的定夺，
-      // 哪天真在它里面重新定义 fail，仍然按白名单放行、不判红。
-      file: 'src/refresh/rooms/client/repo-sync-renderer.ts',
-      why: '界面自己那张失败卡（half-created）的局部 fail，交出去的不是 TrackerError、也不是后端通道的失败值，'
-        + '没有后端原文可带；Lead 2026-10-14 定夺：报出来但不判红，本票不动它',
-    },
-  ]
+  const LOCAL_FAIL_WHITELIST = []
   const violations = []
   const localFailInScope = []
   const localFailOutOfScope = []
@@ -259,9 +247,7 @@ console.log('── A. fail(...) 三个参数（kind, message, raw），或四�
     if (definesOwnFail && file !== SHARED_FAIL_FILE) {
       const allowed = LOCAL_FAIL_WHITELIST.find((w) => w.file === file)
       if (allowed) { localFailAllowed.push(allowed); continue }
-      // 本票的范围是 src/tracker/** 与 src/client/kernel：这两棵树下自造 fail 要判红。
-      // src/client/views/** 等界面文件不属本票，只记一行，不在这里判（免得历史遗留淹掉真问题）。
-      if (file.startsWith('src/tracker/') || file.startsWith('src/client/kernel/')) localFailInScope.push(file)
+      if (file.startsWith('src/tracker/')) localFailInScope.push(file)
       else localFailOutOfScope.push(file)
       continue
     }
@@ -287,14 +273,14 @@ console.log('── A. fail(...) 三个参数（kind, message, raw），或四�
     }
   }
 
-  console.log('  （扫了 ' + scanned + ' 个手写源文件：src/tracker/**、src/client/**）')
+  console.log('  （扫了 ' + scanned + ' 个手写源文件：src/tracker/**）')
   for (const v of violations.slice(0, 40)) console.log('     · ' + v.file + ':' + v.line + ' —— ' + v.why + (v.text ? '\n       ' + v.text : ''))
   if (violations.length > 40) console.log('     · 其余 ' + (violations.length - 40) + ' 处从略')
   for (const f of localFailInScope) console.log('     · ' + f + ' —— 本文件自造了一份 fail（交出去的失败对象没有 raw 字段）')
-  for (const f of localFailOutOfScope) console.log('     · ' + f + ' —— 票外文件（src/client/views 等），只记录不判：它的失败值不走后端通道')
+  for (const f of localFailOutOfScope) console.log('     · ' + f + ' —— 票外文件，只记录不判：它的失败值不走后端通道')
   for (const w of localFailAllowed) console.log('     · ' + w.file + ' —— 自造 fail，白名单放行（' + w.why + '）')
   check(violations.length === 0, 'A1 每一处 fail(...) 都是三个参数（kind, message, raw），或四个参数且第 4 个是 TRACKER_ERROR_STAGE.<阶段名>（实得 ' + violations.length + ' 处不合规）')
-  check(localFailInScope.length === 0, 'A2 本票范围（src/tracker/**、src/client/kernel/**）内没有自造 fail 的文件（实得 ' + localFailInScope.length + ' 个）')
+  check(localFailInScope.length === 0, 'A2 本票范围（src/tracker/**）内没有自造 fail 的文件（实得 ' + localFailInScope.length + ' 个）')
 
   // 判据自证：拿几条假样例走同一个判断函数。前四条是正常写法（不许误伤），
   // 后四条是越界写法（必须认出来）；只认样例行，不读盘、不联网。
@@ -337,7 +323,7 @@ console.log('── B. 档位字面量只许出现在真源文件里')
   const RETURNED = new RegExp('\\breturn\\s+' + Q + V + '\\1', 'g')
   const ARROWED = new RegExp('=>\\s*' + Q + V + '\\1', 'g')
 
-  const SCAN_ROOTS = ['src/tracker', 'src/client/kernel']
+  const SCAN_ROOTS = ['src/tracker']
   const WHITELIST = [
     {
       prefix: 'src/host/',
@@ -357,27 +343,7 @@ console.log('── B. 档位字面量只许出现在真源文件里')
       source: true,
       why: '档位词的唯一真源：ERROR_KIND 的八个值就定义在这个文件里',
     },
-    {
-      file: 'src/client/kernel/api-io.js',
-      samePlace: 'api-io',
-      why: '客户端唯一的兼容映射：新版档位词与旧版界面档位词的对照表写在这里（本票要做的正是把散落的猜测收进它那一个函数）',
-    },
-    {
-      file: 'src/client/kernel/api-io.ts',
-      samePlace: 'api-io',
-      why: '同上（api-io.js 迁移成 TS 后的同一个落点；迁移期间两个扩展名都可能出现在盘上）',
-    },
-    {
-      // #1251：actions / issue-pages 已转成 TypeScript，.js 是 esbuild 产物（B 段本来就不扫产物）；
-      // 条目跟着手写真源改成 .ts，放行理由与「只放行这几个词」的口径一个字没改。
-      file: 'src/client/kernel/actions.ts',
-      why: '客户端内核自己造的失败值：前端本地动作失败，不是后端失败、没有后端原文可带；本票客户端只动 api-io 那一段',
-    },
-    {
-      file: 'src/client/kernel/issue-pages.ts',
-      why: '同上：客户端内核自己造的失败值，本票客户端只动 api-io 那一段',
-    },
-    // ── 以下四条按「文件 + 具体字符串」放行（Lead 2026-10-14 定夺）：不是 TrackerError 档位，
+    // ── 以下五条按「文件 + 具体字符串」放行（Lead 2026-10-14 定夺）：不是 TrackerError 档位，
     //    本票不收编；同一个文件里以后新冒出来的档位词照样判红，所以放行面是收窄的。
     {
       // #1687：初始化流程随写侧整份搬进 write/，白名单跟到真身。
@@ -409,24 +375,6 @@ console.log('── B. 档位字面量只许出现在真源文件里')
       file: 'src/tracker/rooms/github/write/issues.ts',
       values: ['unknown'],
       why: '票上的 parentError 子字段（挂父票失败的原因），不是 TrackerError 的档位；unknown 表示这次异常连原因都没拿到',
-    },
-    {
-      // #1251：slotRenderer-repo-sync 转成 .ts 后，half-created 这个界面词写在真源里，白名单跟到 .ts。
-      file: 'src/refresh/rooms/client/repo-sync-renderer.ts',
-      values: ['half-created'],
-      why: '界面自己那张失败卡的词，不是 TrackerError；它既不是八档也不是后端档位，只放行这一个词',
-    },
-    {
-      // 同上：api-preset-guard 的 unknown 也已经在 .ts 真源里。
-      file: 'src/client/kernel/api-preset-guard.ts',
-      values: ['unknown'],
-      why: '命名预设守卫的返回值，表示「没认出是哪一种预设」，不是 TrackerError 的档位',
-    },
-    {
-      // #1286：容器三态（empty/open/done）是界面自己的状态词，与判档词表撞了 empty 这一个词。
-      file: 'src/client/kernel/container-view.ts',
-      values: ['empty'],
-      why: '这里的 empty 说的是容器「一张子票都没有」的三态之一，不是 TrackerError 的档位；与老宿主档位词同形纯属巧合，只放行这一个词',
     },
   ]
 
@@ -467,7 +415,7 @@ console.log('── B. 档位字面量只许出现在真源文件里')
     }
   }
 
-  console.log('  （扫了 ' + scanned + ' 个手写源文件：src/tracker/**、src/client/kernel/**）')
+  console.log('  （扫了 ' + scanned + ' 个手写源文件：src/tracker/**）')
   for (const v of violations.slice(0, 40)) console.log('     · ' + v.file + ':' + v.line + " —— 档位字面量 '" + v.literal + "'\n       " + v.text)
   if (violations.length > 40) console.log('     · 其余 ' + (violations.length - 40) + ' 处从略')
   check(violations.length === 0, "B1 扫描范围内没有白名单外的档位字面量（实得 " + violations.length + ' 处）')
@@ -524,32 +472,14 @@ console.log('── C. 契约里的 raw 仍然必填，而且真的带得出来'
   check(/\braw\b/.test(params), 'C2.2 fail 的第三段参数仍叫 raw')
   check(!/\braw\s*\?/.test(params) && !/\braw\s*=/.test(params), 'C2.3 fail 的 raw 没有写成可选参数、也没有默认值')
 
-  // C3 客户端 api-io：每个交出去的 error 对象都带 raw 字段。
-  const apiIo = ['src/client/kernel/api-io.ts', 'src/client/kernel/api-io.js'].find((f) => fs.existsSync(path.join(ROOT, f)))
-  check(!!apiIo, 'C3.0 客户端的兼容映射文件在盘上（api-io.ts 或 api-io.js）')
-  if (apiIo) {
-    const src = readSrc(apiIo)
-    const { noStrings } = scan(src)
-    const re = /error\s*:\s*\{/g
-    const missing = []
-    let seen = 0
-    let spread = 0
-    let m
-    while ((m = re.exec(noStrings))) {
-      const open = m.index + m[0].length - 1
-      const close = matchBrace(noStrings, open)
-      if (close < 0) continue
-      const inner = noStrings.slice(open + 1, close)
-      if (inner.includes('...')) { spread += 1; continue } // 转发别处的失败对象，静态看不出来，不在此判
-      seen += 1
-      if (!/\braw\s*:/.test(inner)) {
-        missing.push({ line: lineOf(src, m.index), text: src.slice(open, Math.min(close + 1, open + 110)).replace(/\s+/g, ' ') })
-      }
-    }
-    for (const v of missing.slice(0, 25)) console.log('     · ' + apiIo + ':' + v.line + ' —— 这个 error 对象没带 raw\n       ' + v.text)
-    check(missing.length === 0, 'C3.1 ' + apiIo + ' 里每个 error 对象都带 raw 字段（实得 ' + missing.length + ' 个没带；另有 ' + spread + ' 处是转发别处的对象、未判）')
-    check(seen > 0, 'C3.2 ' + apiIo + ' 里确实找得到 error 对象（实得 ' + seen + ' 个）')
-  }
+  // C3 Sidecar 客户端与服务契约：旧 src/client/kernel/api-io 已删除，错误归一单源由 client-helpers.ts + api-contract 承担。
+  check(!fs.existsSync(path.join(ROOT, 'src/client')), 'C3.0 旧 src/client 目录已物理删除')
+  const clientHelpersSrc = readSrc('src/web/api/client-helpers.ts')
+  const serverSharedSrc = readSrc('src/server/services/shared.ts')
+  check(clientHelpersSrc.includes('isApiErrorCode') && clientHelpersSrc.includes('normalizeServerError'),
+    'C3.1 src/web/api/client-helpers.ts 通过 isApiErrorCode 与 normalizeServerError 对齐错误单源契约')
+  check(serverSharedSrc.includes('mapHostErrorToApiErr') && serverSharedSrc.includes('apiErr'),
+    'C3.2 src/server/services/shared.ts 统一通过 mapHostErrorToApiErr / apiErr 映射宿主错误')
 
   // C4 真调用一次 fail：原文取得出来、凭据被遮蔽。
   // 这一段要真 import 一次 .ts 源码（异步），所以用 then 收尾；整份门禁的汇总在 finally 里打印。
@@ -583,23 +513,13 @@ console.log('── D. 直接写出来的失败对象也要带原文（fail(...)
   // 「每个真实失败都带原文」。所以这里补一条：失败对象里写了 error 或 reason 的**对象字面量**，
   // 就必须带 raw 键。转发别处的失败对象（`error: r.error`）与另一套形状（`reason: 'bad-shape'`）不在此判
   // —— 前者原文在上游、后者根本不是 TrackerError。
-  const LITERAL_ROOTS = ['src/tracker', 'src/client/kernel']
+  const LITERAL_ROOTS = ['src/tracker']
   const files = []
   for (const root of LITERAL_ROOTS) for (const rel of walk(root)) files.push(rel)
   const missing = []
   let seen = 0
   let forwarded = 0
-  // 界面层自己的失败值（Lead 2026-10-14 定夺）：客户端内核里的动作分发器与历史票页数据装配，
-  // 失败都发生在本地（参数不对、上下文里没有注入能力），没有任何后端原文可带；它们产出的对象是给
-  // 界面自己看的，不是后端通道交回来的 TrackerError。票面把「不重做界面」写进了 Out of Scope，
-  // 所以本票不动它们：报出来、不判红。
-  // #1251：这两份文件已从手写 JS 转成 TypeScript（先修后转，行为零变化），豁免条目跟着真源改成 .ts。
-  // 以后真给它们补 raw 时，把下面的条目删掉即可；D3 会盯着这两份文件还在不在、还写不写失败值，
-  // 防止白名单变成没人管的过期条目。
-  const D_EXEMPT = [
-    { file: 'src/client/kernel/actions.ts', why: '动作分发器：本地参数校验失败（action.type missing 等），没有后端原文' },
-    { file: 'src/client/kernel/issue-pages.ts', why: '历史票页数据装配：本地拿不到数据时的失败值，没有后端原文' },
-  ]
+  const D_EXEMPT = []
   for (const rel of files) {
     if (D_EXEMPT.some((x) => x.file === rel)) continue
     const src = readSrc(rel)

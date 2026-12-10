@@ -34,14 +34,6 @@ export const SETTINGS_KNOWN_VERSION = 1
 /** 本机设置在用户主目录下的相对位置（调用方拼绝对路径，核里不碰主目录）。 */
 export const SETTINGS_REL_SEGMENTS = ['.dsh', 'mattskillsdeck', 'settings.yaml']
 
-/**
- * 设置发布槽位的名字（#1612）：实例宿主在每次成功读 / 写本机设置之后，把归一后的设置文档投到
- * globalThis 上这个槽位，宿主侧的 deck 工具闸门订阅它。名字只在这里定义一次，
- * src/host/settingsPhones.ts（发布方）与 src/host/deckToolGate.ts（订阅方）都从这里导入。
- * 放在核里而不是某一边，是因为它是「本机设置」这件事的共享契约：谁都不该独占一份字符串副本。
- */
-export const DECK_SETTINGS_BUS_SLOT = '__dsh_mattskillsdeck_settings_bus__'
-
 const HEADER = ['# 本文件的注释由插件生成；你自己加的注释会在下次写入时被替换。']
 const COMMENT_UI = '# 界面偏好（本机全工作区默认生效）'
 const COMMENT_STATE = '# 主列表的状态过滤与排序'

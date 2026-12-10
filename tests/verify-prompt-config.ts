@@ -10,8 +10,8 @@
 //   语言清单是 config/languages.yaml。scripts/lib/prompt-config.mts 是共享读取核：
 //   它按 PROMPT_TEMPLATE_IDS / PROMPT_FRAGMENT_IDS 两张硬编码清单校验这些 YAML，
 //   并给出 readPromptConfig / validatePromptData / validateLanguageData。
-//   scripts/generate-prompt-config.mts 按这些 YAML 生成 src/client/kernel/prompt-data.ts
-//   （构建期现场生成、不入库），构建再把它拼进客户端闭包，得到 client.js 与 package/lib/client.js。
+//   scripts/generate-prompt-config.mts 按这些 YAML 生成 src/web/generated/prompt-data.ts
+//   （构建期现场生成、不入库），Vite / esbuild 再把它打进 Sidecar 原生前端产物 sidecars/deck_pane/web/。
 //
 // 这扇门禁守六件事（父规格 #1290 Seam 3a 的四条验收 + 两条用户故事）：
 //   ① 生成新鲜度：生成器 --check 必须是绿的（改了 YAML 忘了跑生成器，在这里红）。
@@ -50,15 +50,11 @@ import type { FragmentShape, LanguageConfig, PromptConfig, TemplateShape } from 
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
-/** 生成物：构建期现场生成的那一份 TypeScript 源码（不入库）。 */
-const GENERATED_FILE = path.join(ROOT, 'src', 'client', 'kernel', 'prompt-data.ts')
-/** 原生模块化 Sidecar 前端生成物（ESM，供 src/web/ 直接导入）。 */
+/** 生成物：构建期现场生成的那一份原生 Sidecar 前端 ESM 源码（不入库）。 */
 const WEB_GENERATED_FILE = path.join(ROOT, 'src', 'web', 'generated', 'prompt-data.ts')
-/** 构建产物：仓库根那一份与发布包内那一份（发布包那一份不在盘上时跳过，并在输出里说明）。 */
-const PRODUCT_FILES = [
-  { rel: 'client.js', abs: path.join(ROOT, 'client.js') },
-  { rel: 'package/lib/client.js', abs: path.join(ROOT, 'package', 'lib', 'client.js') },
-]
+const GENERATED_FILE = WEB_GENERATED_FILE
+/** 原生前端打包产物目录（构建产物不在盘上时仅跳过产物流扫描，并在输出里说明）。 */
+const WEB_DIST_DIR = path.join(ROOT, 'sidecars', 'deck_pane', 'web')
 
 // ---------------------------------------------------------------------------
 // 硬编码的键名清单：id 是注册表的键，改名是一次有意的动作
@@ -385,7 +381,7 @@ interface GeneratedModule {
 // 开跑
 // ---------------------------------------------------------------------------
 
-console.log('提示词配置门禁（真源 config/prompts/ 与 config/languages.yaml，产物 src/client/kernel/prompt-data.ts 与 client.js）')
+console.log('提示词配置门禁（真源 config/prompts/ 与 config/languages.yaml，产物 src/web/generated/prompt-data.ts 与 sidecars/deck_pane/web/）')
 
 // —— ① 生成新鲜度 ——
 // 为什么先跑这一条：后面几条都要拿生成物来比。生成物不在时，生成器会现场生成一份（这也是通过），
@@ -418,9 +414,9 @@ try {
 let generated: GeneratedModule | null = null
 try {
   generated = (await import(pathToFileURL(GENERATED_FILE).href)) as GeneratedModule
-  check(true, '生成物 src/client/kernel/prompt-data.ts 能当模块载入（用它逐字比 YAML 正文）')
+  check(true, '生成物 src/web/generated/prompt-data.ts 能当模块载入（用它逐字比 YAML 正文）')
 } catch (e) {
-  check(false, '生成物 src/client/kernel/prompt-data.ts 载不进来：' + (e as Error).message + ' —— 先跑 node scripts/generate-prompt-config.mts 生成它')
+  check(false, '生成物 src/web/generated/prompt-data.ts 载不进来：' + (e as Error).message + ' —— 先跑 node scripts/generate-prompt-config.mts 生成它')
 }
 
 // —— ② YAML 自校验 ——
@@ -514,8 +510,8 @@ if (config) {
     }
     check(
       withUse.length === 0,
-      '生成物 src/client/kernel/prompt-data.ts 里没有 use 字段' +
-        (withUse.length ? '（出现了 use 的条目：' + withUse.join('、') + '）—— use 只给读代码的人看，不许进客户端产物' : '（模板与片段逐条看过）'),
+      '生成物 src/web/generated/prompt-data.ts 里没有 use 字段' +
+        (withUse.length ? '（出现了 use 的条目：' + withUse.join('、') + '）—— use 只给读代码的人看，不许进前端产物' : '（模板与片段逐条看过）'),
     )
     // 「use 原文有没有漏出去」这一条查的是生成物的原始文本：
     // 查运行时对象只能看见值，查文本才能看见「use 的内容被塞进了别的字段」这种写法。
@@ -528,29 +524,26 @@ if (config) {
     )
   }
 
-  for (const product of PRODUCT_FILES) {
-    if (!fs.existsSync(product.abs)) {
-      info(product.rel + ' 不在盘上，跳过这一侧的检查（构建产物不在盘上时这一条判不了，不是判绿）')
-      continue
+  // 扫描 Sidecar 原生前端打包产物（sidecars/deck_pane/web/ 下全部 .js 分包），确认 YAML use 原文零泄露
+  if (!fs.existsSync(WEB_DIST_DIR)) {
+    info('sidecars/deck_pane/web/ 不在盘上，跳过打包分包扫描')
+  } else {
+    const bundleFiles: string[] = []
+    const walkBundles = (dir: string): void => {
+      for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+        const abs = path.join(dir, ent.name)
+        if (ent.isDirectory()) walkBundles(abs)
+        else if (ent.isFile() && ent.name.endsWith('.js')) bundleFiles.push(abs)
+      }
     }
-    const text = fs.readFileSync(product.abs, 'utf8')
-    const region = promptDataRegion(text)
-    if (!region) {
-      check(false, product.rel + ' 里找不到提示词数据区（应当是 const TEMPLATES_... 到 const LANGUAGES_YAML 那一段）—— 产物排版变了，先确认构建产物是不是最新的')
-      continue
-    }
-    const entries = extractTemplateEntries(region)
-    const withUse = entries.filter((e) => e.keys.indexOf('use') >= 0)
+    walkBundles(WEB_DIST_DIR)
+    check(bundleFiles.length > 0, 'sidecars/deck_pane/web/ 下存在原生前端 JS 分包（共 ' + bundleFiles.length + ' 个）')
+    const bundleJoined = bundleFiles.map((f) => fs.readFileSync(f, 'utf8')).join('\n')
+    const leakedInBundle = useTexts.filter((u) => bundleJoined.indexOf(u.text) >= 0)
     check(
-      withUse.length === 0,
-      product.rel + ' 的提示词数据区里没有 use 字段' +
-        (withUse.length ? '（出现了 use 的条目：' + withUse.map((e) => e.id).join('、') + '）' : '（' + entries.length + ' 条模板逐条看过）'),
-    )
-    const leaked = useTexts.filter((u) => text.indexOf(u.text) >= 0)
-    check(
-      leaked.length === 0,
-      product.rel + ' 里不含 YAML 里 use 的原文' +
-        (leaked.length ? '（漏出去的有：' + leaked.map((u) => u.id).join('、') + '）' : '（' + useTexts.length + ' 条 use 原文逐条查过）'),
+      leakedInBundle.length === 0,
+      'sidecars/deck_pane/web/ 全部 JS 分包里不含 YAML 里 use 的原文' +
+        (leakedInBundle.length ? '（漏出去的有：' + leakedInBundle.map((u) => u.id).join('、') + '）' : '（' + useTexts.length + ' 条 use 原文逐条查过）'),
     )
   }
 

@@ -25,10 +25,10 @@
 // 门禁归属: src/workspace-snapshot/projection/list.ts
 // 门禁归属: src/workspace-snapshot/runtime/open.ts
 // 门禁归属: src/workspace-snapshot/contract/types.ts
-// 门禁归属: src/client/views/ChecksTab.ts
-// 门禁归属: src/client/views/shared/truthLines.ts
+// 门禁归属: src/server/services/snapshot-service.ts
+// 门禁归属: src/server/assembly.ts
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { printGateResult } from './lib/gate-result.ts'
@@ -47,7 +47,6 @@ import { createSnapshotReadChannels } from '../src/refresh/rooms/host/snapshot-r
 import { createSessionSnapshot } from '../src/refresh/rooms/host/session-snapshot-cache.ts'
 import { createProbeHandler } from '../src/refresh/rooms/host/probe-handler.ts'
 import { snapshotFieldViolations } from '../src/host/snapshotEnvelope.ts'
-import { snapshotVersionReadoutOf } from '../src/client/views/shared/truthLines.ts'
 import { SNAPSHOT_CHANGES_MAX_AGE_MS, SNAPSHOT_CHANGES_MAX_ROWS } from '../src/shared/time-config/src/values.js'
 
 const GATE = 'verify-1890-read-channels'
@@ -333,31 +332,33 @@ async function main(): Promise<void> {
       'F6 探针回包里没有整份快照，序列化后远低于整份量级（< 4 KB，实得 ' + probeBytes + ' 字节）')
 
     // ============================================================
-    // 七、界面上看得到当前库版本：诊断读数与快照库的版本一致
+    // 七、本地数据版本与 Sidecar 读取通道一致性（旧 legacy-rpc-compat / ChecksTab.ts 已退役）
     // ============================================================
     const liveVersion: any = await phone.handleSnapshotVersion({ cwd: tempRoot })
-    const readout: any = snapshotVersionReadoutOf(liveVersion)
-    check(readout && readout.ok === true && readout.version === liveVersion.version,
-      'G1 诊断读数把版本查询的版本号读出来', readout)
-    check(readout && readout.text === String(liveVersion.version),
-      'G2 诊断读数显示的就是这个版本号', readout && readout.text)
+    check(liveVersion && liveVersion.ok !== false && typeof liveVersion.version === 'number',
+      'G1 宿主读口给出可核对的整数快照版本号', liveVersion)
     const replayForUi = await readSnapshotReplay(Object.assign({ repo: REPO }, { workspaceRoot: tempRoot, backend: 'github', repoIdentity: REPO.refId }))
-    check(replayForUi !== null && readout.version === replayForUi.mergeVersion,
-      'G3 界面显示的版本与快照库当前版本一致（同一份库）', { readout: readout.version, library: replayForUi && replayForUi.mergeVersion })
-    const emptyReadout: any = snapshotVersionReadoutOf({ ok: false, error: '库打不开' })
-    check(emptyReadout && emptyReadout.ok === false && emptyReadout.text === '—',
-      'G4 版本读不到时诊断读数如实写「—」，不编一个 0', emptyReadout)
-    const checksSrc = sourceOf('src/client/views/ChecksTab.ts')
-    check(checksSrc.indexOf("wf.snapshotVersion") >= 0, 'G5 环境检查页的诊断读数真的调这条读口')
-    check(checksSrc.indexOf('env.diagLibraryVersion') >= 0, 'G6 诊断读数有一行「本地数据版本」的文案键')
-    check(checksSrc.indexOf('snapshotVersionReadoutOf') >= 0, 'G7 诊断读数用的是同一个读数函数（不在页面里另算一套）')
+    check(replayForUi !== null && liveVersion.version === replayForUi.mergeVersion,
+      'G2 读口版本与快照库当前 mergeVersion 一致（同一份库）', { live: liveVersion.version, library: replayForUi && replayForUi.mergeVersion })
     const copySrc = sourceOf('config/copy/panel.yaml')
-    check(copySrc.indexOf('env.diagLibraryVersion') >= 0, 'G8 文案键在中英词表里都有（panel.yaml）')
-    const compatSrc = sourceOf('src/server/http/legacy-rpc-compat.ts')
+    const localeDataSrc = sourceOf('src/web/generated/locale-data.ts')
+    check(copySrc.indexOf('env.diagLibraryVersion') >= 0 && localeDataSrc.indexOf("'env.diagLibraryVersion'") >= 0,
+      'G3 文案键 env.diagLibraryVersion 在 YAML 真源与原生 Web 派生词表中齐备')
     const assemblySrc = sourceOf('src/server/assembly.ts')
-    check(compatSrc.indexOf("'wf.snapshotVersion'") >= 0 && compatSrc.indexOf("'wf.snapshotChanges'") >= 0
-      && assemblySrc.indexOf('snapshot-read-channels.js') >= 0,
-      'G9 兼容桥注册了这两条电话，并由 Sidecar assembly 接进同一个读口模块')
+    const svcSrc = sourceOf('src/server/services/snapshot-service.ts')
+    const routesSrc = sourceOf('src/server/http/web-routes.ts')
+    check(
+      assemblySrc.indexOf('snapshotReadChannels.handleSnapshotVersion') >= 0
+        && assemblySrc.indexOf('snapshotReadChannels.handleSnapshotChanges') >= 0
+        && svcSrc.indexOf('handleSnapshotChanges') >= 0
+        && routesSrc.indexOf('/api/v1/snapshot.changes') >= 0,
+      'G4 Sidecar assembly + SnapshotService + Web HTTP 路由直接接通 snapshot-read-channels 读口',
+    )
+    check(
+      !existsSync(path.join(process.cwd(), 'src', 'server', 'http', 'legacy-rpc-compat.ts'))
+        && !existsSync(path.join(process.cwd(), 'src', 'client')),
+      'G5 旧兼容桥 legacy-rpc-compat.ts 与旧客户端 src/client 已在阶段四物理移除',
+    )
   } finally {
     closeSnapshotLibraries()
     rmSync(tempRoot, { recursive: true, force: true })

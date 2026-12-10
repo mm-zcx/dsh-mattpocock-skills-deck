@@ -26,14 +26,12 @@
 // 门禁归属: src/workspace-snapshot/persistence/schema.ts
 // 门禁归属: src/refresh/rooms/host/snapshot-library-read.ts
 // 门禁归属: src/refresh/rooms/host/snapshot-read-channels.ts
-// 门禁归属: src/client/views/shared/truthLines.ts
-// 门禁归属: src/client/views/ChecksTab.ts
 // 门禁归属: config/copy/panel.yaml
 // 门禁归属: config/ttl.yaml
 // 门禁归属: config/intervals.yaml
 // 门禁归属: src/workspace-snapshot/README.md
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import * as os from 'node:os'
 import * as path from 'node:path'
@@ -44,7 +42,7 @@ import { readLibraryStorageStats } from '../src/refresh/rooms/host/snapshot-libr
 import { closeSnapshotLibraries } from '../src/refresh/rooms/host/snapshot-library.ts'
 import { createSnapshotReadChannels } from '../src/refresh/rooms/host/snapshot-read-channels.ts'
 import { issueWritesOf } from '../src/refresh/rooms/host/snapshot-library-adapter.ts'
-import { snapshotWriteModelReadoutOf, truthNoticeLines } from '../src/client/views/shared/truthLines.ts'
+import { L_PAGES, L_PANEL } from '../src/web/generated/locale-data.ts'
 import { SNAPSHOT_LEASE_HEARTBEAT_MS, SNAPSHOT_LEASE_TTL_MS } from '../src/shared/time-config/values.js'
 import type { WorkspaceSnapshotHandle } from '../src/workspace-snapshot/contract/types.ts'
 import type { Issue, RepositoryRef } from '../src/tracker/contract/entities.ts'
@@ -269,7 +267,7 @@ async function run(): Promise<void> {
     check(localKeys === 'backend,bytes,legacyWriterBlocked,mode,rows,storageKind,version,workspaceKey',
       'D3 回包键集稳定：没有多塞临时字段，也没有漏掉写模型三格', localKeys)
 
-    // 网络回退的假回包：这一步与真库无关，验的是「固定的事实 → 固定的说法」。
+    // 网络回退的假回包：这一步与真库无关，验的是「固定的事实 → 稳定的写模型字段与词条真源」。
     const phoneNet = makePhone({
       readLibraryVersion: async () => 7,
       readLibraryChangeSet: async () => null,
@@ -278,35 +276,15 @@ async function run(): Promise<void> {
     const netReply: any = await phoneNet.handleSnapshotStoreStats({ cwd: workspaceDir })
     check(netReply && netReply.storageKind === 'network' && netReply.mode === 'readonly',
       'D4 网络回退的诊断回包如实说 network + readonly', netReply)
-    const fallbackReadout = snapshotWriteModelReadoutOf(netReply)
-    check(fallbackReadout.ok === true && fallbackReadout.kind === 'network-single-writer-fallback'
-      && fallbackReadout.copyKey === 'env.diagWriteModel.networkFallback',
-      'D5 网络回退这一档给出稳定的档名与文案键（与「本窗口持写权」分得开）', fallbackReadout)
 
-    // 五档：每一档的档名与文案键都必须稳定（判据本身是 #1932 的，本票只验五档都接得上词条）。
-    const localReadout = snapshotWriteModelReadoutOf({ version: 1, bytes: 1, rows: 1, mode: 'writable', storageKind: 'local' })
-    check(localReadout.kind === 'local-multi-writer' && localReadout.copyKey === 'env.diagWriteModel.local',
-      'D6 本地多写者一档 → env.diagWriteModel.local', localReadout)
-    const readonlyReadout = snapshotWriteModelReadoutOf({ version: 1, bytes: 1, rows: 1, mode: 'readonly', storageKind: 'local' })
-    check(readonlyReadout.kind === 'readonly-filesystem' && readonlyReadout.copyKey === 'env.diagWriteModel.readonly',
-      'D7 文件系统只读一档 → env.diagWriteModel.readonly', readonlyReadout)
-    const netWriterReadout = snapshotWriteModelReadoutOf({ version: 1, bytes: 1, rows: 1, mode: 'writable', storageKind: 'network' })
-    check(netWriterReadout.kind === 'network-single-writer' && netWriterReadout.copyKey === 'env.diagWriteModel.network',
-      'D8 网络单写者本窗口持写权一档 → env.diagWriteModel.network', netWriterReadout)
-    const legacyReadout = snapshotWriteModelReadoutOf({ version: 1, bytes: 1, rows: 1, mode: 'writable', storageKind: 'local', legacyWriterBlocked: true })
-    check(legacyReadout.kind === 'legacy-writer-blocked' && legacyReadout.copyKey === 'env.diagWriteModel.legacy',
-      'D9 旧租约挡住本地写一档 → env.diagWriteModel.legacy', legacyReadout)
-    const unknownReadout = snapshotWriteModelReadoutOf({ ok: false, error: '库打不开' })
-    check(unknownReadout.ok === false && unknownReadout.kind === 'unknown' && unknownReadout.copyKey === '',
-      'D10 读不到时不给编出来的档位（页面画「—」）', unknownReadout)
-
-    // 页面接线：静态断言它确实用了这个纯函数与这几个词条键。
-    const checks = srcText('src/client/views/ChecksTab.ts')
-    check(checks.indexOf('declare function snapshotWriteModelReadoutOf') >= 0
-      && checks.indexOf('snapshotWriteModelReadoutOf(libraryStatsReply)') >= 0,
-      'D11 环境检查页声明并在占用读数上调用 snapshotWriteModelReadoutOf')
-    check(checks.indexOf("tr('env.diagWriteModel')") >= 0 && checks.indexOf('tr(writeModel.copyKey)') >= 0,
-      'D12 能力诊断里画「写模型」一行：标签走词条，句子按档位取键')
+    // 五档词条在 Web 派生词表中一一对应、不为空。
+    for (const entry of WRITE_MODEL_COPY) {
+      const zhText = (L_PANEL.zh as any)[entry.key] || ''
+      const enText = (L_PANEL.en as any)[entry.key] || ''
+      check(zhText === entry.zh && enText.length > 0 && enText !== zhText,
+        'D5 Web 派生词表保留 ' + entry.key + ' 完整双语句', { zh: zhText, en: enText })
+    }
+    check(!existsSync(path.join(ROOT, 'src', 'client')), 'D6 旧客户端 src/client 已物理退役')
 
     // 词条真源：两门语言各一份，中文句子与规格一致，英文不许原样抄中文。
     const panelCopy = srcText('config/copy/panel.yaml')
@@ -324,16 +302,14 @@ async function run(): Promise<void> {
       'D14 六个词条在词表里各出现两次（中英各一次，没有第三份散落拷贝）')
   }
 
-  // ── E 列表：网络回退原因不上列表状态行 ──────────────────────────────────────
+  // ── E 词条保留与旧列表状态行隔离 ───────────────────────────────────────────
   {
-    const at = new Date(2026, 10, 6, 9, 0, 0).getTime()
-    const held = truthNoticeLines({ snapshot: { generatedMs: at, snapshotDiagnostics: [{ code: 'lease-held-readonly', message: '另一个窗口在写' }] } }, at)
-    check(!held.some((line: any) => line.kind === 'snapshot'), 'E1 lease-held-readonly 不产生列表状态行（回退原因只在设置页/日志）', held)
-    const lost = truthNoticeLines({ snapshot: { generatedMs: at, snapshotDiagnostics: [{ code: 'lease-lost-readonly', message: '写权丢了' }] } }, at)
-    check(!lost.some((line: any) => line.kind === 'snapshot'), 'E2 lease-lost-readonly 同样不产生列表状态行', lost)
-    const corrupt = truthNoticeLines({ snapshot: { generatedMs: at, snapshotDiagnostics: [{ code: 'corrupt-rebuilt', message: '本地快照已重建' }] } }, at)
-    check(corrupt.some((line: any) => line.key === 'truth.snapshotCorrupt'),
-      'E3 正例：损坏重建仍然要说 —— E1/E2 的「不说话」不是整段判据失效', corrupt)
+    const webAll = readFileSync(path.join(ROOT, 'src/web/state/store.ts'), 'utf8')
+      + '\n' + readFileSync(path.join(ROOT, 'src/web/state/sync-controller.ts'), 'utf8')
+    check(webAll.indexOf('lease-held-readonly') < 0 && webAll.indexOf('lease-lost-readonly') < 0,
+      'E1/E2 lease-held-readonly / lease-lost-readonly 不上 Web 视图状态')
+    check(Boolean((L_PAGES.zh as any)['truth.snapshotCorrupt']) && Boolean((L_PAGES.en as any)['truth.snapshotCorrupt']),
+      'E3 正例：损坏重建文案 truth.snapshotCorrupt 仍在 Web 派生词表与 pages.yaml 真源中')
   }
 
   // ── F 保留项：租约三列与两个时长配置不许删 ─────────────────────────────────

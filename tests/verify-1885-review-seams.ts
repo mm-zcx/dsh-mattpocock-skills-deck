@@ -18,15 +18,15 @@
  *
  * 跑法：node --import ./scripts/ts-hook.mjs tests/verify-1885-review-seams.ts
  */
-// 门禁归属: src/client/kernel/deck-view-model.ts
-// 门禁归属: src/client/kernel/deck-view-binding.ts
+// 门禁归属: src/web/state/store.ts
+// 门禁归属: src/web/shell/AppShell.tsx
 // 门禁归属: src/refresh/rooms/host/patch-library-ports.ts
 // 门禁归属: src/refresh/rooms/host/snapshot-read-channels.ts
 // 门禁归属: src/tracker/session/repo-ref.ts
 // 门禁归属: src/workspace-snapshot/persistence/sync-bookkeeping.ts
 // 门禁归属: src/tracker/deck-counts.ts
 
-import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import * as path from 'node:path'
 import { printGateResult } from './lib/gate-result.ts'
 import { createPatchLibraryPorts } from '../src/refresh/rooms/host/patch-library-ports.ts'
@@ -55,22 +55,26 @@ function codeOnly(source: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// A 切片名清单只有一份
+// A 页签联合名只有一份（原生 Web 架构：AppTabId 由 src/web/state/store.ts 唯一定义）
 // ---------------------------------------------------------------------------
 {
-  const model = sourceOf('src/client/kernel/deck-view-model.ts')
-  const bindingRaw = sourceOf('src/client/kernel/deck-view-binding.ts')
-  const binding = codeOnly(bindingRaw)
-  const prTab = sourceOf('src/client/views/PrTab.ts')
-  const unionLine = /export type DeckViewSliceName = ([^\n]+)/.exec(model)
+  const storeRaw = sourceOf('src/web/state/store.ts')
+  const appShellRaw = sourceOf('src/web/shell/AppShell.tsx')
+  const shellPartsRaw = sourceOf('src/web/shell/shell-parts.tsx')
+  const featurePropsRaw = sourceOf('src/web/shell/feature-props.ts')
+  const unionLine = /export type AppTabId = ([^\n]+)/.exec(storeRaw)
   const names = unionLine ? (unionLine[1].match(/'[^']+'/g) || []).map((item: string) => item.replace(/'/g, '')) : []
-  check(unionLine !== null && names.indexOf('prList') >= 0, 'A1 DeckViewSliceName 定义在 deck-view-model.ts，且包含 prList', names)
-  check(bindingRaw.indexOf("import type { DeckViewSliceName } from './deck-view-model.js'") >= 0,
-    'A2 接线层从 deck-view-model.ts 导入切片名（不再手写联合）')
-  check(!/type\s+DeckViewSliceName\s*=/.test(binding), 'A3 接线层没有第二份 DeckViewSliceName 定义')
-  check(prTab.indexOf("useDeckViewSlice(st, 'prList')") >= 0, 'A4 PrTab 仍在用 prList 切片（导入的联合必须覆盖它）')
-  check(names.indexOf('issueDetail') >= 0 && names.indexOf('mapDetail') >= 0 && names.indexOf('counts') >= 0,
-    'A5 联合里还带着其它在用的切片名（没有被精简掉）', names)
+  check(unionLine !== null && ['board', 'map-v2', 'skills', 'checks', 'settings', 'vc'].every((t) => names.indexOf(t) >= 0),
+    'A1 AppTabId 定义在 src/web/state/store.ts，覆盖全部 6 个原生页签', names)
+  check(appShellRaw.indexOf('type AppTabId') >= 0 && shellPartsRaw.indexOf('AppTabId') >= 0 && featurePropsRaw.indexOf('AppTabId') >= 0,
+    'A2 壳层组件从 store.ts 导入 AppTabId（不再手写第二份页签联合）')
+  check(
+    !/type\s+AppTabId\s*=/.test(codeOnly(appShellRaw))
+      && !/type\s+AppTabId\s*=/.test(codeOnly(shellPartsRaw))
+      && !/type\s+AppTabId\s*=/.test(codeOnly(featurePropsRaw)),
+    'A3 壳层没有第二份 AppTabId 定义',
+  )
+  check(!existsSync(path.join(process.cwd(), 'src', 'client')), 'A4 旧客户端目录 src/client 已物理退役')
 }
 
 // ---------------------------------------------------------------------------

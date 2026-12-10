@@ -14,7 +14,7 @@
 // 「旧路径 → 生成物里的哪一段」的换算只写在 tests/lib/locale-data.ts 一处，这里直接取 word 族那一段：
 // 一段里中英各写一遍，所以每个键照旧应当恰好出现两次。
 const path = require('path')
-const { ensureLocaleData, legacyLocaleFamily, familySectionSource } = require('./lib/locale-data.ts')
+const { ensureLocaleData, WEB_LOCALE_DATA_REL, familySectionSource } = require('./lib/locale-data.ts')
 
 const ROOT = path.resolve(__dirname, '..')
 let failed = false
@@ -25,10 +25,10 @@ console.log('状态栏门禁（只保留文案键双语配对核对）')
 
 let locale = ''
 try {
-  const family = legacyLocaleFamily('src/client/kernel/locale-word.ts')
+  const family = 'word'
   ensureLocaleData(ROOT)
   locale = familySectionSource(family, ROOT)
-  check(true, '文案真源可读（生成物 src/client/kernel/locale-data.ts 的 ' + family + ' 族）')
+  check(true, '文案真源可读（生成物 ' + WEB_LOCALE_DATA_REL + ' 的 ' + family + ' 族）')
 } catch (e) {
   check(false, '文案真源可读（' + ((e && e.message) || e) + '）')
 }

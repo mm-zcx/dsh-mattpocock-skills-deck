@@ -9,6 +9,7 @@
 // 门禁归属: src/client/kernel/actions.ts
 // 门禁归属: src/host/publishFlow.ts
 // 门禁归属: src/shared/tracker/chain-validate.ts
+const fs = require('fs')
 const nodePath = require('path')
 const { pathToFileURL } = require('url')
 
@@ -27,9 +28,10 @@ function must(cond, invariant, detail) {
 function title(t) { console.log('\n' + t) }
 
 async function main() {
-  const actions = await import(url('src/client/kernel/actions.js'))
   const validator = await import(url('src/shared/tracker/chain-validate.js'))
   const flowMod = await import(url('src/host/publishFlow.js'))
+
+  must(!fs.existsSync(nodePath.join(ROOT, 'src/client')), '旧 src/client 目录已物理删除（actions.ts 随 DSH 退役）')
 
   title('① 校验器：contract-op 有操作名才算有效')
   {
@@ -41,49 +43,20 @@ async function main() {
     must(v3 && v3.ok === false, '缺操作名判形状错', JSON.stringify(v3))
   }
 
-  title('② 分发器：contract-op 翻成宿主电话 wf.contractOp')
+  title('② 向导负载校验：wizard submitAction 中的 contract-op 仍受校验器守护')
   {
-    const seen = []
-    const ctx = { hostCall: async (method, params) => { seen.push({ method: method, params: params }); return { ok: true, repo: { owner: 'boss', name: 'demo' } } } }
-    const d = actions.createActionDispatcher(ctx)
-    const r = await d.dispatch({ type: 'contract-op', op: 'initProject', params: { name: 'demo', visibility: 'private' } })
-    must(seen.length === 1 && seen[0].method === 'wf.contractOp', '打的是 wf.contractOp 而不是 wf.initPublish', JSON.stringify(seen))
-    must(seen[0].params && seen[0].params.op === 'initProject' && seen[0].params.name === 'demo', '操作名与参数一起透给宿主', JSON.stringify(seen[0].params))
-    must(r.ok === true && r.data && r.data.repo && r.data.repo.name === 'demo', '成功结果透传给上层', JSON.stringify(r.data))
-  }
-  {
-    const seen = []
-    const d = actions.createActionDispatcher({ hostCall: async (m, p) => { seen.push(m); return { ok: true } } })
-    const r = await d.dispatch({ type: 'contract-op', params: {} })
-    must(r.ok === false && r.error.kind === 'parse', '缺操作名在客户端就拦住', JSON.stringify(r.error))
-    must(seen.length === 0, '拦住之后没有打电话', String(seen.length))
-  }
-  {
-    const d = actions.createActionDispatcher({ hostCall: async () => ({ ok: false, errorKind: 'already-exists', error: 'exists', repoUrl: 'https://github.com/o/r' }) })
-    const r = await d.dispatch({ type: 'contract-op', op: 'initProject', args: { name: 'a' } })
-    must(r.ok === false && r.error.kind === 'already-exists', '宿主业务失败翻成诚实失败', JSON.stringify(r.error))
-    must(r.error.repoUrl === 'https://github.com/o/r', '失败上下文 repoUrl 不丢', String(r.error.repoUrl))
-  }
-  {
-    const d = actions.createActionDispatcher({})
-    const r = await d.dispatch({ type: 'contract-op', op: 'initProject', params: {} })
-    must(r.ok === false && r.error.kind === 'unsupported', '没有 hostCall 时诚实 unsupported', JSON.stringify(r.error))
-  }
-
-  title('③ 向导提交：填的值并入参数，操作名原样保留')
-  {
-    const seen = []
-    let capturedSubmit = null
-    const ctx = {
-      hostCall: async (method, params) => { seen.push({ method: method, params: params }); return { ok: true } },
-      renderForm: async (payload, onSubmit) => { capturedSubmit = onSubmit },
-    }
-    const d = actions.createActionDispatcher(ctx)
-    const open = await d.dispatch({ type: 'wizard', steps: [{ title: '仓库信息', schema: [] }], submitAction: { type: 'contract-op', op: 'initProject', params: {} } })
-    must(open.ok === true && typeof capturedSubmit === 'function', '向导弹窗正常打开', JSON.stringify(open.ok))
-    await capturedSubmit({ name: 'demo', visibility: 'private' })
-    must(seen.length === 1 && seen[0].params.op === 'initProject', '提交后操作名还在', JSON.stringify(seen))
-    must(seen[0].params.name === 'demo' && seen[0].params.visibility === 'private', '向导填的值并进了参数', JSON.stringify(seen[0].params))
+    const wValid = validator.validateAction({
+      type: 'wizard',
+      steps: [{ title: '仓库信息', schema: [] }],
+      submitAction: { type: 'contract-op', op: 'initProject', params: {} },
+    })
+    must(wValid && wValid.ok === true, '带合法 submitAction contract-op 的 wizard 校验通过', JSON.stringify(wValid))
+    const wInvalid = validator.validateAction({
+      type: 'wizard',
+      steps: [{ title: '仓库信息', schema: [] }],
+      submitAction: { type: 'contract-op', op: '' },
+    })
+    must(wInvalid && wInvalid.ok === false, 'wizard 中缺少有效 op 的 submitAction 被校验器拦截', JSON.stringify(wInvalid))
   }
 
   title('④ 宿主：handleContractOp 按操作名分发')

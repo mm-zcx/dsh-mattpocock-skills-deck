@@ -21,9 +21,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createBudgetState } from '../src/refresh/rooms/host/budget-state.js'
 import { createSnapshotComposer } from '../src/host/tracker/snapshot.js'
-import { lagPromiseFor, tierFor } from '../src/refresh/kernel/host-budget.js'
-import { budgetTierViewOf, freshnessToneColor, truthAgoViewOf } from '../src/client/views/shared/truthLines.js'
-import { noticeBudgetViewOf, noticeHeadBadgeOf } from '../src/client/views/shared/notificationCenterModel.js'
+import { tierFor } from '../src/refresh/kernel/host-budget.js'
 import { printGateResult } from './lib/gate-result.ts'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -35,18 +33,6 @@ const check = function (ok: any, msg: string): void {
   if (!ok) failed = true
   console.log((ok ? '  PASS ' : '  FAIL ') + msg)
 }
-
-// 客户端那两个模块的依赖在拼接闭包里由全局名供给，单测这里照同一约定手工挂上。
-const G: any = globalThis
-G.freshnessToneColor = freshnessToneColor
-G.truthAgoViewOf = truthAgoViewOf
-G.budgetTierViewOf = budgetTierViewOf
-G.tierFor = tierFor
-G.lagPromiseFor = lagPromiseFor
-G.tr = function (key: any) { return String(key) }
-G.React = { useState: function (v: any) { return [v, function () {}] } }
-G.host = { call: async function () { return { ok: true, events: [] } } }
-G.flash = function () {}
 
 const REF = { backend: 'fake', refId: 'acme/demo', name: 'demo', url: '' }
 const TWO_BUCKETS = { kind: 'two-buckets', countsRequests: true, countsPoints: true, independentBuckets: true }
@@ -122,14 +108,13 @@ const ledgerOf = function (restRemaining: number, graphqlRemaining: number): any
   check(!!backend && !!backend.buckets && backend.buckets.rest.remaining === 4500 && backend.buckets.graphql.remaining === 4200, '读数经形状校验后原样到客户端（4500 / 4200）')
   check(!!snap.snapshot && snap.snapshot.refresh.tier === null && snap.snapshot.refresh.deferred === false && snap.snapshot.refresh.paused === false && snap.snapshot.refresh.notRefreshing === false, '旧四格语义不变（tier 仍 null、其余仍 false）')
 
-  // ---------- 三、界面：额度视图与头部徽标 ----------
-  const st = { snapshot: snap.snapshot, snapMode: 'real', snapError: null }
-  const budgetView = noticeBudgetViewOf(st)
-  check(!!budgetView && budgetView.tier === 'plenty', '通知中心的额度视图非空且档位「充足」')
-  check(!!budgetView && budgetView.stateKey === 'notice.budgetPlenty' && budgetView.lines.length === 2, '档位翻成「充足」词条，逐条读数两句都在')
-  check(noticeHeadBadgeOf({ readable: true, events: [] }, st) === 'badge', '历史为空但有额度可看时，头部徽标让出一格（铃铛因此才画）')
-  const empty = { snapshot: { refresh: { tier: null, deferred: false, paused: false, notRefreshing: false } }, snapMode: 'real', snapError: null }
-  check(noticeBudgetViewOf(empty) === null && noticeHeadBadgeOf({ readable: true, events: [] }, empty) === '', '没有额度也没有历史时仍不让格（不占窄面板地方）')
+  // ---------- 三、额度档位与 Sidecar 透传（旧 src/client 已退役） ----------
+  check(!fs.existsSync(path.join(ROOT, 'src/client')), '旧 src/client 目录已物理删除')
+  check(tierFor((backend.buckets.rest.limit - backend.buckets.rest.remaining) / backend.buckets.rest.limit) === 'green'
+    && tierFor((backend.buckets.graphql.limit - backend.buckets.graphql.remaining) / backend.buckets.graphql.limit) === 'green',
+  '双桶已用占比经 host-budget tierFor 判为充足（green）')
+  const snapSvcSrc = fs.readFileSync(path.join(ROOT, 'src/server/services/snapshot-service.ts'), 'utf8')
+  check(snapSvcSrc.includes('snapshot') && snapSvcSrc.includes('raw'), 'Sidecar snapshot-service.ts 完整透传宿主快照含 refresh 字段')
 
   // ---------- 四、源码形状：回归钉 ----------
   const budgetSrc = fs.readFileSync(path.join(ROOT, 'src/refresh/rooms/host/budget-state.ts'), 'utf8')

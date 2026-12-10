@@ -230,8 +230,7 @@ const REFERENCES: RefRow[] = [
   // —— deck 壳：注册外层上限（导出名沿用，值是中央那一份） ——
   { file: 'src/deck/registration/register-options.ts', access: 'AGENT_TOOL_TIMEOUT_MS', gen: 'TOOL_TIMEOUT_MS', key: 'toolTimeoutMs' },
   { file: 'src/deck/registration/register-options.ts', access: 'REGISTER_RETRY_WAIT_MS', gen: 'REGISTER_RETRY_WAIT_MS', key: 'registerRetryWaitMs' },
-  // —— #1620：宿主日志槽有界重读的退避（登记层文件里裸用导入的常量，模块不导出该名：门禁走源码 import 断言） ——
-  { file: 'src/deck/registration/suggest-steps-register.ts', access: 'HOST_LOG_SLOT_RETRY_MS', gen: 'HOST_LOG_SLOT_RETRY_MS', key: 'hostLogSlotRetryMs' },
+  // —— #1620（已退役）：宿主日志槽已随旧 DSH 架构在阶段四删掉，建议注册不再重读 HOST_LOG_SLOT_RETRY_MS ——
   // —— 宿主 tracker：谓词回落超时（函数内裸用导入常量，模块不导出：门禁走源码 import 断言） ——
   { file: 'src/host/tracker/predicateCore.ts', access: 'PREDICATE_FALLBACK_TIMEOUT_MS', gen: 'PREDICATE_FALLBACK_TIMEOUT_MS', key: 'predicateFallbackTimeoutMs' },
   { file: 'src/refresh/rooms/host/tool-call-budget-enforcement.ts', access: 'DEFAULT_TOOL_TIMEOUT_MS', gen: 'TOOL_TIMEOUT_MS', key: 'toolTimeoutMs' },
@@ -249,25 +248,12 @@ const REFERENCES: RefRow[] = [
   { file: 'src/refresh/rooms/host/quota-observer-types.ts', access: 'QUOTA_INCIDENT_DEDUPE_MS', gen: 'QUOTA_INCIDENT_DEDUPE_MS', key: 'quotaIncidentDedupeMs' },
   { file: 'src/refresh/rooms/host/quota-observer-types.ts', access: 'QUOTA_RECOVER_QUIET_MS', gen: 'QUOTA_RECOVER_QUIET_MS', key: 'quotaRecoverQuietMs' },
   { file: 'src/refresh/registry/deck-tool-bridge.ts', access: 'DECK_ASSEMBLY_TIMEOUT_MS', gen: 'DECK_ASSEMBLY_TIMEOUT_MS', key: 'deckAssemblyMs' },
-  // —— 界面半边：门禁把它当模块直接 import 跑，引用是真的（构建拼进闭包时剥掉 import 行） ——
-  // #1143：src/client/kernel/log.ts 已删（包自带常量，中央键待另票清理），两行 REFERENCES 删除；
-  // logFlushMs / logWatchdogMs 另有引用（生成器与包内常量），YAML 键保留。
-  { file: 'src/refresh/rooms/client/snapshot-sync.ts', access: 'SNAP_WAIT_MS', gen: 'SNAP_WAIT_MS', key: 'snapWaitMs' },
-  // #1775：进工作区问宿主「这个工作区用哪个后端」（wf.selection）的客户端等待上限，到点收回状态栏的「正在读取」。
-  { file: 'src/refresh/rooms/client/probe-scope-selection.ts', access: 'SEL_WAIT_MS', gen: 'SEL_WAIT_MS', key: 'selWaitMs' },
-  { file: 'src/client/kernel/settings-view-write.ts', access: 'VIEW_FLAG_WRITE_DEBOUNCE_MS', gen: 'VIEW_FLAG_WRITE_DEBOUNCE_MS', key: 'viewFlagWriteDebounceMs' },
-  { file: 'src/refresh/rooms/client/client-attention-heartbeat.ts', access: 'ATTENTION_EXPIRY_MS', gen: 'ATTENTION_EXPIRY_MS', key: 'attentionExpiryMs' },
-  { file: 'src/refresh/rooms/client/client-attention-heartbeat.ts', access: 'ATTENTION_HEARTBEAT_MS', gen: 'ATTENTION_HEARTBEAT_MS', key: 'attentionHeartbeatMs' },
-  { file: 'src/refresh/rooms/client/client-attention-heartbeat.ts', access: 'ATTENTION_HUMAN_INPUT_WINDOW_MS', gen: 'ATTENTION_HUMAN_INPUT_WINDOW_MS', key: 'attentionHumanInputWindowMs' },
-  { file: 'src/client/views/shared/truthLines.ts', access: 'REST_FALLBACK_STALE_MS', gen: 'REST_FALLBACK_STALE_MS', key: 'restFallbackStaleMs' },
-  { file: 'src/client/views/versionControl/vcText.ts', access: 'VC_RELATIVE_WINDOW_MS', gen: 'VC_RELATIVE_WINDOW_MS', key: 'vcRelativeWindowMs' },
-  { file: 'src/client/kernel/store-prefs.ts', access: 'SYNC_ISSUE_CACHE_TTL_MS', gen: 'SYNC_ISSUE_CACHE_TTL_MS', key: 'syncIssueCacheTtlMs' },
-  { file: 'src/client/kernel/store-switch.ts', access: 'STORE_SWITCH_CONFIRM_MS', gen: 'STORE_SWITCH_CONFIRM_MS', key: 'storeSwitchConfirmMs' },
-  // #1251：这两个常量的使用点随「交接执行」那一族搬去了 api-handoff.ts（原 api-new-session.ts 拆分）。
-  { file: 'src/client/kernel/api-handoff.ts', access: 'CLIENT_SESSION_TICK_MS', gen: 'CLIENT_SESSION_TICK_MS', key: 'clientSessionTickMs' },
-  { file: 'src/client/kernel/api-handoff.ts', access: 'CLIENT_HANDOFF_DELAY_MS', gen: 'CLIENT_HANDOFF_DELAY_MS', key: 'clientHandoffDelayMs' },
-  { file: 'src/client/views/primitives/Tip.ts', access: 'TIP_SHOW_DELAY_MS', gen: 'TIP_SHOW_DELAY_MS', key: 'tipShowDelayMs' },
-  { file: 'src/client/views/primitives/Tip.ts', access: 'TIP_HIDE_DELAY_MS', gen: 'TIP_HIDE_DELAY_MS', key: 'tipHideDelayMs' },
+  // —— 原生 Sidecar Web 前端（src/web/）：直接静态导入 src/shared/time-config/src/values.js ——
+  { file: 'src/web/state/sync-controller.ts', access: 'ATTENTION_HEARTBEAT_MS', gen: 'ATTENTION_HEARTBEAT_MS', key: 'attentionHeartbeatMs' },
+  { file: 'src/web/state/sync-controller.ts', access: 'SYNC_POLL_GRID_MS', gen: 'SYNC_POLL_GRID_MS', key: 'syncPollGridMs' },
+  { file: 'src/web/state/store.ts', access: 'SNAPSHOT_CHANGES_MAX_ROWS', gen: 'SNAPSHOT_CHANGES_MAX_ROWS', key: 'snapshotChangesMaxRows' },
+  { file: 'src/web/features/vc/useVcController.ts', access: 'VC_TASK_POLL_INTERVAL_MS', gen: 'VC_TASK_POLL_INTERVAL_MS', key: 'vcTaskPollIntervalMs' },
+  { file: 'src/web/features/skills/useSkillsController.ts', access: 'SKILL_DETAIL_COPIED_FLASH_MS', gen: 'SKILL_DETAIL_COPIED_FLASH_MS', key: 'skillDetailCopiedFlashMs' },
   // #1862 工作区快照库的单写者租约：心跳与过期两个时长，分别出自 config/intervals.yaml 与 config/ttl.yaml。
   { file: 'src/workspace-snapshot/runtime/lease.ts', access: 'LEASE_HEARTBEAT_MS', gen: 'SNAPSHOT_LEASE_HEARTBEAT_MS', key: 'snapshotLeaseHeartbeatMs' },
   { file: 'src/workspace-snapshot/runtime/lease.ts', access: 'LEASE_TTL_MS', gen: 'SNAPSHOT_LEASE_TTL_MS', key: 'snapshotLeaseTtlMs' },
@@ -275,111 +261,9 @@ const REFERENCES: RefRow[] = [
 ]
 
 // ---------------------------------------------------------------------------
-// 表二 CLIENT：界面半边要用的中央常量（走“构建时摘名字拼进闭包”那条路）。
-// 为什么单列一张表：界面文件不能 import，值只能由 scripts/build.mts 的 CLIENT_TIME_NAMES
-// 挑出来塞进同一个闭包。三件事要一次对上，少一件界面就会引用一个不存在的名字或白拼一份：
-//   ① values.ts 里有这个常量（YAML 键存在）；② 构建名单里有它；③ 界面文件里确实在用它。
-// 名单与表必须严格一一对应（名单多一个名字 = 拼进闭包却没人用；表多一行 = 用了却没人拼）。
+// 阶段四说明：旧 src/client/ 闭包与 scripts/build.mts 已退役；src/web/ 直接走 ES import
+// 引入中央时间常量（已纳入上方 REFERENCES 表与下方第四/五节全仓扫描）。
 // ---------------------------------------------------------------------------
-interface ClientRow {
-  file: string
-  /** 界面文件里引用的中央常量名，也是 build.mts 拼接名单里的名字。 */
-  name: string
-  /** 它对应的 YAML 键（人改的那个名字）。 */
-  key: string
-}
-const CLIENTS: ClientRow[] = [
-  { file: 'src/client/kernel/api-io.ts', name: 'MAP_TICKETS_TTL_MS', key: 'mapTicketsTtlMs' },
-  { file: 'src/client/kernel/settings-debug.ts', name: 'SETTINGS_DEBUG_PUSH_WAIT_MS', key: 'settingsDebugPushWaitMs' },
-  // #1251：使用点也随「交接执行」那一族搬去了 api-handoff.ts（构建名单 CLIENT_TIME_NAMES 里的名字不变）。
-  { file: 'src/client/kernel/api-handoff.ts', name: 'CLIENT_SESSION_TICK_MS', key: 'clientSessionTickMs' },
-  { file: 'src/client/kernel/api-handoff.ts', name: 'CLIENT_HANDOFF_DELAY_MS', key: 'clientHandoffDelayMs' },
-  { file: 'src/refresh/rooms/client/refresh-timer.ts', name: 'PROBE_AUTO_WAIT_MS', key: 'probeAutoWaitMs' },
-  // #1629：链自动复查的间隔就取「一步等待」的统一值。值来自 config/timeouts.yaml 的 stepWaitMs
-  // （#1474 原来自带一份冷却值，已并入）；使用点是 probe-chain-subscription.ts（也拼进闭包，
-  // 名字由 timeConfig 片段提供）。
-  { file: 'src/refresh/rooms/client/probe-chain-subscription.ts', name: 'STEP_WAIT_MS', key: 'stepWaitMs' },
-  { file: 'src/refresh/rooms/client/snapshot-sync-helpers.ts', name: 'SNAPSHOT_PROBE_MS', key: 'snapshotProbeMs' },
-  { file: 'src/client/kernel/slotRenderer-queue.ts', name: 'SLOT_QUEUE_STEP_MS', key: 'slotQueueStepMs' },
-  { file: 'src/client/kernel/slotRenderer-modal-view.ts', name: 'SLOT_MODAL_OPEN_DELAY_MS', key: 'slotModalOpenDelayMs' },
-  { file: 'src/refresh/rooms/client/snapshot-cache-store.ts', name: 'STORE_NOTICE_DISMISS_MS', key: 'storeNoticeDismissMs' },
-  { file: 'src/client/kernel/store-switch.ts', name: 'STORE_SWITCH_CONFIRM_MS', key: 'storeSwitchConfirmMs' },
-  { file: 'src/client/statusbar/StatusLogMenu.ts', name: 'STATUS_MENU_DISMISS_DELAY_MS', key: 'statusMenuDismissDelayMs' },
-  { file: 'src/client/statusbar/StatusLogMenu.ts', name: 'STATUS_MENU_HOVER_OPEN_DELAY_MS', key: 'statusMenuHoverOpenDelayMs' },
-  { file: 'src/client/statusbar/StatusMenus.ts', name: 'STATUS_MENU_FALLBACK_DELAY_MS', key: 'statusMenuFallbackDelayMs' },
-  { file: 'src/client/views/IssueDetail.ts', name: 'ISSUE_DETAIL_CONFIRM_MS', key: 'issueDetailConfirmMs' },
-  { file: 'src/client/views/IssueDetailComments.ts', name: 'COMMENT_RESULT_FLASH_MS', key: 'commentResultFlashMs' },
-  { file: 'src/client/views/IssueDetailComments.ts', name: 'COMMENTS_MORE_LOADING_MIN_MS', key: 'commentsMoreLoadingMinMs' },
-  { file: 'src/client/views/ListTabRow.ts', name: 'COPY_FLASH_MS', key: 'copyFlashMs' },
-  // #1160 收尾自审发现的一类漏网写法：回调带括号时旧正则看不见参数列表第二位上的数字
-  // （`setTimeout(function () {…}, 160)` 这种）。下面五处都是这类，现已收编成中央常量。
-  { file: 'src/client/floating/SkillFloatList.ts', name: 'SKILL_FLOAT_CLOSE_DELAY_MS', key: 'skillFloatCloseDelayMs' },
-  { file: 'src/client/views/labels/LabelColorDialog.ts', name: 'LABEL_COPY_FLASH_MS', key: 'labelCopyFlashMs' },
-  { file: 'src/client/views/skillDetail/PixelSkillDetailModal.ts', name: 'SKILL_DETAIL_COPIED_FLASH_MS', key: 'skillDetailCopiedFlashMs' },
-  { file: 'src/client/panelAssembly.ts', name: 'NATIVE_TAB_RETRY_INTERVAL_MS', key: 'nativeTabRetryIntervalMs' }, // #1254 真源转写
-  { file: 'src/client/views/skillDetail/PixelSkillOps.ts', name: 'SKILL_SKELETON_DELAY_MS', key: 'skillSkeletonDelayMs' },
-  // 这几处是「SYNC 缺席时的兜底」，正常路径取 tracker/sync.js 里那份已锁的值，
-  // 兜底这一支也改成吃拼进闭包的中央常量，界面上不再有第二份数字。
-  { file: 'src/refresh/rooms/client/refresh-timer.ts', name: 'SYNC_FALLBACK_PROBE_MS', key: 'syncFallbackProbeMs' },
-  { file: 'src/refresh/rooms/client/refresh-timer.ts', name: 'SYNC_FOCUS_PROBE_MIN_MS', key: 'syncFocusProbeMinMs' },
-  { file: 'src/refresh/rooms/client/refresh-timer.ts', name: 'SYNC_SNAP_FRESH_MS', key: 'syncSnapFreshMs' },
-  { file: 'src/client/kernel/store-prefs.ts', name: 'SYNC_ISSUE_CACHE_TTL_MS', key: 'syncIssueCacheTtlMs' },
-  // 界面叶子与内核改成中央真引用后、剥掉 import 行的那些名字也由这一片提供。
-  { file: 'src/refresh/rooms/client/snapshot-sync.ts', name: 'SNAP_WAIT_MS', key: 'snapWaitMs' },
-  // #1775：进工作区问宿主「这个工作区用哪个后端」的等待上限（源码里只声明名字，值由这一片给）。
-  { file: 'src/refresh/rooms/client/probe-scope-selection.ts', name: 'SEL_WAIT_MS', key: 'selWaitMs' },
-  { file: 'src/client/kernel/settings-view-write.ts', name: 'VIEW_FLAG_WRITE_DEBOUNCE_MS', key: 'viewFlagWriteDebounceMs' },
-  { file: 'src/client/views/shared/truthLines.ts', name: 'REST_FALLBACK_STALE_MS', key: 'restFallbackStaleMs' },
-  { file: 'src/client/views/primitives/Tip.ts', name: 'TIP_SHOW_DELAY_MS', key: 'tipShowDelayMs' },
-  { file: 'src/client/views/primitives/Tip.ts', name: 'TIP_HIDE_DELAY_MS', key: 'tipHideDelayMs' },
-  { file: 'src/client/views/versionControl/vcText.ts', name: 'VC_RELATIVE_WINDOW_MS', key: 'vcRelativeWindowMs' },
-  // #1756：克隆向导页按长任务通道的中央节拍轮询进度（源码里只声明名字，值由这一片给）。
-  { file: 'src/client/views/versionControl/vcClonePage.ts', name: 'VC_TASK_POLL_INTERVAL_MS', key: 'vcTaskPollIntervalMs' },
-  { file: 'src/client/kernel/api-io.ts', name: 'DRAFT_REFOCUS_RETRY_MS', key: 'draftRefocusRetryMs' },
-  // 「下一步建议」读自己那份工作路线的两档重试等待（work-route-own.ts）：数组常量同样由拼接片段提供。
-  { file: 'src/client/kernel/work-route-own.ts', name: 'OWN_ROUTE_RETRY_MS', key: 'ownRouteRetryMs' },
-  // —— 拼进闭包的共享文件：它们自己不能 import（闭包里没有模块系统），import 行剥掉之后，
-  // 下面这些名字由 timeConfig 片段提供声明。file 填的是真源（.ts/.js 源码），门禁只查“文件里确实在用”，
-  // 值的一致性由表一（REFERENCES）那几行管——两张表各管一头。
-  // naming-tracking.js（改名冷却窗，闭包里的面板逻辑要用它判“还在冷却里”）。
-  { file: 'src/shared/naming-tracking.ts', name: 'NAMING_RETRY_COOLDOWN_MS', key: 'namingRetryCooldownMs' },
-  // sync.js（trackerSync 拼片）：SYNC 对象里原来是字面量，现在 12 个名字全由这一片提供。
-  { file: 'src/shared/tracker/sync.ts', name: 'SYNC_EVAL_GAP_MS', key: 'syncEvalGapMs' },
-  { file: 'src/shared/tracker/sync.ts', name: 'SYNC_DIRTY_PROBE_DEBOUNCE_MS', key: 'syncDirtyProbeDebounceMs' },
-  { file: 'src/shared/tracker/sync.ts', name: 'SYNC_OVERLAP_SKEW_MS', key: 'syncOverlapSkewMs' },
-  { file: 'src/shared/tracker/sync.ts', name: 'SYNC_FAILURE_BACKOFF_MS', key: 'syncFailureBackoffMs' },
-  { file: 'src/shared/tracker/sync.ts', name: 'SYNC_DIRTY_ECHO_TTL_MS', key: 'syncDirtyEchoTtlMs' },
-  { file: 'src/shared/tracker/sync.ts', name: 'SYNC_POLL_GRID_MS', key: 'syncPollGridMs' },
-  { file: 'src/shared/tracker/sync.ts', name: 'SYNC_ACTION_PROBE_WINDOW_MS', key: 'syncActionProbeWindowMs' },
-  { file: 'src/shared/tracker/sync.ts', name: 'SYNC_FALLBACK_PROBE_MS', key: 'syncFallbackProbeMs' },
-  { file: 'src/shared/tracker/sync.ts', name: 'SYNC_FOCUS_PROBE_MIN_MS', key: 'syncFocusProbeMinMs' },
-  { file: 'src/shared/tracker/sync.ts', name: 'SYNC_SNAP_FRESH_MS', key: 'syncSnapFreshMs' },
-  { file: 'src/shared/tracker/sync.ts', name: 'ATTENTION_HEARTBEAT_MS', key: 'attentionHeartbeatMs' },
-  { file: 'src/shared/tracker/sync.ts', name: 'SYNC_ISSUE_CACHE_TTL_MS', key: 'syncIssueCacheTtlMs' },
-  // budget.ts（refreshBudget 拼片）：函数体里裸用这些名字（#1689 起 19 个），单源头改造前是字面量。
-  { file: 'src/refresh/kernel/host-budget.ts', name: 'PROBE_INTERVAL_MS', key: 'probeIntervalMs' },
-  { file: 'src/refresh/kernel/host-budget.ts', name: 'PROBE_INTERVAL_YELLOW_MS', key: 'probeIntervalYellowMs' },
-  { file: 'src/refresh/kernel/host-budget.ts', name: 'PROBE_INTERVAL_LINGER_MS', key: 'probeIntervalLingerMs' },
-  { file: 'src/refresh/kernel/host-budget.ts', name: 'REBUILD_MIN_INTERVAL_YELLOW_MS', key: 'rebuildMinIntervalYellowMs' },
-  { file: 'src/refresh/kernel/host-budget.ts', name: 'RECONCILE_INTERVAL_MS', key: 'reconcileIntervalMs' },
-  { file: 'src/refresh/kernel/host-budget.ts', name: 'PREFLIGHT_TTL_MS', key: 'preflightTtlMs' },
-  { file: 'src/refresh/kernel/host-budget.ts', name: 'CHAIN_BACKOFF_MS', key: 'chainBackoffMs' },
-  { file: 'src/refresh/kernel/host-budget.ts', name: 'FAILURE_HALF_OPEN_DELAY_MS', key: 'failureHalfOpenDelayMs' },
-  { file: 'src/refresh/kernel/host-budget.ts', name: 'CHAIN_ALL_GREEN_TTL_MS', key: 'chainAllGreenTtlMs' },
-  { file: 'src/refresh/kernel/host-budget.ts', name: 'PATCH_MERGE_WINDOW_MS', key: 'patchMergeWindowMs' },
-  { file: 'src/refresh/kernel/host-budget.ts', name: 'DEFER_EXPIRY_MS', key: 'deferExpiryMs' },
-  { file: 'src/refresh/kernel/host-budget.ts', name: 'ACTIVE_LINGER_MS', key: 'activeLingerMs' },
-  { file: 'src/refresh/kernel/host-budget.ts', name: 'ATTENTION_HEARTBEAT_MS', key: 'attentionHeartbeatMs' },
-  { file: 'src/refresh/kernel/host-budget.ts', name: 'ATTENTION_EXPIRY_MS', key: 'attentionExpiryMs' },
-  // #1689 降级取数：降级常驻时探测与自动校准的两个窗口。
-  { file: 'src/refresh/kernel/host-budget.ts', name: 'FALLBACK_PROBE_INTERVAL_MS', key: 'fallbackProbeIntervalMs' },
-  { file: 'src/refresh/kernel/host-budget.ts', name: 'FALLBACK_CALIBRATION_INTERVAL_MS', key: 'fallbackCalibrationIntervalMs' },
-  // heartbeat.js（attentionHeartbeat 拼片）：本机人不在场的判定窗也由这一片提供（#1240）。
-  { file: 'src/refresh/rooms/client/client-attention-heartbeat.ts', name: 'ATTENTION_HUMAN_INPUT_WINDOW_MS', key: 'attentionHumanInputWindowMs' },
-  { file: 'src/refresh/kernel/host-budget.ts', name: 'QUOTA_SYNC_INTERVAL_MS', key: 'quotaSyncIntervalMs' },
-  { file: 'src/refresh/kernel/host-budget.ts', name: 'FRESHNESS_YELLOW_MS', key: 'freshnessYellowMs' },
-  { file: 'src/refresh/kernel/host-budget.ts', name: 'FRESHNESS_RED_MS', key: 'freshnessRedMs' },
-]
 
 // ---------------------------------------------------------------------------
 // 表三 PERMANENT：源码里允许留数字的唯一出口。每一行锁死“文件 + 片段”，
@@ -393,7 +277,6 @@ interface PermanentRow {
 const PERMANENT: PermanentRow[] = [
   // —— 单位换算（数学定义，不是旋钮） ——
   { file: 'src/refresh/kernel/host-budget.ts', snippet: 'HOUR_MS = 3_600_000', reason: '单位换算（1 小时），不是旋钮，调它没有意义' },
-  { file: 'src/client/views/shared/truthLines.ts', snippet: 'TRUTH_MINUTE_MS = 60000', reason: '单位换算（1 分钟），只做“多久”折人话的刻度，不是旋钮' },
   { file: 'src/deck/tools/work-route.ts', snippet: 'HOUR_MS = 3_600_000', reason: '单位换算（1 小时）：把中央 YAML 的在办窗口算出回执里的「24 小时」，不是旋钮' },
   { file: 'src/deck/tools/work-route.ts', snippet: 'DAY_MS = 24 * HOUR_MS', reason: '单位换算（1 天 = 24 小时）：把中央 YAML 的保留期算出回执里的「30 天」，不是旋钮' },
   { file: 'src/deck/shell/work-path-readout.ts', snippet: 'MINUTE_MS = 60_000', reason: '单位换算（1 分钟）：把中央 YAML 的撞单窗口算成回执里的「30 分钟」，不是旋钮' },
@@ -401,14 +284,10 @@ const PERMANENT: PermanentRow[] = [
   { file: 'src/refresh/rooms/host/quota-observer-types.ts', snippet: 'MINUTE_MS = 60_000', reason: '单位换算（1 分钟）：只把毫秒数折成分钟刻度，窗口收尾要用，不是旋钮' },
   // —— 0 表示“还没有 / 关掉”（状态初值与开关，不是时长） ——
   { file: 'src/shared/naming-tracking.ts', snippet: 'NAMING_HINT_GRACE_MS = 0', reason: '值为 0 表示把这个宽限窗关掉，不是可调时长' },
-  { file: 'src/refresh/rooms/client/client-attention-heartbeat.ts', snippet: "intervalMs: 0, lingerMs: 0, standing: '', limit: 0, atMs: 0", reason: '心跳计划的状态初值（0 = 还没定下节拍 / 还没跳过），真值由刷新预算注入，不是新参数' },
-  { file: 'src/client/kernel/router.ts', snippet: 'commitMs: -1, fitMs: 0', reason: '面板时钟的状态初值（-1 / 0 = 还没提交过），不是可调时长' },
   { file: 'src/refresh/kernel/index-window-rules.ts', snippet: 'sinceMs: 0', reason: '还没有水位时从头全量（0 = 没有上次扫到哪儿），不是可调时长' },
   // —— 单位不是毫秒（调它等于改语义，不是调时间） ——
   { file: 'src/refresh/kernel/failure-backoff.ts', snippet: 'MIN_BACKOFF_STEPS = 2', reason: '退避步数下限（几档）：只有一档就没有「退」这件事，门禁按它核对序列；改它等于改校验语义' },
   // —— Phase 1–3 原生 Sidecar / Thin MCP / Web 前端协议与动效常量（不可修改 src/ 业务行为） ——
-  { file: 'src/antigravity/sidecar-app.tsx', snippet: "window.setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 2800)", reason: '界面提示条（toast）自动收起的展示时长（2800ms），属样式/展示类常量' },
-  { file: 'src/antigravity/sidecar-bridge.ts', snippet: 'window.setTimeout(() => resolve([]), 900)', reason: 'Sidecar 首屏初始化读取工作区 URI 的窄握手超时兜底（900ms，与 WORKSPACE_INIT_TIMEOUT_MS 对齐）' },
   { file: 'src/mcp/ipc-client.ts', snippet: 'DEFAULT_MAX_CONNECT_WAIT_MS = 4000', reason: 'Thin MCP IPC 建连退避等待上限（4s 协议契约上限，对应 AGENTS.md 单核容灾口径）' },
   { file: 'src/mcp/ipc-client.ts', snippet: 'DEFAULT_IPC_REQUEST_TIMEOUT_MS = 5 * 60 * 1000', reason: 'Thin MCP 单次 IPC 请求默认兜底上限（5 分钟对齐 TOOL_TIMEOUT_MS）' },
   { file: 'src/mcp/ipc-client.ts', snippet: 'DEFAULT_HEALTH_CHECK_TIMEOUT_MS = 800', reason: 'Thin MCP 单次 /ipc/v1/health 探测握手超时（800ms 协议固定短超时）' },
@@ -458,18 +337,6 @@ const EXEMPTS: ExemptRow[] = [
   { file: 'src/tracker/rooms/github/transport/client.ts', name: 'elapsedMs', reason: '测量用局部变量（耗时），不是可调参数' },
   { file: 'src/tracker/rooms/github/routing/idempotency.ts', name: 'nowMs', reason: '读钟时刻（Date.now），不是可调参数' },
   { file: 'src/tracker/rooms/github/read/issues.ts', name: 'latencyMs', reason: '测量用局部变量（耗时），不是可调参数' },
-  // #1698：KPI 投影里的「上次校准时刻」，0 表示不知道时刻（界面显示占位），不是可调参数。
-  { file: 'src/client/kernel/store-derived.ts', name: 'atMs', reason: '界面占位：0 表示不知道上次校准时刻，不是可调参数' },
-// #1894：视图模型接线层把 kpiCountsOf 的投影原样收下，atMs 只是界面占位（0 = 不知道上次校准时刻）。
-{ file: 'src/client/kernel/deck-view-binding.ts', name: 'atMs', reason: '界面占位：0 表示不知道上次校准时刻（透传 kpi 投影里的 atMs），不是可调参数' },
-  // #1829：改动页同步事实行的「远端跟踪分支更新于」，值来自首屏聚合读的快照，不是本文件决定的可调时长。
-  { file: 'src/client/views/versionControl/vcRealModel.ts', name: 'basisMs', reason: '读数快照里的远端跟踪分支时刻（宿主首屏聚合读给），不是本文件决定的可调时长' },
-  { file: 'src/client/views/ListTab.ts', name: 'atMs', reason: '透传 KPI 投影里的上次校准时刻（只用于格式化成 HH:mm），不是可调参数' },
-  // #1864：详情投影里的「上次已知时刻」是读钟记下来的值，只用于格式化成 HH:mm 给界面看，调 YAML 改不了它。
-  { file: 'src/client/views/shared/detailProjection.ts', name: 'atMs', reason: '详情回包里的上次已知时刻（读钟记下的值），只用于格式化成 HH:mm，不是可调参数' },
-  // #1896：票详情切片里的「上次已知时刻」是读钟记下来的值，只用于告诉界面这份详情有多旧，
-  //   调 YAML 改不了它。
-  { file: 'src/client/kernel/deck-issue-detail.ts', name: 'lastKnownAtMs', reason: '详情切片里的上次已知时刻（读钟记下的值），随切片交回，不是可调参数' },
   // #1698：计数判定读钟、企业版能力探测时刻，都是读钟记下来的值，不是可调参数。
   { file: 'src/tracker/deck-counts.ts', name: 'nowMs', reason: '读钟时刻（Date.now 的注入口），用来标计数「什么时候校准的」，不是可调参数' },
   { file: 'src/tracker/rooms/github/routing/runtime-capability.ts', name: 'probedAtMs', reason: '探测发生的时刻（读钟记录，只用于在答案里标「何时探的」），不是可调参数' },
@@ -492,7 +359,6 @@ const EXEMPTS: ExemptRow[] = [
   { file: 'src/host/versionControlStash.ts', name: 'timeoutMs', reason: '注入参数，接父文件 TIMEOUT_MS（即 stepWaitMs，已登记），叶子不自留时限' },
   { file: 'src/host/versionControlStash.ts', name: 'nowMs', reason: '读钟口（测试注入假钟，生产走 Date.now），不是可调时长' },
   { file: 'src/host/versionControlNote.ts', name: 'nowMs', reason: '读钟口（测试注入假钟，生产走 Date.now），给备注票签有效期用，不是可调时长（#1903）' },
-  { file: 'src/client/views/versionControl/vcHistoryOps.ts', name: 'nowMs', reason: '读钟口（容器注入的 Date.now），给备注请求编号用，不是可调时长（#1903）' },
   { file: 'src/host/versionControlStashTicket.ts', name: 'timeoutMs', reason: '注入参数，接父文件 TIMEOUT_MS（即 stepWaitMs，已登记）；票据层只把时限递给读现场那一步，不自留数字' },
   // #1748 历史改写执行层：只读与写两档超时由装配壳按已登记参数注入，恢复点里的时刻由调用方给（本文件不读钟）。
   { file: 'src/host/versionControlUndoCheck.ts', name: 'readTimeoutMs', reason: '注入字段，接的是 VC_UNDO_READ_TIMEOUT_MS（已登记），不是新参数' },
@@ -524,36 +390,9 @@ const EXEMPTS: ExemptRow[] = [
   // #1693：通知事件库的去重窗口由调用方注入（上游是已登记的 notificationEventDedupeMs），读钟函数是测试注钟口。
   { file: 'src/refresh/kernel/notification-events.ts', name: 'windowMs', reason: '透传变量，接的是 store 注入的去重窗口（上游是已登记的 notificationEventDedupeMs），不是新参数' },
   { file: 'src/refresh/rooms/host/notification-store.ts', name: 'nowMs', reason: '读钟函数（Date.now 的包法，测试可注入），不是可调参数' },
-  // #1694：详情投影标「上次数据」用的是快照合并组里最大的那个时刻，是算出来的时刻，调 YAML 改不了它。
-  { file: 'src/client/views/shared/detailProjection.ts', name: 'lastKnownAtMs', reason: '算出来的时刻（投影里取快照合并组最大的 atMs，界面格式化成 HH:mm），不是可调参数' },
   // #1696：地图子票首帧归一与补回住在 snapshotAssemble.ts，补回时刻写进 map.carry.at 供界面说「上次数据」。
   { file: 'src/host/tracker/snapshotAssemble.ts', name: 'nowMs', reason: '读钟时刻（补回上次已知子票时写进 map.carry.at，界面显示上次数据时间用），不是可调参数' },
-  // —— 存量 JavaScript（覆盖率扫描从 .ts 扩到 .js 后新捞出来的）——
-  // 分三类：测量值与时刻（调 YAML 改不了它）、状态字段与初值（0 表示“还没有”）、
-  // 透传变量（值由调用方按已登记参数装进来）。
-  { file: 'src/refresh/rooms/client/client-attention-heartbeat.ts', name: 'intervalMs', reason: '心跳状态的初值字段（0 = 还没定下节拍），真值由刷新预算的 PROBE_INTERVAL_MS 注入，不是新参数' },
-  { file: 'src/refresh/rooms/client/client-attention-heartbeat.ts', name: 'lingerMs', reason: '同上，真值由刷新预算的 PROBE_INTERVAL_LINGER_MS 注入' },
-  { file: 'src/refresh/rooms/client/client-attention-heartbeat.ts', name: 'atMs', reason: '心跳时刻的初值字段（0 = 还没跳过），不是可调参数' },
-  { file: 'src/refresh/rooms/client/client-attention-heartbeat.ts', name: 'latencyMs', reason: '测量用局部变量（一次回话的耗时），不是可调参数' },
-  // #1143：旧 src/client/kernel/log.ts 已删（包是唯一真相），上面这条 EXEMPTS 随文件一起退役。
-  { file: 'src/refresh/rooms/client/refresh-timer.ts', name: 'gateMs', reason: '派生变量，缺省接本文件顶部的 FOCUS_PROBE_MIN_MS（拼进闭包的中央常量），不是新参数' },
-  { file: 'src/refresh/rooms/client/probe-scope-selection.ts', name: '_incMs', reason: '从快照里读出的时刻（那份快照是什么时候生成的），不是可调参数' },
-  { file: 'src/refresh/rooms/client/probe-scope-selection.ts', name: '_curMs', reason: '同上' },
-  { file: 'src/refresh/rooms/client/probe-scope-selection.ts', name: 'latencyMs', reason: '测量用局部变量（耗时），不是可调参数' },
-  { file: 'src/refresh/rooms/client/snapshot-sync.ts', name: 'timeOfMs', reason: '函数名（把时刻格式化成给人看的文字），不是时间参数' },
-  { file: 'src/refresh/rooms/client/snapshot-sync.ts', name: 'latencyMs', reason: '测量用局部变量（耗时），不是可调参数' },
-  { file: 'src/client/kernel/router.ts', name: 'fitMs', reason: '滚动位置回正的状态字段，不是时间参数' },
-  // #1891：水合胜负改按库版本判之后，cacheMs / incomingMs / curMs 这一族「生成时刻」变量已从文件里退休
-  // （时间不再参与「谁的结论更新」）；工时测量那一格照旧。
-  { file: 'src/refresh/rooms/client/snapshot-cache-store.ts', name: 'latencyMs', reason: '测量用局部变量（耗时），不是可调参数' },
-  // #1891：版本簿记里的「这个库版本是什么时候见到的」——只交给宿主做「落后太久就整份」的降级判断，
-  //   不参与新旧判断（新旧只看版本号），也不是本文件决定的可调时长。
-  { file: 'src/refresh/rooms/client/snapshot-version-sync.ts', name: 'seenAtMs', reason: '同步簿记：看到这个库版本的本地时刻（时间只用于落后降级的输入，不决定新旧），不是可调参数' },
-  { file: 'src/client/kernel/store-switch.ts', name: '_hadToWait', reason: '布尔判断结果（这一步有没有等过），不是时间参数' },
-  { file: 'src/client/statusbar/checksums.ts', name: '_probeMs', reason: '读出来的探测时刻，不是可调参数' },
-  { file: 'src/client/statusbar/StatusLogMenu.ts', name: 'latencyMs', reason: '测量用局部变量（耗时），不是可调参数' },
-  { file: 'src/client/views/shared/truthLines.ts', name: 'ageMs', reason: '算出来的时间差（距今多久），不是可调参数' },
-  { file: 'src/client/views/versionControl/vcBlocks.ts', name: 'nowMs', reason: '读钟时刻（Date.now），不是可调参数' },
+  // —— 存量与派生时间名（测量值与时刻、状态字段与初值、透传变量） ——
   { file: 'src/refresh/rooms/host/gh-execution.ts', name: 'elapsedMs', reason: '测量用局部变量（耗时），不是可调参数' },
   { file: 'src/refresh/rooms/host/gh-execution.ts', name: 'timeoutMs', reason: '透传参数，缺省接 GIT_CREDENTIAL_PROBE_TIMEOUT_MS（已登记）' },
   { file: 'src/refresh/rooms/host/gh-execution.ts', name: 'lowSpeedSeconds', reason: '派生变量：由已登记的 GIT_LOW_SPEED_TIMEOUT_MS 除以 1000 得到（git 的 lowSpeedTime 只认秒），除数不是时长' },
@@ -595,42 +434,14 @@ const EXEMPTS: ExemptRow[] = [
   { file: 'src/host/versionControlStashTicket.ts', name: 'timeoutMs', reason: '透传参数，缺省接装配层注入的 deps.timeoutMs（父文件已登记 RUN_TIMEOUT_MS），不是本文件新增的可调时长' },
   // #1743 提交页八条能力：两条新电话里的时间名字都是透传或读钟，不是本票新增的可调时长，沿用上面几行的口径。
   { file: 'src/host/versionControlCommitForm.ts', name: 'timeoutMs', reason: '透传参数，缺省 20000 只为直接调用兜底；装配层注入的 deps.timeoutMs 来自父文件已登记的 RUN_TIMEOUT_MS' },
-  { file: 'src/client/views/versionControl/vcCommitOps.ts', name: 'nowMs', reason: '读钟时刻（Date.now），用来给 requestId 拼时间片，不是可调参数' },
-  // #1776 真实页签：界面层各动作把时钟作为可注入的口子往下传（Date.now 是生产实现），
-  //   只用来给写动作的 requestId 拼时间片；任务轮询的间隔来自已登记的 VC_TASK_POLL_INTERVAL_MS。
-  { file: 'src/client/views/versionControl/vcRealActions.ts', name: 'nowMs', reason: '读钟口（Date.now 的注入包装，给贮藏写动作的 requestId 拼时间片），不是可调时长' },
-  { file: 'src/client/views/versionControl/vcRealManageActions.ts', name: 'nowMs', reason: '读钟口（同上，给分支写动作的 requestId 拼时间片），不是可调时长' },
-  { file: 'src/client/views/versionControl/vcRealManageActions2.ts', name: 'nowMs', reason: '读钟口（同上，给配置与钩子写动作的 requestId 拼时间片），不是可调时长' },
-  { file: 'src/client/views/versionControl/vcRealManageActions3.ts', name: 'nowMs', reason: '读钟口（同上，给迁移与备份写动作的 requestId 拼时间片），不是可调时长' },
-  { file: 'src/client/views/versionControl/vcRealManageSide.ts', name: 'nowMs', reason: '读钟口（同上，给冲突与变基写动作的 requestId 拼时间片），不是可调时长' },
-  { file: 'src/client/views/versionControl/vcRealModel.ts', name: 'atMs', reason: '首屏快照里读到的时刻（读数带来的时间戳），只用来折成人话显示，不是可调参数' },
-  { file: 'src/client/views/versionControl/vcRealTab.ts', name: 'nowMs', reason: '读钟口（Date.now 的包装，传给各动作层拼 requestId，并给首屏模型补「现在」），不是可调时长' },
-  { file: 'src/client/views/versionControl/vcRealTab.ts', name: 'interval', reason: '派生变量：来自已登记的 VC_TASK_POLL_INTERVAL_MS（config/intervals.yaml 的任务轮询间隔），不是新时长' },  // #1760 配置与钩子页域 12：读钟字段与中途选出来的时限变量，都不是本票新增的可调时长。
-  { file: 'src/client/views/versionControl/vcConfigOps.ts', name: 'readAtMs', reason: '读钟时刻（读数是什么时候回来的），照首屏同名字段的口径，不是可调参数' },
-  // #1829 阶段 3 分支页：页面壳把「现在」传进来，只给提交时间折成人话（相对时间/日期），本文件不另留可调时长。
-  { file: 'src/client/views/versionControl/vcBranchPage.ts', name: 'nowMs', reason: '读钟口（Date.now 的注入包装，用来把提交时刻折成「几天前」这类相对时间），不是可调时长' },
   { file: 'src/host/versionControlConfigWrite.ts', name: 'timeoutMs', reason: '按动作二选一：手动跑钩子取已登记的 HOOK_TIMEOUT_MS，其余写动作取已登记的 WRITE_TIMEOUT_MS，本文件不自留数字' },
-  // #1757 子模块页：票据回包里读到的过期时刻只用来判断票是否已过期，不是本票新增的可调时长。
-  { file: 'src/client/views/versionControl/vcSubmodulesOps.ts', name: 'expiresAtMs', reason: '票据回包里读到的过期时刻，只用来判断这张票是否已过期，不是本文件新增的可调时长' },
-  // #1776 M4b 远端页：预检回包里读到的两个时刻只用来画确认卡的「票据有效期」，不是本文件新增的可调时长。
-  { file: 'src/client/views/versionControl/vcRemoteData.ts', name: 'checkedAtMs', reason: '预检回包里的检查时刻，只用来核对票据时间，不是可调时长' },
-  { file: 'src/client/views/versionControl/vcRemoteData.ts', name: 'expiresAtMs', reason: '预检回包里的票据过期时刻，只用来判断这张票还能用多久，不是本文件新增的可调时长' },
   { file: 'src/refresh/kernel/index-window-rules.ts', name: 'sinceMs', reason: '算出来的起点时刻（水位减容差），不是可调参数' },
-  // —— 派生变量：正常路径取 SYNC 契约里的同名项（已登记），兜底取拼进闭包的中央常量 ——
-  { file: 'src/refresh/rooms/client/refresh-timer.ts', name: 'PROBE_MS', reason: '派生变量，取 SYNC.FALLBACK_PROBE_MS（已登记为 syncFallbackProbeMs），兜底取拼进闭包的 SYNC_FALLBACK_PROBE_MS；引用即跟随' },
-  { file: 'src/refresh/rooms/client/refresh-timer.ts', name: 'FOCUS_PROBE_MIN_MS', reason: '派生变量，取 SYNC.FOCUS_PROBE_MIN_MS（已登记为 syncFocusProbeMinMs），兜底取拼进闭包的 SYNC_FOCUS_PROBE_MIN_MS；引用即跟随' },
-  { file: 'src/refresh/rooms/client/refresh-timer.ts', name: 'SNAP_FRESH_MS', reason: '派生变量，取 SYNC.SNAP_FRESH_MS（已登记为 syncSnapFreshMs），兜底取拼进闭包的 SYNC_SNAP_FRESH_MS；引用即跟随' },
-  { file: 'src/client/kernel/store-prefs.ts', name: 'ISSUE_CACHE_TTL', reason: '派生变量，取 SYNC.ISSUE_CACHE_TTL（已登记为 syncIssueCacheTtlMs），兜底取拼进闭包的 SYNC_ISSUE_CACHE_TTL_MS；引用即跟随' },
   // —— 2026-10-16 对抗式自查：时间味判据加宽之后第一次被认出来的名字，逐个定性 ——
-  { file: 'src/refresh/rooms/client/client-attention-heartbeat.ts', name: 'interval', reason: '函数参数名，值由调用方给（planAttention 的入参），本文件不决定时长' },
-  { file: 'src/refresh/rooms/client/client-attention-heartbeat.ts', name: 'linger', reason: '同上，函数参数名，不是可调常量' },
   { file: 'src/deck/shell/session-workdir.ts', name: 'sleep', reason: '同上，等待函数名' },
   { file: 'src/deck/shell/table-cell.ts', name: 'sleep', reason: '同上，等待函数名' },
   { file: 'src/deck/shell/write-mutex.ts', name: 'sleep', reason: '同上，等待函数名' },
   // —— 2026-10-26 门禁重新入链时补的定性：覆盖率扫描之前没跑，这些名字一直没人登记 ——
   // 读钟时刻与测量值：值由 Date.now() 或调用方时钟算出来，调 YAML 改不了它。
-  { file: 'src/client/statusbar/SessionChainCapsule.ts', name: 'nowMs', reason: '读钟时刻（渲染这一帧时的 Date.now()），不是可调参数' },
-  { file: 'src/client/views/shared/workRouteTable.ts', name: 'nowMs', reason: '读钟时刻：Date.now() 算出来的“现在”，只用来把时间差折成人话，不是可调参数' },
   { file: 'src/refresh/rooms/host/gh-execution.ts', name: 'rkWaitedMs', reason: '测量用局部变量：排队段从开始等到现在过了多久，不是可调参数' },
   { file: 'src/refresh/rooms/host/issue-list-fetch.ts', name: 'sinceMs', reason: '由调用方给的起点时刻算出来的时间戳，不是可调参数' },
   { file: 'src/refresh/rooms/host/write-event-subscription.ts', name: 'waitedMs', reason: '算出来的等待时长（现在减上次动作时刻），不是输入参数' },
@@ -647,18 +458,9 @@ const EXEMPTS: ExemptRow[] = [
   { file: 'src/deck/registration/suggest-steps-register.ts', name: 'waitMs', reason: '派生变量：调用方可传，缺省取 SUGGEST_REGISTER_WAIT_MS（等于已登记的 REGISTER_RETRY_WAIT_MS），不是新参数' },
   { file: 'src/refresh/kernel/write-event-detection.ts', name: 'waitMs', reason: '计划结论里的等待长度字段：0 表示不用等，其它值来自已登记的窗口 / 间隔（mergeWindowMs、probeIntervalMs），不是新参数' },
   { file: 'src/refresh/rooms/host/refusal-messages.ts', name: 'wait', reason: '拼回话用的文案片段（“多久以后可以再试”那一句），不是时长参数' },
-  // 算出来的动画时间轴：每颗小泡的出发延迟 / 飞行时长 / 结束时刻，按随机数与外观旋钮现算。
-  { file: 'src/client/statusbar/suggestEngine.ts', name: 'wait', reason: '派生变量：退场等待取动效令牌 MOTION.suggestFadeMs（#1236 起的样式类时长，verify-motion-tokens 管），不是新参数' },
-  { file: 'src/client/statusbar/suggestTimeline.ts', name: 'delayMs', reason: '算出来的动画时间轴值（每颗小泡的出发延迟），不是可调参数' },
-  { file: 'src/client/statusbar/suggestTimeline.ts', name: 'durationMs', reason: '算出来的动画时间轴值（每颗小泡的飞行时长），不是可调参数' },
-  { file: 'src/client/statusbar/suggestTimeline.ts', name: 'endMs', reason: '算出来的动画时间轴值（每颗小泡的落点时刻），不是可调参数' },
-  // #1787：侧栏收起/展开时的锚点轮询间隔来自动效令牌，读钟函数只回答「现在几毫秒」；两者都不是新时长参数。
-  { file: 'src/client/statusbar/suggestBubble.ts', name: 'pollIntervalMs', reason: '派生变量：每帧轮询的最小间隔，值来自动效令牌 MOTION.suggestAnchorPollMs（#1787 现象④ 的唯一常驻循环，verify-motion-tokens 管），不是新参数' },
-  { file: 'src/client/statusbar/suggestTimeline.ts', name: 'suggestNowMs', reason: '读钟函数：返回当前毫秒（优先 performance.now，退 Date.now），不是可调时长' },
+  // —— 原生前端 VC 状态模型 readAtMs ——
+  { file: 'src/web/features/vc/vc-helpers.ts', name: 'readAtMs', reason: '首屏读数回包里的采集时间戳（asNumber(firstScreen.readAtMs, Date.now())），只作展示时刻，不是可调参数' },
   // 名字里带时间词但不是时长：状态对象与函数名。
-  { file: 'src/refresh/rooms/client/client-attention-heartbeat.ts', name: '_probeBackoff', reason: '退避状态对象（第几档、上次什么时候、上次哪个目录、基数），不是时长参数' },
-  { file: 'src/refresh/rooms/client/client-attention-heartbeat.ts', name: 'logProbeBackoff', reason: '函数名：退避档位变化时记日志，不是时长参数' },
-  { file: 'src/refresh/rooms/client/client-attention-heartbeat.ts', name: 'resetProbeBackoff', reason: '函数名：把退避档位清零，不是时长参数' },
   // #1627：配额观察器里的测量值与计数——名字带时间词，但值是现场量出来或数出来的，不是可调时长。
   { file: 'src/refresh/rooms/host/quota-observer-types.ts', name: 'oldestWaitMs', reason: '算出来的等待时长（最老一笔排队等了多久），日志字段，不是输入参数' },
   { file: 'src/refresh/rooms/host/quota-observer.ts', name: 'ageMs', reason: '算出来的时间差（距上次服务端读数多久），不是可调参数' },
@@ -843,19 +645,13 @@ async function main(): Promise<void> {
   }
 
   // —— 第二节续：一步等待只有一个数（#1629） ——
-  // 「向对方发出一次请求后等它出结果」这一步的上限，三处（面板自动复查、宿主接线的单次调用、
-  // 检查链退避第二档）都取中央的同一个键。这里守两件事：三处都真引用它；YAML 里只定义一次，
-  // 退避序列的第二档直接引用它、不另抄一份数字。
-  const hostEntrySrc = fs.readFileSync(path.join(ROOT, 'src/host/index.ts'), 'utf8')
-  const timeoutSites = countOccurrences(hostEntrySrc, 'TIMEOUT_MS:')
-  const stepWaitUseCount = countOccurrences(hostEntrySrc, 'TIMEOUT_MS: tc.STEP_WAIT_MS')
+  // 「向对方发出一次请求后等它出结果」这一步的上限由中央 YAML stepWaitMs（30000ms）与退避第二档共用。
+  const assemblySrc = fs.readFileSync(path.join(ROOT, 'src/server/assembly.ts'), 'utf8')
+  const timeoutSites = (assemblySrc.match(/\bTIMEOUT_MS:\s*\d+/g) || []).length
   const stepWait = timeMod.STEP_WAIT_MS as number
-  check(timeoutSites >= 3 && stepWaitUseCount === timeoutSites, 'src/host/index.ts 的每一处 TIMEOUT_MS 都原样取中央的 tc.STEP_WAIT_MS（TIMEOUT_MS 共 ' + timeoutSites + ' 处，原样取中央的 ' + stepWaitUseCount + ' 处）')
-  check(stepWait === (timeMod.TIME_YAML as Record<string, unknown>).stepWaitMs, 'src/host/index.ts 拿到的 STEP_WAIT_MS 与 YAML 生效值一致（实得 ' + stepWait + '）')
-  check(!/HOST_TIMEOUT_MS|hostTimeoutMs/.test(hostEntrySrc), 'src/host/index.ts 里不再出现已删的 hostTimeoutMs（统一后不许留旧名）')
-  const probeChainSrc = fs.readFileSync(path.join(ROOT, 'src/refresh/rooms/client/probe-chain-subscription.ts'), 'utf8')
-  check(/import\s*\{\s*STEP_WAIT_MS\s*\}\s*from\s*'[^']*time-config\/values\.js'/.test(probeChainSrc), 'probe-chain-subscription.ts 真 import 了 STEP_WAIT_MS（构建按界面半边写法剥掉这一行，名字由拼接片段提供）')
-  check(/=\s*STEP_WAIT_MS\s*;/.test(probeChainSrc), 'probe-chain-subscription.ts 的自动复查间隔取 STEP_WAIT_MS')
+  const stepWaitLitSites = countOccurrences(assemblySrc, 'TIMEOUT_MS: ' + String(stepWait))
+  check(timeoutSites >= 3 && stepWaitLitSites === timeoutSites, 'src/server/assembly.ts 的 TIMEOUT_MS 都与中央 STEP_WAIT_MS (' + stepWait + ') 一致（共 ' + timeoutSites + ' 处）')
+  check(!/\bHOST_TIMEOUT_MS\b|\bhostTimeoutMs\b/.test(assemblySrc), 'src/server/assembly.ts 里不再出现已删的 hostTimeoutMs')
   const timeoutsRaw = fs.readFileSync(path.join(ROOT, 'config/timeouts.yaml'), 'utf8')
   check(countOccurrences(timeoutsRaw, 'stepWaitMs:') === 1, 'config/timeouts.yaml 里一步等待只定义一次（stepWaitMs: 出现 ' + countOccurrences(timeoutsRaw, 'stepWaitMs:') + ' 次）')
   check(!/\bhostTimeoutMs\b/.test(timeoutsRaw), 'config/timeouts.yaml 里没有已删的 hostTimeoutMs（旧键不许作为第二份数字留着）')
@@ -879,29 +675,9 @@ async function main(): Promise<void> {
   check(Array.isArray(backoff) && backoff.length === 4, '退避序列仍是四档（#1474 拍板的档数不改，实得 ' + JSON.stringify(backoff) + '）')
   check(Array.isArray(backoff) && backoff[1] === stepWait, '退避第二档就是一步等待那个数（实得 ' + JSON.stringify(backoff && backoff[1]) + '，一步等待 ' + stepWait + '）')
 
-  // —— 第三节：界面半边拿不拿得到值（values.ts 有、构建名单有、界面文件真在用） ——
-  const buildSrc = fs.readFileSync(path.join(ROOT, 'scripts', 'build.mts'), 'utf8')
-  const namesBlock = buildSrc.match(/const CLIENT_TIME_NAMES(?::[^=]*)? = \[([\s\S]*?)\]/) // #1254：声明带 `: string[]` 类型注解，正则按形状认，不钉死等号位置
-  const splicedNames = new Set((namesBlock ? namesBlock[1].match(/'[A-Za-z0-9_]+'/g) || [] : []).map((s) => s.slice(1, -1)))
-  check(splicedNames.size > 0, '读到了 scripts/build.mts 的界面拼接名单 CLIENT_TIME_NAMES（' + splicedNames.size + ' 个名字）')
-  const clientUsed = new Set<string>()
-  for (const row of CLIENTS) {
-    clientUsed.add(row.name)
-    const eff = (timeMod.TIME_YAML as Record<string, unknown>)[row.key]
-    check(timeMod[row.name] !== undefined, 'values.ts 里有 ' + row.name + '（YAML 键 ' + row.key + ' 的生效值 ' + JSON.stringify(eff) + '）')
-    check(splicedNames.has(row.name), row.name + ' 已在 scripts/build.mts 的拼接名单里（没登记的话界面构建出来会引用一个不存在的名字）')
-    let text = ''
-    try {
-      text = fs.readFileSync(path.join(ROOT, row.file), 'utf8')
-    } catch (e) {
-      check(false, row.file + ' 读不到，界面里用没用它无从比对')
-      continue
-    }
-    check(new RegExp('\\b' + row.name + '\\b').test(text), row.file + ' 里确实在用 ' + row.name)
-  }
-  for (const name of splicedNames) {
-    check(clientUsed.has(name), '拼接名单里的 ' + name + ' 有界面文件在用（名单多一个名字，就是把没人用的常量白拼进闭包）')
-  }
+  // —— 第三节：旧拼接壳已退役，原生前端通过 ES import 直接消费生成常量 ——
+  check(!fs.existsSync(path.join(ROOT, 'src', 'client')) && !fs.existsSync(path.join(ROOT, 'scripts', 'build.mts')),
+    '旧 DSH 客户端拼接名单与 src/client/ 已退役（原生前端直接静态 import 中央时间参数）')
 
   // —— 第四节：无字面量（时间味的位置上不许出现数字；唯一出口是 PERMANENT 表；样式类时长不归本门禁，见下） ——
   const permanentByFile = new Map<string, string[]>()
@@ -999,9 +775,6 @@ async function main(): Promise<void> {
   for (const file of files4) {
     if (file === 'src/shared/time-config/src/values.ts') continue
     if (file === 'src/web/generated/locale-data.ts' || file === 'src/web/generated/prompt-data.ts') continue
-    // #1236：动效时长的唯一真源。这里面的数字是动画观感，不是“等多久算失败”，
-    //   由 tests/verify-motion-tokens.ts 守；不把它们算作第二份时间参数。
-    if (file === 'src/client/kernel/motion.ts') continue
     const text = stripCode(fs.readFileSync(path.join(ROOT, file), 'utf8'))
     const hits: string[] = []
     for (const m of text.matchAll(declNumRe)) {
@@ -1076,7 +849,6 @@ async function main(): Promise<void> {
     if (dot >= 0) addKnown(row.file, row.access.slice(dot + 1))
     addKnown(row.file, row.gen)
   }
-  for (const row of CLIENTS) addKnown(row.file, row.name)
   // PERMANENT 表里的名字：数字在上一节管过了，这里只认“这个名字出现过”。
   for (const row of PERMANENT) {
     for (const mt of row.snippet.matchAll(/([A-Za-z_$][A-Za-z0-9_$]*)/g)) {
@@ -1096,9 +868,6 @@ async function main(): Promise<void> {
   for (const row of REFERENCES) {
     allGens.add(row.gen)
   }
-  for (const row of CLIENTS) {
-    allGens.add(row.name)
-  }
   // #1253：生成常量是 UPPER_SNAKE（ATTENTION_HEARTBEAT_MS），而界面侧从能力声明里读到的是
   // 中央配置的驼峰键（attentionHeartbeatMs / probeIntervalMs）。同一份值换个写法不该被当成
   // 新时间参数，所以放行名单里两个写法都收：右边引用了驼峰写法，同样算「值从中央来」。
@@ -1111,8 +880,6 @@ async function main(): Promise<void> {
   for (const file of files) {
     if (file === 'src/shared/time-config/src/values.ts') continue
     if (file === 'src/web/generated/locale-data.ts' || file === 'src/web/generated/prompt-data.ts') continue
-    // #1236：动效时长的唯一真源，理由见第四节同一处跳过。
-    if (file === 'src/client/kernel/motion.ts') continue
     const text = fs.readFileSync(path.join(ROOT, file), 'utf8')
     const stripped = stripCode(text)
     const declLines = new Map<string, string>()

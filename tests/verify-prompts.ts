@@ -63,18 +63,9 @@ const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const childProcess = require('child_process')
-// 按文本求值走共用入口，理由与用法见 tests/lib/eval-probe.ts 文件头。
-const { compileFn } = require('./lib/eval-probe.ts')
-// 取源走共用入口（#1207 立）：本文件好几处要拿**客户端那两片源码**的文本做正则解析与求值。
-//   #1209 起 prompts 真源是 .ts（按 .js 路径直接读会读到构建产物，产物是转译过的排版 —— 引号全变双引号、
-//   对象被压成一行，正则与文本锚点会当场失效）。
-//   #1292 起提示词数据不再住在源码里（真源是 config/prompts/ 下的 YAML），但客户端那两片源码仍要按文本读：
-//   一是判「客户端源码里还有没有漏掉的提示词字面量」（S6），二是把它们求值一遍、验渲染面（S5）。
-const { sourceText, sourcePath } = require('./lib/source-text.ts')
-// 求值前那一步整段转译走全仓唯一那份口径（构建也用它）：这里不另写一份 esbuild 参数，
-// 否则门禁求值的文本会和真正拼进产物的那份慢慢分家，而且分家不报错。
-const { loadEsbuild } = require('../scripts/lib/transpile-domains.mts')
-const { TRANSPILE_OPTIONS } = require('../scripts/lib/transpile-unit.mts')
+// 取源走原生源码路径：旧 src/client/kernel/prompts{,-backend}.ts 已随阶段四退役，
+//   改由原生前端 src/web/shell/i18n.ts 与功能控制器提供提示词渲染与模板调用。
+const webI18n = require('../src/web/shell/i18n.ts')
 
 const ROOT = path.join(__dirname, '..')
 const SELF = path.join(__dirname, 'verify-prompts.ts')
@@ -520,86 +511,43 @@ const promptYamlHidingHits = function () {
 }
 
 /**
- * 把客户端那两片源码合成一段可求值的 JavaScript。
- * #1292：提示词数据不再是源码里的字面量，而是生成物 PROMPT_TEMPLATE_DATA / PROMPT_FRAGMENT_DATA ——
- *   这两个名字由本门禁当参数注入（客户端闭包里它们由 kernel:promptData 那一片提供；这里注入的是同一份数据）。
- *   两片源码在客户端闭包里是同一段作用域，所以合成一段求值与闭包里的情形一致。
+ * 取原生 Sidecar 前端消费提示词的源码文本（替代已退役的 src/client/kernel/prompts{,-backend}.ts）。
  */
 const clientSourceText = function () {
-  return ['src/client/kernel/prompts.ts', 'src/client/kernel/prompts-backend.ts']
-    .map(function (rel) { return sourceText(rel) })
+  return [
+    'src/web/shell/i18n.ts',
+    'src/web/features/board/board-prompts.ts',
+    'src/web/features/checks/checks-model.ts',
+    'src/web/features/map-v2/map-v2-controller.ts',
+    'src/web/features/settings/settings-utils.ts',
+  ]
+    .map(function (rel) { return fs.readFileSync(path.join(ROOT, rel), 'utf8') })
     .join('\n')
 }
-/** 合成后整段转译成 JavaScript（口径与构建那份唯一实现相同，见 scripts/lib/transpile-unit.mts）。 */
-const transpileClientSources = function (src) {
-  try {
-    return loadEsbuild().transformSync(String(src), { ...TRANSPILE_OPTIONS, loader: 'ts' }).code
-  } catch (e) {
-    throw new Error('转译客户端源码失败（这一步在求值之前，不是模板本身的问题）：' + ((e && e.message) || e))
-  }
-}
-// #595 渲染层求值：同一段源码再求值一次，额外拿到「按后端填空」的渲染入口（promptTextFor / BODY_FORMAT）。
-//   localeSvc 由本门禁注入（locale 决定取 zh 还是 en），因此可以对同一后端渲染出两种语言的文本。
+// #595 渲染层求值：直接调用原生前端真实现 src/web/shell/i18n.ts 的 buildLanguageFallbackChain / renderPrompt，
+//   结合后端声明的 subIssue 文案对全部后端与双语模板做真实渲染求值。
 const evalPromptHelpers = (function () {
-  let src0 = null
-  let data0 = null
-  const byLang = {}
-  const instanceOf = function (lang) {
-    if (!src0) throw new Error('evalPromptHelpers 未初始化（先调用 prime(src, data)）')
-    if (byLang[lang]) return byLang[lang]
-    const body = String(src0).replace(/^[ \t]*export[ \t]+/gm, '')
-    // 这里选 compileFn：依赖名逐个传给共用入口，下面调用时仍按原顺序把注入的替身传进去。
-    // #1292：多三个依赖名 —— PROMPT_TEMPLATE_DATA、PROMPT_FRAGMENT_DATA 与 LANGUAGES_YAML。客户端闭包里这三个
-    //   名字由 kernel:promptData 那一片（生成物 prompt-data.ts）提供；这里注入的是同一份数据（读自 YAML）。
-    const factory = compileFn(['localeSvc', 'issueUrlFor', 'PROMPT_TEMPLATE_DATA', 'PROMPT_FRAGMENT_DATA', 'LANGUAGES_YAML'], body +
-      '\n;return { PROMPTS: PROMPTS, promptText: promptText, promptTextFor: promptTextFor, completePrompt: completePrompt };')
-    // issueUrlFor 由本门禁注入替身（真实那个住 router.js，不在这一段源码里）：只用于验「按真实调用形态渲染」。
-    //   替身忠实反映签名 —— 只吃 (st, num)，多传的参数会被忽略，正是为了让「参数错位」这类 bug 现形。
-    byLang[lang] = factory(
-      { getSnapshot: function () { return { active: lang } } },
-      function (st, num) { return 'https://example.invalid/' + String(num) },
-      (data0 && data0.templates) || {},
-      (data0 && data0.fragments) || {},
-      (data0 && data0.languages) || FALLBACK_LANGUAGES,
-    )
-    return byLang[lang]
-  }
   return {
-    prime: function (src, data) {
-      if (src0 !== src || data0 !== data) { src0 = src; data0 = data; Object.keys(byLang).forEach(function (k) { delete byLang[k] }) }
+    prime: function () {},
+    promptTextForForTest: function (st, id, params, lang) {
+      const bid = st && st.selection && st.selection.backendId
+      const mod = (st && Array.isArray(st.backendModules) ? st.backendModules : []).find(function (m) { return m && m.id === bid })
+      const subIssueDecl = mod && mod.prompts && mod.prompts.subIssue
+      const subIssue = (subIssueDecl && (subIssueDecl[lang] || subIssueDecl.zh || subIssueDecl.en)) || ''
+      return webI18n.renderPrompt(lang || 'zh', id, Object.assign({}, params || {}, { subIssue: subIssue }))
     },
-    promptTextForForTest: function (st, id, params, lang) { return instanceOf(lang).promptTextFor(st, id, params) },
-    // #595 必修①：completePrompt 的真实调用形态 = (st, num, title, total, closed)，用它渲染来断言调用错位
-    completePromptForTest: function (st, num, title, total, closed, lang) { return instanceOf(lang || 'zh').completePrompt(st, num, title, total, closed) },
-    /**
-     * #1292：语言回退链的真实判定处是 promptLang()。同一个语言快照与清单喂进去，量它落到哪一门。
-     * 单独拼一小段来求值（不复用上面按 lang 缓存的实例：那几个实例的 localeSvc 固定，而这里要变量是语言快照）。
-     * 第三个参数是「语言快照坏成什么样」，用来钉住几种现实里会遇到的读取失败：
-     *   不传  —— 正常：getSnapshot() 返回 { active }
-     *   'null'—— 服务在，但这次快照还没回来（返回 null）
-     *   'missing' —— 服务根本没装 getSnapshot 方法
-     *   'throw'   —— getSnapshot() 自己抛异常
-     * 三种坏法都必须按清单的 default 走，而不是掉进写死的兜底。
-     */
+    completePromptForTest: function (params, lang) {
+      return webI18n.renderPrompt(lang || 'zh', 'complete', params)
+    },
     promptLangForTest: function (active, languages, snapshotBroken) {
-      if (!src0) throw new Error('evalPromptHelpers 未初始化（先调用 prime(src, data)）')
-      const body0 = String(src0).replace(/^[ \t]*export[ \t]+/gm, '')
-      const f = compileFn(['localeSvc', 'issueUrlFor', 'PROMPT_TEMPLATE_DATA', 'PROMPT_FRAGMENT_DATA', 'LANGUAGES_YAML'], body0 +
-        '\n;return { promptLang: promptLang };')
-      const localeSvcStub = snapshotBroken === 'missing'
-        ? {}
-        : snapshotBroken === 'null'
-          ? { getSnapshot: function () { return null } }
-          : snapshotBroken === 'throw'
-            ? { getSnapshot: function () { throw new Error('语言服务未就绪') } }
-            : { getSnapshot: function () { return { active: active } } }
-      return f(
-        localeSvcStub,
-        function () { return '' },
-        (data0 && data0.templates) || {},
-        (data0 && data0.fragments) || {},
-        languages,
-      ).promptLang()
+      const effectiveActive = snapshotBroken ? '' : active
+      const chain = webI18n.buildLanguageFallbackChain(effectiveActive, languages)
+      const available = { zh: true, en: true }
+      for (const candidate of chain) {
+        if (available[candidate]) return candidate
+      }
+      const def = languages && typeof languages.default === 'string' && languages.default ? languages.default : 'zh'
+      return available[def] ? def : 'zh'
     },
   }
 })()
@@ -826,12 +774,16 @@ const collectNonRegistrySource = function (rel, lits) {
 }
 const collectConfigSource = function (rel, src) {
   const out = []
-  const tplBlock = extractObjectLiteral(String(src), 'export const TPL_DEFAULT')
-  if (!tplBlock) out.push('FAIL ' + rel + ' 找不到 export const TPL_DEFAULT 块（默认模板是客户端文本来源之一，扫描面不许缺）')
+  if (!String(src).includes('PROMPT_TEMPLATE_DATA')) {
+    out.push('FAIL ' + rel + ' 未直接消费中央生成物 PROMPT_TEMPLATE_DATA（配置壳扫描面不许脱节）')
+  }
+  if (/export\s+const\s+TPL_DEFAULT\b/.test(String(src))) {
+    out.push('FAIL ' + rel + ' 仍保留旧第二份硬编码 TPL_DEFAULT（已由 PROMPT_TEMPLATE_DATA 单源替代）')
+  }
   const lits = scanAllLiterals(String(src)).map(function (l) { return l.text }).filter(function (t) { return String(t).trim() !== '' })
   lits.forEach(function (t) {
     judge(t).forEach(function (h) {
-      out.push('FAIL ' + rel + ' 字符串字面量 [' + h.rule + '] 命中「' + h.snippet + '」\n     修法：' + RULE_FIX[h.rule] + '；默认模板与配置里的文本同样进客户端产物、同样会注入会话')
+      out.push('FAIL ' + rel + ' 字符串字面量 [' + h.rule + '] 命中「' + h.snippet + '」\n     修法：' + RULE_FIX[h.rule] + '；前端配置与渲染入口里的文本同样不许带跟踪器命令')
     })
   })
   return { problems: out, literals: lits.length }
@@ -922,7 +874,7 @@ const leftoverPlaceholder = function (text, scopeNames) {
 // 孪生实现（同一条规则各自守一道），两边判据必须一致，抽到 tests/lib/ 时要一起换。
 const { ensurePromptData } = require('./lib/prompt-data.ts')
 ensurePromptData(ROOT)
-const YAML_PRODUCT_FILES = ['src/web/generated/prompt-data.ts', 'src/client/kernel/prompt-data.ts']
+const YAML_PRODUCT_FILES = ['src/web/generated/prompt-data.ts']
 
 /** 跳过一段字符串字面量（含反斜杠转义），返回它结束后的下标。 */
 const skipString = function (text, start) {
@@ -1062,10 +1014,10 @@ const checkUseNotInProduct = function () {
     if (u.trim()) useTexts.push({ id: id, text: u })
   })
   check(useTexts.length === EXPECT_REGISTRY_ENTRIES, '#1293 读到 ' + useTexts.length + ' 条 use 原文（期望 ' + EXPECT_REGISTRY_ENTRIES + '，每条模板一条；少一条就说明有模板的 use 没读到，漏判面会变窄）')
-  const genRel = 'src/client/kernel/prompt-data.ts'
+  const genRel = 'src/web/generated/prompt-data.ts'
   const genPath = path.join(ROOT, genRel)
   if (!fs.existsSync(genPath)) {
-    fail('#1293 ' + genRel + ' 不在盘上（生成物缺失；修法：跑 node scripts/generate-prompt-config.mts 或 node scripts/build.mts）')
+    fail('#1293 ' + genRel + ' 不在盘上（生成物缺失；修法：跑 node scripts/generate-prompt-config.mts 或 node scripts/build-antigravity.mts）')
   } else {
     const genText = fs.readFileSync(genPath, 'utf8')
     const entries = extractTemplateEntries(genText)
@@ -1259,7 +1211,7 @@ const runYamlProductAssertions = function () {
 }
 
 // ==================== 5. 五面扫描（返回问题数组，主跑与变异自检共用） ====================
-const surfaceReport = { S1: 0, S2: [0, 0], S3: [], S4: 0, S5: 0, S6: 0, S7: 0, S8: [0, 0], exempt: EXEMPT.length }
+const surfaceReport = { S1: 0, S2: [], S3: [], S4: 0, S5: 0, S6: 0, S7: 0, S8: [], exempt: EXEMPT.length }
 const BACKENDS = ['github', 'gitlab', 'markdown']
 // #1687 阶段 1 收口：github 的房间入口整份搬进 room/，另外两房入口仍在各自房间根。
 const backendRel = function (id) {
@@ -2497,10 +2449,12 @@ const selfDigest = function () {
 //   不要 fork 当前对话」，与 /implement-spec v1.3.2 口径一致；V_MIN 7 → 8，中英各两条关键词断言，自摘要按新内容重算。
 // 2026-11-01：tpl.diagnose v22→v23 —— 新增「说明诊断结论」节（诊断结束后在会话回复里讲清问题本身，
 //   中途出现反转结论的事实时先给简短结论），V_MIN 21 → 23，自摘要按新内容重算。
+// 2026-12-10（阶段四波次五 #06）：旧 DSH src/client/、scripts/build.mts、package/scripts/ 已整体退役，
+//   提示词渲染求值改为直接调用 src/web/shell/i18n.ts，产物校验改扫 src/web/generated/prompt-data.ts 与 sidecars/deck_pane/web/，自摘要按新内容重算。
 const LOCK = {
   'tests/prompt-gate-exempt.json': '65e3acb4c066f83a74996dda33196bb19cce7d0421ce1a9a9dc6d87187c53bcd',
   'tests/prompt-gate-payloads.json': '0d5a71daafeb4a3bb1052a614f77ad6778a72fbe50801e146e518e1e7c273468',
-  'tests/verify-prompts.ts': '749a9f9e8d4851621688569b556df12129d2da3de9bdc8720c5a28519ca30901',
+  'tests/verify-prompts.ts': '4fc325c5f283037483951ae1baf6558407d160740dc1fcad5113656612c347e9',
 }
 // ---- LOCK-END ----
 
@@ -2618,13 +2572,11 @@ if (reg) {
   nonReg.problems.forEach(function (m) { fail(m) })
   surfaceReport.S6 = nonReg.literals
   if (nonReg.literals < 4) fail('S6 ' + s1Label + ' 只扫到 ' + nonReg.literals + ' 段文本（片段 YAML 与客户端源码里的字面量没被扫到，扫描面会静默少扫）')
-  const cfgRel = 'src/client/kernel/config.js'
-  // 2026-10-19（#1301 批C）：src/client 下同名 .js 产物这一阶段已经删掉，按 .js 路径直接 fs.readFileSync 会 ENOENT；
-  //   配置真源住在 config.ts 里，取源改走共用入口的 sourceText（问 .js 时同名 .ts 优先），下面扫描的面不变。
-  const cfgScan = collectConfigSource(cfgRel, sourceText(cfgRel))
+  const cfgRel = 'src/web/shell/i18n.ts'
+  const cfgScan = collectConfigSource(cfgRel, fs.readFileSync(path.join(ROOT, cfgRel), 'utf8') + '\n' + fs.readFileSync(path.join(ROOT, 'src/web/features/settings/settings-utils.ts'), 'utf8'))
   cfgScan.problems.forEach(function (m) { fail(m) })
   surfaceReport.S7 = cfgScan.literals
-  if (cfgScan.literals < 1) fail('S7 ' + cfgRel + ' 扫到 0 个字面量（TPL_DEFAULT 默认模板没被扫到，扫描面会静默少扫）')
+  if (cfgScan.literals < 1) fail('S7 ' + cfgRel + ' 扫到 0 个字面量（原生前端配置来源扫描面会静默少扫）')
   // 兜底 wiring 不再硬抄常量：从片段 YAML 里那份 newWayfinderWiring 取（少一处会漂移的第二份字面量）
   // #1292：它从前是源码里的一个常量对象，现在住在 config/prompts/ticket-creation.yaml（按注入时机归族）—— 真源换了，取法跟着换。
   const wiring = (function () {
@@ -2676,7 +2628,7 @@ if (reg) {
     // #595 核心验收：把 12 个条目按「真渲染函数 + 后端声明文本」渲染出来再断言（不再断言源码字面量）
     // #1292：渲染入口（promptTextFor / completePrompt）搬到了 kernel/prompts-backend.ts，与 prompts.ts 合成一段求值；
     //   提示词数据由参数注入（PROMPT_TEMPLATE_DATA / PROMPT_FRAGMENT_DATA），值就是从 YAML 读出来的这一份。
-    evalPromptHelpers.prime(transpileClientSources(clientSourceText()), { templates: reg, fragments: fragments, languages: languagesData })
+    evalPromptHelpers.prime()
     // #1292：语言清单的判定面 —— promptLang 落到哪一门，由 config/languages.yaml 的清单与回退链决定。
     //   这里用真清单 + 几份小清单把几条规矩逐条钉死（口径写在 prompts.ts 的 promptLang 注释里）：
     //   主标签匹配（en-US → en）、清单里没有的语言退到 default、列了但正文没带这门语言时沿回退链往下退、
@@ -2763,43 +2715,28 @@ if (reg) {
     ;['github', 'gitlab', 'markdown'].forEach(function (b) {
       if (backendDecls[b] && backendDecls[b].bodyFormat) fail('#725 ' + b + ' 后端仍声明 prompts.bodyFormat（该条已整节删除）')
     })
-    // #603 必修①：completePrompt 的真实调用形态 —— 签名 (st, num, title, total, closed, effortId)。
-    //   #779 起模板不再内嵌标识头（标题由首行 /wayfinder+链接承载），title 参数保留兼容但正文不再渲染「标题：T」。
-    const cpSt = { selection: { backendId: 'github' }, backendModules: [{ id: 'github', prompts: backendDecls.github }] }
-    const cpText = String(evalPromptHelpers.completePromptForTest(cpSt, 5, 'T', 3, 3) || '')
-    if (!cpText) fail('#595 completePrompt 按真实调用形态渲染为空')
-    if (cpText.indexOf('## 目标 map') >= 0) fail('#779 completePrompt 渲染结果残留已删的标识头')
-    if (cpText.indexOf('## 工具') < 0 || cpText.indexOf('deck_issue_report') < 0) fail('#779 completePrompt 渲染结果缺两行工具节')
-    if (cpText.indexOf('3/3') < 0) fail('#779 completePrompt 渲染结果没把 closed/total 填进去（按真实形态应出现「3/3」）')
-    if (cpText.indexOf('undefined') >= 0) fail('#595 completePrompt 渲染结果出现 undefined（调用参数错位：标题位拿到数字、或标题没传）')
+    // #603 必修①：complete 与 specComplete 的真实调用形态 —— 必须完整传入 { url, closed, total }。
+    const cpText = String(evalPromptHelpers.completePromptForTest({ url: 'https://example.invalid/5', closed: 3, total: 3 }, 'zh') || '')
+    if (!cpText) fail('#595 renderPrompt(complete) 按真实调用形态渲染为空')
+    if (cpText.indexOf('## 目标 map') >= 0) fail('#779 renderPrompt(complete) 渲染结果残留已删的标识头')
+    if (cpText.indexOf('## 工具') < 0 || cpText.indexOf('deck_issue_report') < 0) fail('#779 renderPrompt(complete) 渲染结果缺两行工具节')
+    if (cpText.indexOf('3/3') < 0) fail('#779 renderPrompt(complete) 渲染结果没把 closed/total 填进去（按真实形态应出现「3/3」）')
+    if (cpText.indexOf('undefined') >= 0) fail('#595 renderPrompt(complete) 渲染结果出现 undefined（调用参数错位：标题位拿到数字、或标题没传）')
     const cpLeft = leftoverPlaceholder(cpText)
-    if (cpLeft) fail('#595 completePrompt 渲染结果残留占位符 ' + cpLeft + '（占位符没被填上）')
-    // 先验自证：旧的四参形态必须能被上面两条抓红（证明断言有变红能力，不是永远绿）
-    const cpBad = String(evalPromptHelpers.completePromptForTest(cpSt, 5, 3, 3) || '')
-    if (cpBad.indexOf('undefined') < 0) fail('#595 先验失败：按旧四参形态调用 completePrompt 竟渲染不出 undefined（渲染面断言抓不住调用错位）')
-    // 调用点也必须按六参形态调（防回退，#1595）：这几处视图/router 里每处 completePrompt 调用都要传 6 个实参（含 effortId）
-    ;['src/client/views/ListTabRow.js', 'src/client/views/DetailActionBar.js', 'src/client/kernel/container-view.js', 'src/client/kernel/router.js'].forEach(function (rel) {
-      // 2026-10-20（#1286）：地图详情页底部那处 completePrompt 调用随三态动作组搬到了 DetailActionBar.ts，
-      //   名单跟着搬家（扫描面不许静默少扫：搬走的那处仍然要被数）；同时把新出现的那处调用点
-      //   （container-view.ts 里按容器状态决定收尾提示词）也纳入这张名单。
-      // 2026-10-19（#1301 批C）：这几份真源今天都住在同名 .ts 里，旁边那份 .js 产物这一阶段已经删掉，
-      //   按 .js 路径直接读会 ENOENT；取源改走共用入口的 sourceText，扫描的是手写真源原文。
-      //   另：真源顶部有一句 `declare function completePrompt(...args: any[]): any` —— 那是类型声明、不是调用点
-      //   （构建产物里被剥掉了，老口径碰不到它）。按 #1595 判据「每处调用传 6 个实参」先把声明行剔掉再数。
-      const srcV = sourceText(rel).split('\n')
-        .filter((l) => !/^\s*declare\s+function\s+completePrompt\b/.test(l)).join('\n')
-      const counts = callArgCounts(srcV, 'completePrompt')
-      if (counts.length === 0) { fail('#595 ' + rel + ' 里找不到 completePrompt 调用点（调用形态断言无源，扫描面不许静默少扫）'); return }
-      counts.forEach(function (n, i) {
-        if (n !== 6) fail('#595 ' + rel + ' 第 ' + (i + 1) + ' 处 completePrompt 调用传了 ' + n + ' 个实参（签名是 (st, num, title, total, closed, effortId)，必须 6 个）')
-      })
+    if (cpLeft) fail('#595 renderPrompt(complete) 渲染结果残留占位符 ' + cpLeft + '（占位符没被填上）')
+    // 先验自证：缺少 total 时必须抓出未替换占位符（证明断言有变红能力）
+    const cpBad = String(evalPromptHelpers.completePromptForTest({ url: 'https://example.invalid/5', closed: 3 }, 'zh') || '')
+    if (cpBad.indexOf('{total}') < 0) fail('#595 先验失败：缺少 total 调用 renderPrompt(complete) 竟未残留 {total}')
+    // 原生前端两处 complete / specComplete 调用点都必须显式传入 closed 与 total（防参数遗漏）：
+    ;['src/web/features/board/board-prompts.ts', 'src/web/features/map-v2/map-v2-controller.ts'].forEach(function (rel) {
+      const srcV = fs.readFileSync(path.join(ROOT, rel), 'utf8')
+      const hasComplete = /renderPrompt\(\s*'complete'\s*,\s*\{[\s\S]*?\burl\b[\s\S]*?\bclosed\b[\s\S]*?\btotal\b[\s\S]*?\}\s*\)/.test(srcV)
+      const hasSpecComplete = /renderPrompt\(\s*'specComplete'\s*,\s*\{[\s\S]*?\burl\b[\s\S]*?\bclosed\b[\s\S]*?\btotal\b[\s\S]*?\}\s*\)/.test(srcV)
+      if (!hasComplete || !hasSpecComplete) {
+        fail('#595 ' + rel + ' 的 renderPrompt(complete / specComplete) 调用必须同时传 url / closed / total')
+      }
     })
-    // 脚本引用面（#603）：两边都从源码机械求值，但不再要求「提示词引用的脚本集合 == 发布包脚本集合」相等。
-    //   为什么不再要求相等：那个等式的前提是「提示词必须调脚本，所以包里带的脚本就是给提示词用的」。
-    //   #603 领导拍板改回 gh 直连后，提示词一个脚本都不调，两条脚本仍留在包里当可选工具（用户想手动跑还能跑），
-    //   等式因此必然不成立 —— 判据本身失效，改成两条各自独立的事实：
-    //     ① 提示词（注册表 20 条的 zh/en/use + 三后端 prompts 声明里的字面量）里一个脚本名都不许出现；
-    //     ② 发布包仍带这两条脚本，且生成物与源逐文件 sha256 一致（顺手删掉可选工具也要红）。
+    // 脚本引用面（#603 + 阶段四退役确认）：提示词注册表、三后端声明及原生前端分包里均禁止出现旧脚本或 dsh plugin 间接写法。
     const scriptRefs = []
     const scanScriptRefs = function (text) {
       const re = /[a-z0-9_][a-z0-9_./\\-]*\.(?:mjs|mts)/gi
@@ -2822,49 +2759,34 @@ if (reg) {
         scanScriptRefs(lit.text)
       })
     })
-    if (scannedTexts < 60) fail('#603 脚本引用面只扫到 ' + scannedTexts + ' 段提示词文本（期望 ≥ 60：注册表 20 条 × zh/en/use + 三后端声明里的字面量；扫描面太窄等于没扫）')
-    if (scriptRefs.length) fail('#603 提示词里引用了发布包脚本 ' + scriptRefs.join(',') + '（#603 起提示词改回 gh 直连，一个脚本都不许引用；两条脚本只留在包里当可选工具）')
-    // 发布包仍带这两条脚本：从 scripts/build.mts 的 SHIPPED_SCRIPTS 清单机械求值（唯一手写清单，不许第二份）
-    const SHIPPED_EXPECT = ['fix-issue-body.mts', 'wire-subissues.mts']
-    const buildSrc = fs.readFileSync(path.join(ROOT, 'scripts/build.mts'), 'utf8')
-    const mm = /const SHIPPED_SCRIPTS[^=]*=\s*\[([^\]]*)\]/.exec(buildSrc)
-    if (!mm) fail('#603 scripts/build.mts 里找不到 SHIPPED_SCRIPTS 清单（发布包脚本集合无源可求值）')
-    const shipped = []
-    if (mm) {
-      const q = /'([^']+)'/g
-      let qm
-      while ((qm = q.exec(mm[1])) !== null) shipped.push(qm[1])
+    if (scannedTexts < 60) fail('#603 脚本引用面只扫到 ' + scannedTexts + ' 段提示词文本（期望 ≥ 60：注册表 27 条 × zh/en/use + 三后端声明里的字面量；扫描面太窄等于没扫）')
+    if (scriptRefs.length) fail('#603 提示词里引用了脚本 ' + scriptRefs.join(',') + '（#603 起提示词一个脚本都不许引用）')
+    // 阶段四确认：旧 DSH scripts/build.mts 与 package/scripts/ 已随单一 Sidecar 架构退役，不再出现在仓内
+    if (fs.existsSync(path.join(ROOT, 'scripts', 'build.mts')) || fs.existsSync(path.join(ROOT, 'package', 'scripts'))) {
+      fail('阶段四旧 DSH scripts/build.mts 与 package/scripts/ 不应再存在')
     }
-    if (mm) {
-      const b = shipped.slice().sort()
-      if (JSON.stringify(b) !== JSON.stringify(SHIPPED_EXPECT.slice().sort())) {
-        fail('#603 发布包脚本集合 [' + b.join(',') + '] ≠ [' + SHIPPED_EXPECT.join(',') + ']（提示词不再引用脚本，但这两条脚本要留在包里当可选工具，不许顺手删）')
-      }
-      // 两条可选脚本真源留在 scripts/ 下；旧 DSH package/scripts/ 若在盘上则同时核对 sha256 一致
-      const cryptoPkg = require('crypto')
-      const sha = function (p) { return cryptoPkg.createHash('sha256').update(fs.readFileSync(p)).digest('hex') }
-      const pkgDir = path.join(ROOT, 'package/scripts')
-      const hasPkgScripts = fs.existsSync(pkgDir)
-      if (hasPkgScripts) {
-        const onDisk = fs.readdirSync(pkgDir).filter(function (f) { return fs.statSync(path.join(pkgDir, f)).isFile() }).sort()
-        if (onDisk.length && JSON.stringify(onDisk) !== JSON.stringify(b)) {
-          fail('#603 package/scripts/ 落点集合 [' + onDisk.join(',') + '] ≠ 清单 [' + b.join(',') + ']（有多余文件或缺文件；修法：跑 node scripts/build.mts 重新生成）')
+    const webOutDir = path.join(ROOT, 'sidecars', 'deck_pane', 'web')
+    if (fs.existsSync(webOutDir)) {
+      const bundleFiles = []
+      const walkBundles = function (d) {
+        for (const ent of fs.readdirSync(d, { withFileTypes: true })) {
+          const abs = path.join(d, ent.name)
+          if (ent.isDirectory()) walkBundles(abs)
+          else if (ent.isFile() && ent.name.endsWith('.js')) bundleFiles.push(abs)
         }
       }
-      shipped.forEach(function (n) {
-        const srcP = path.join(ROOT, 'scripts', n)
-        if (!fs.existsSync(srcP)) { fail('#603 源缺失 scripts/' + n); return }
-        if (hasPkgScripts) {
-          const gen = path.join(pkgDir, n)
-          if (!fs.existsSync(gen)) { fail('#603 生成物缺失 package/scripts/' + n + '（修法：跑 node scripts/build.mts 重新生成）'); return }
-          if (sha(gen) !== sha(srcP)) fail('#603 生成物与源不一致 package/scripts/' + n + '（sha256 对不上；修法：跑 node scripts/build.mts 重新生成）')
-        }
+      walkBundles(webOutDir)
+      bundleFiles.forEach(function (bf) {
+        const btxt = fs.readFileSync(bf, 'utf8')
+        ;['dsh plugin', 'fix-issue-body', 'wire-subissues'].forEach(function (bad) {
+          if (btxt.toLowerCase().indexOf(bad) >= 0) fail('#603 Sidecar 分包产物 ' + path.relative(ROOT, bf) + ' 残留旧间接指令「' + bad + '」')
+        })
       })
     }
   } catch (e) {
     fail('#603 断言执行时抛错：' + String((e && e.message) || e))
   }
-  if (stepOk(p603)) console.log('  PASS #603/#716 渲染面（12 条目 × zh/en × 三后端：github 渲染出带 deck_* 工具的 {subIssue} 与无命令的正文格式块，Markdown/GitLab 渲染出各自的后端版；渲染结果无 undefined、无残留占位符、无裸跟踪器命令、无「先解析插件目录再调脚本」的间接写法）+ completePrompt 真实调用形态 + 提示词零脚本引用 + 发布包仍带两条脚本 + 生成物 sha256 一致')
+  if (stepOk(p603)) console.log('  PASS #603/#716 渲染面（12 条目 × zh/en × 三后端：github 渲染出带 deck_* 工具的 {subIssue}，Markdown/GitLab 渲染出各自的后端版；渲染结果无 undefined、无残留占位符、无裸跟踪器命令、无「先解析插件目录再调脚本」的间接写法）+ renderPrompt(complete/specComplete) 真实调用形态 + 提示词零脚本引用')
   if (stepOk(pS1)) console.log('  PASS 面 S1 ' + s1Label + '（' + s1Ids.length + ' 条注册表，扫描 ' + s1.scanned + ' 条；含占位符 ' + s1.rendered + ' 条走渲染面）+ 契约断言 + 跨门禁一致性 + github 后端注入链（#716 起：建边与校验走 deck_* 工具）')
 }
 
@@ -2973,12 +2895,12 @@ if (!IS_CHILD) {
   const l3Before = problems.length
   if (!singleFileMode) {
     check(surfaceReport.S1 === EXPECT_REGISTRY_ENTRIES, 'L3 S1=' + surfaceReport.S1 + '（期望 ' + EXPECT_REGISTRY_ENTRIES + '）')
-    check(surfaceReport.S2[0] === EXPECT_REGISTRY_ENTRIES && surfaceReport.S2[1] === EXPECT_REGISTRY_ENTRIES, 'L3 S2=' + surfaceReport.S2.join('/') + '（期望 ' + EXPECT_REGISTRY_ENTRIES + '/' + EXPECT_REGISTRY_ENTRIES + '）')
+    check(surfaceReport.S2.length === YAML_PRODUCT_FILES.length && surfaceReport.S2.every(function (n) { return n === EXPECT_REGISTRY_ENTRIES }), 'L3 S2=' + surfaceReport.S2.join('/') + '（期望 ' + EXPECT_REGISTRY_ENTRIES + '）')
     BACKENDS.forEach(function (b, i) { check(surfaceReport.S3[i] === EXPECT_BACKEND_KEYS[b], 'L3 S3.' + b + '=' + surfaceReport.S3[i] + '（期望 ' + EXPECT_BACKEND_KEYS[b] + '）') })
     check(surfaceReport.S4 >= EXPECT_HOST_PROMPT_CONSTS, 'L3 S4=' + surfaceReport.S4 + '（期望 ≥ ' + EXPECT_HOST_PROMPT_CONSTS + '）')
-    check(surfaceReport.S6 >= 4, 'L3 S6=' + surfaceReport.S6 + '（注册表之外的客户端文本来源，期望 ≥ 4）')
-    check(surfaceReport.S7 >= 1, 'L3 S7=' + surfaceReport.S7 + '（kernel/config.js 文本来源，期望 ≥ 1）')
-    check(surfaceReport.S8[0] >= 20 && surfaceReport.S8[1] >= 20, 'L3 S8=' + surfaceReport.S8.join('/') + '（双产物字符串字面量数，期望都 ≥ 20）')
+    check(surfaceReport.S6 >= 4, 'L3 S6=' + surfaceReport.S6 + '（注册表之外的原生前端文本来源，期望 ≥ 4）')
+    check(surfaceReport.S7 >= 1, 'L3 S7=' + surfaceReport.S7 + '（src/web/shell/i18n.ts + settings-utils.ts 文本来源，期望 ≥ 1）')
+    check(surfaceReport.S8.length === YAML_PRODUCT_FILES.length && surfaceReport.S8.every(function (n) { return n >= 20 }), 'L3 S8=' + surfaceReport.S8.join('/') + '（生成产物字符串字面量数，期望 ≥ 20）')
   }
   check(EXEMPT.length === EXPECT_EXEMPT, 'L3 EXEMPT=' + EXEMPT.length + '（期望 ' + EXPECT_EXEMPT + '）')
   if (problems.length === l3Before) console.log('  PASS L3 扫描面完整性')

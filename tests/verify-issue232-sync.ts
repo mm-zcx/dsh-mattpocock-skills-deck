@@ -88,10 +88,11 @@ async function main() {
   check(isGatePlanned(ROOT, 'tests/verify-issue232-sync.ts'), 'verify 链已纳入本门禁（规划函数里有它）')
 
   // ===================== C · 宿主分发端到端（#345 后 issuePathPoll 已退役）=====================
-  const compatSrc = readSrc('src/server/http/legacy-rpc-compat.ts')
+  check(!fs.existsSync(path.join(ROOT, 'src/server/http/legacy-rpc-compat.ts')), '旧 src/server/http/legacy-rpc-compat.ts 已物理删除')
   const assemblySrc = readSrc('src/server/assembly.ts')
-  check(!compatSrc.includes('issuePathPoll') && !assemblySrc.includes('issuePathPoll'),
-    'C 段退役确认：#345 移除后 issuePathPoll 不在 Sidecar assembly 与兼容桥中，变更检测由 wf.probe 承担')
+  const webRoutesSrc = readSrc('src/server/http/web-routes.ts')
+  check(!webRoutesSrc.includes('issuePathPoll') && !assemblySrc.includes('issuePathPoll'),
+    'C 段退役确认：#345 移除后 issuePathPoll 不在 Sidecar assembly 与 HTTP 路由中，变更检测由增量同步链承担')
 
   console.log(failed ? '\n存在失败' : '\n全部通过')
   process.exit(failed ? 1 : 0)

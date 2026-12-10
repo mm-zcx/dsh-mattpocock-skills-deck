@@ -78,27 +78,24 @@ const upstreamSet = new Set(upstream19.map((s: string) => s.toLowerCase()))
 const notSubset: string[] = truthNames.filter((n: string) => !upstreamSet.has(n.toLowerCase()))
 check(notSubset.length === 0, `真源的 ${truthNames.length} 个名字都是上游 19 的子集（不是的：${notSubset.join(', ') || '无'}）`)
 
-// 4) 客户端消费侧（NoRepoCard 源码）：只许用拼进闭包的单源，不许再手抄第二份。
-const noRepoTxt = (function () { try { return sourceText('src/client/views/NoRepoCard.js') } catch (e) { return '' } })()
-check(noRepoTxt.length > 0, 'NoRepoCard 真源可取到（sourceText）')
-check(/declare const CANONICAL_LABEL_NAMES\s*:\s*string\[\]/.test(noRepoTxt), '真源按契约声明拼进来的名单形状（declare const CANONICAL_LABEL_NAMES）')
-check(/declare function missingCanonicalLabels\(/.test(noRepoTxt), '真源按契约声明拼进来的补全判定（declare function missingCanonicalLabels）')
-check(/CANONICAL_LABEL_NAMES\.length/.test(noRepoTxt), '缺少数与总数从单源名单长度现算（不再写死 10）')
-check(/missingCanonicalLabels\(/.test(noRepoTxt), '补全判定直接调单源帮手')
-check(!noRepoTxt.includes('CANONICAL_LABELS_188') && !noRepoTxt.includes('missingLabels188'),
-  '旧的第二份名单与帮手已删（CANONICAL_LABELS_188 / missingLabels188 不再出现）')
+// 4) 消费侧与原生 Sidecar 前端（阶段四）：旧 DSH NoRepoCard 与 src/client/ 已退役，前端/后端都不许手抄第二份核心标签清单。
+check(!fs.existsSync(path.join(ROOT, 'src/client')), '旧 DSH src/client/ 已退役（含旧 NoRepoCard）')
+const checksFiles = ['src/web/features/checks/index.tsx', 'src/web/features/checks/BackendSelectorSection.tsx', 'src/web/features/checks/CheckChainSection.tsx', 'src/web/features/checks/checks-model.ts', 'src/web/features/board/LabelColorsDrawer.tsx']
+const webLabelsConsumersTxt = checksFiles.map((rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8')).join('\n')
+check(webLabelsConsumersTxt.length > 0, '原生 Sidecar checks/label-colors 前端真源可读')
+check(!webLabelsConsumersTxt.includes('CANONICAL_LABELS_188') && !webLabelsConsumersTxt.includes('missingLabels188'),
+  '旧的第二份名单与帮手未出现在原生前端源码中（CANONICAL_LABELS_188 / missingLabels188 已清理）')
 const quoted = (n: string) => new RegExp('["\']' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '["\']')
-const literalCopy: string[] = truthNames.filter((n: string) => quoted(n).test(noRepoTxt))
-check(literalCopy.length === 0, `NoRepoCard 源码不再出现任何单源标签名字字面量（实得：${literalCopy.join(', ') || '无'}）`)
-check(!/total\s*:\s*10\b/.test(noRepoTxt), '标签总数不再写死 10（改为从真源长度现算）')
+const literalCopy: string[] = truthNames.filter((n: string) => quoted(n).test(fs.readFileSync(path.join(ROOT, 'src/web/features/checks/checks-model.ts'), 'utf8')))
+check(literalCopy.length === 0, `checks-model 源码不再硬编码核心标签名字字面量（实得：${literalCopy.join(', ') || '无'}）`)
 
-// 5) PROMPTS.ensureLabels 双语 + 源码真源（阶段三：NoRepoCard 与双端词表直接从源码检查，不再读已退役 client.js/package 镜像）
-const clientLocaleTxt = sourceText('src/client/kernel/locale-data.ts')
+const giteaLabelsPath = path.join(ROOT, 'src/tracker/rooms/gitea/labels/shared.ts')
+const giteaLabelsTxt = fs.existsSync(giteaLabelsPath) ? fs.readFileSync(giteaLabelsPath, 'utf8') : ''
+check(giteaLabelsTxt.includes('CANONICAL_LABELS'), 'gitea 标签模块从 shared/contract 单源导入 CANONICAL_LABELS')
+
+// 5) PROMPTS.ensureLabels 双语 + 源码真源（阶段四：仅检查原生 Sidecar 词表与后端模块）
 const webLocaleTxt = sourceText('src/web/generated/locale-data.ts')
-const clientStylesTxt = (function () { try { return sourceText('src/client/views/NoRepoCard.ts') + '\n' + sourceText('src/client/styles/styles.ts') } catch { return noRepoTxt } })()
-check(noRepoTxt.includes('ensureLabels'), 'NoRepoCard 含 ensureLabels（#231 起真源为 github 后端模块 prompts 声明）')
 check(webLocaleTxt.includes('panel.labelsStepTitle') && webLocaleTxt.includes('panel.labelsStepAction'), 'web 词表含 labelsStepTitle / labelsStepAction')
-check(noRepoTxt.includes('CANONICAL_LABEL_NAMES') && noRepoTxt.includes('missingCanonicalLabels('), 'NoRepoCard 消费单源名单与补全判定')
 const ghModPath = path.join(ROOT, 'src/tracker/rooms/github/room/index.ts')
 let ghTxt=''; try{ ghTxt=fs.readFileSync(ghModPath,'utf8') }catch(e){}
 check(ghTxt.includes('CANONICAL_LABELS.map'), 'github 后端模块从 shared 单源动态拼装名单')
@@ -112,14 +109,9 @@ truthNames.forEach((n: string) => {
   check(quoted(n).test(canonicalTruthSrc + '\n' + statesTruthSrc), `真源声明含名字字面量 ${n}`)
 })
 
-// 6) NoRepoCard 标签步骤 Modal（无常驻黄条，GitHub 专属，Markdown 跳过）
-check(clientLocaleTxt.includes('panel.labelsStepTitle'), 'client 词表含 labelsStepTitle i18n')
-check(clientLocaleTxt.includes('panel.labelsStepAction'), 'client 词表含 labelsStepAction i18n')
-check(noRepoTxt.includes('prompts.ensureLabels'), 'NoRepoCard 注入优先后端 ensureLabels 数据（#231 元数据直取）')
-check(noRepoTxt.includes('Markdown 跳过'), '真源契约写明 Markdown 跳过（GitHub 专属步骤）')
-check(/mmI\.prompts\.ensureLabels/.test(noRepoTxt), '注入文案走能力声明（moduleMetaOf(...).prompts.ensureLabels），没有写死后端分支')
-check(!noRepoTxt.includes('wf.status'), '标签步骤不是常驻 warn 黄条（这一步的真源里不出现 wf.status）')
-check(noRepoTxt.includes('dsws-labels-modal') && noRepoTxt.includes('dsws-labels-overlay'), 'NoRepoCard 含 labels Modal 样式（dsws-labels-modal/overlay）')
+// 6) 原生前端 checks 检查链按能力/步骤模型驱动（无硬编码旧标签 Modal 或常驻 warn 样式）
+check(!webLabelsConsumersTxt.includes('dsws-labels-modal') && !webLabelsConsumersTxt.includes('wf.status'),
+  '原生 checks/label-colors 源码不再保留旧 DSH dsws-labels-modal 或 wf.status')
 
 // 7) 合约真源一致性（替代已退役 package/tracker/contract/*）
 {

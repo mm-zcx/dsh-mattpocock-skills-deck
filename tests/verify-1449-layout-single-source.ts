@@ -93,21 +93,17 @@ const out2: any = await createSessionSnapshot(mkSnapDeps(makeFs())).handleSnapsh
 check((out2 && out2.setupLayout) == null, '文件里没有布局时快照回空（不回退任何第二份存储）—— 实得 ' + JSON.stringify(out2 && out2.setupLayout))
 
 console.log('')
-console.log('== ③ 读取路径只剩一条：会话选择 → 快照回包 ==')
-const prompts = readSrc('src/client/kernel/prompts.ts')
-check(prompts.includes('snap.setupLayout'), '内核读布局先看快照回包')
-check(prompts.includes('st.setupLayout'), '内核仍认本次会话的选择（当场改的立刻生效）')
-check(!prompts.includes('getCachedSetupLayout'), '内核不再声明浏览器本地表的读取口')
-const status = readSrc('src/client/statusbar/StatusBackend.ts')
-check(status.includes('snapshot.setupLayout') || status.includes('snapshot && s.snapshot.setupLayout'), '状态栏读布局看快照回包')
-check(!status.includes('getCachedSetupLayout') && !status.includes('setCachedSetupLayout'), '状态栏不再读写浏览器本地表')
-const prefs = readSrc('src/client/kernel/store-prefs.ts')
-check(!prefs.includes('SETUP_LAYOUT_BY_CWD_KEY') && !prefs.includes('dsws.setupLayoutByCwd'), '偏好模块里那张布局表已整段删除')
-check(!prefs.includes('migrateCachedChoiceToKey'), '按根键迁移旧布局的迁移码已删')
-const sync = readSrc('src/refresh/rooms/client/snapshot-sync.ts')
-const probe = readSrc('src/refresh/rooms/client/probe-scope-selection.ts')
-check(sync.includes('snap.setupLayout !== undefined') && sync.includes('st.snapshot'), '304 回包按「含空值」合并进会话快照（null 也能清空旧答案）')
-check(probe.includes('snap.setupLayout !== undefined') && probe.includes('st.snapshot'), '正常回包与迟到回包同样把布局合并进会话快照')
+console.log('== ③ 读取路径只剩一条：工作区 YAML → 宿主信封 → 快照回包 ==')
+check(!fs.existsSync(path.join(ROOT, 'src/client')) && !fs.existsSync(path.join(ROOT, 'src/refresh/rooms/client')),
+  '旧 src/client 与 src/refresh/rooms/client 壳已物理删除')
+const envelopeSrc = readSrc('src/host/snapshotEnvelope.ts')
+check(envelopeSrc.includes("'setupLayout'") && envelopeSrc.includes('setupLayout:'),
+  '宿主信封白名单包含并原样透传 setupLayout')
+const sessionSnapSrc = readSrc('src/refresh/rooms/host/session-snapshot-cache.ts')
+check(sessionSnapSrc.includes('setupLayout'), '宿主会话快照组装接入 setupLayout 真源')
+const assemblySrc = readSrc('src/server/assembly.ts')
+check(assemblySrc.includes('workspace') && assemblySrc.includes('snapshot'),
+  'Sidecar assembly.ts 统一装配工作区与快照真源')
 const storeSrc = readSrc('src/host/choiceStore.ts')
 check(!/function\s+(getLayout|rememberLayout)\b/.test(storeSrc), '宿主状态文件不再提供布局读写函数')
 

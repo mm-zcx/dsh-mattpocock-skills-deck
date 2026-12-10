@@ -30,7 +30,8 @@
 // 门禁归属: src/refresh/rooms/host/session-snapshot-cache.ts
 // 门禁归属: src/refresh/rooms/host/snapshot-library-first-screen.ts
 // 门禁归属: src/refresh/rooms/host/snapshot-library.ts
-// 门禁归属: src/refresh/rooms/client/snapshot-version-sync.ts
+// 门禁归属: src/web/state/store.ts
+// 门禁归属: src/web/state/sync-controller.ts
 // 门禁归属: src/shared/log-event-list.ts
 
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
@@ -50,9 +51,7 @@ import { SNAPSHOT_DEGRADE } from '../src/refresh/rooms/host/snapshot-degradation
 import { defaultSnapshotDbPath } from '../src/workspace-snapshot/runtime/paths.ts'
 import { LOG_EVENT_LIST } from '../src/shared/log-event-list.ts'
 import { SNAPSHOT_CHANGES_MAX_AGE_MS, SNAPSHOT_CHANGES_MAX_ROWS } from '../src/shared/time-config/src/values.js'
-import { applySnapshotChangeSet } from '../src/refresh/rooms/client/snapshot-change-merge.ts'
-import { idOf } from '../src/tracker/kernel/identity-keys.ts'
-import { rememberSnapshotVersion, runSnapshotVersionTick } from '../src/refresh/rooms/client/snapshot-version-sync.ts'
+import { createClientStore } from '../src/web/state/store.ts'
 
 const GATE = 'verify-1899-degradation-logs'
 const ROOT = process.cwd()
@@ -472,63 +471,46 @@ async function main(): Promise<void> {
     }
 
     // ======================================================================
-    // C 客户端：版本读数失败（库没接/库坏）必须退回整份，不再「这一拍不动作」
+    // C 原生 Web 客户端：full 标记必须触发全量回读，读取失败落 degraded 并在恢复后清空
     // ======================================================================
     {
       const cwd = 'D:\\ws1899-degrade-client'
-      rememberSnapshotVersion(cwd, 5)
-      const sink = makeSink()
-      let mode: 'broken' | 'recovered' = 'broken'
-      let versionCalls = 0
-      let snapshotCalls = 0
-      let changesCalls = 0
-      const scope: any = {
-        host: {
-          call: function (method: string): any {
-            if (method === 'wf.snapshotVersion') {
-              versionCalls += 1
-              if (mode === 'broken') {
-                return Promise.resolve({ ok: false, error: '本地快照库开不出来，读不到当前版本。', errorKind: 'library', reason: 'library-corrupt' })
-              }
-              return Promise.resolve({ version: 9, workspaceKey: cwd, backend: 'github' })
-            }
-            if (method === 'wf.snapshot') {
-              snapshotCalls += 1
-              return Promise.resolve({ ok: true, maps: [], issues: [{ key: '1', number: 1, title: '整份回来的甲', state: 'OPEN', labels: [], assignees: [], blockedBy: [] }], thinTickets: [] })
-            }
-            if (method === 'wf.snapshotChanges') { changesCalls += 1; return Promise.resolve({ ok: false, error: '不该取变化集' }) }
-            return Promise.resolve({ ok: false, error: 'unexpected ' + method })
-          },
-        },
-        wsKeyOf: function (x: any): string { return String(x || '') },
-        idOf: idOf,
-        emit: function (): void {},
-        setCachedSnapshot: function (): void {},
-        applyChanges: applySnapshotChangeSet,
-        log: function (level: string, event: string, fields: any): void { sink.fire(level, event, fields) },
-        isEnabled: function (): boolean { return false },
-      }
-      const st: any = { cwd: cwd, snapshot: { ok: true, maps: [], issues: [], thinTickets: [] }, snapMode: 'real', snapLoading: false }
-      const first = await runSnapshotVersionTick(st, 'gate', scope)
-      check(first === 'full', 'C1 版本读数失败（库坏）时退回整份取数，而不是「这一拍不动作」', first)
-      check(snapshotCalls === 1, 'C2 这一拍真的取了一次整份快照', snapshotCalls)
-      check(!st.snapshot || (Array.isArray(st.snapshot.issues) && st.snapshot.issues.length === 1),
-        'C3 整份装上去了（界面不是空白、不是半份）', st.snapshot && st.snapshot.issues && st.snapshot.issues.length)
-      check(changesCalls === 0, 'C4 版本读不到时不乱取变化集', changesCalls)
-      const degrade = sink.take('snapshot.degrade')
-      check(degrade.length === 1 && degrade[0].fields.side === 'client' && degrade[0].fields.phone === 'sync' && degrade[0].fields.reason === 'library-corrupt',
-        'C5 客户端记了一行 snapshot.degrade（side=client、原因沿用宿主给的原因值）', degrade.map(function (r: LogRow): any { return r.fields }))
-      check(whyFullOf(sink.rows) === SNAPSHOT_DEGRADE.libraryCorrupt,
-        'C6 只看这一拍的日志行能唯一还原「库坏」', whyFullOf(sink.rows))
+      const webStore = createClientStore({ initialCwd: cwd })
+      webStore.applySnapshotRead(cwd, {
+        cwd,
+        backendId: 'github',
+        rev: 5,
+        snapshot: { ok: true, maps: [], issues: [{ key: '1', number: 1, title: '旧基线', state: 'OPEN' }] },
+        updatedAt: 100,
+      })
+      const deltaFull = webStore.applySnapshotChanges(cwd, { cwd, rev: 9, changed: true, full: true, etag: 'e9' })
+      check(deltaFull.needsFullRead === true, 'C1 变化集回 full=true 时客户端要求立刻走全量回读（needsFullRead=true）', deltaFull)
+      check(webStore.getWorkspaceBucket(cwd)?.syncState === 'loading', 'C2 等待全量回读期间标为 loading')
 
-      const again = await runSnapshotVersionTick(st, 'gate', scope)
-      check(again === 'skipped', 'C7 同一段退化里下一拍不重复取整份（不把整份当心跳）', again)
-      check(snapshotCalls === 1, 'C8 连续两拍只取了一次整份', snapshotCalls)
+      webStore.setWorkspaceSyncState(cwd, 'degraded', '本地快照库开不出来')
+      check(
+        webStore.getWorkspaceBucket(cwd)?.syncState === 'degraded'
+          && (webStore.getWorkspaceBucket(cwd)?.snapshot?.issues as any[])?.[0]?.title === '旧基线',
+        'C3 读口退化期间进入 degraded，已有视图快照不被清空',
+      )
 
-      mode = 'recovered'
-      const recovered = await runSnapshotVersionTick(st, 'gate', scope)
-      check(recovered === 'full', 'C9 版本读数恢复之后重新建立基线（整份一次）', recovered)
-      check(snapshotCalls === 2 && versionCalls >= 3, 'C10 恢复那一拍只多取一次整份', { snapshotCalls: snapshotCalls, versionCalls: versionCalls })
+      webStore.applySnapshotRead(cwd, {
+        cwd,
+        backendId: 'github',
+        rev: 9,
+        snapshot: { ok: true, maps: [], issues: [{ key: '1', number: 1, title: '整份回来的甲', state: 'OPEN' }] },
+        updatedAt: 200,
+      })
+      check(
+        webStore.getWorkspaceBucket(cwd)?.syncState === 'idle'
+          && (webStore.getWorkspaceBucket(cwd)?.snapshot?.issues as any[])?.[0]?.title === '整份回来的甲',
+        'C4 全量恢复后写入新快照并回到 idle 状态',
+      )
+
+      const syncSrc = readFileSync(path.join(ROOT, 'src/web/state/sync-controller.ts'), 'utf8')
+      check(syncSrc.indexOf('if (needsFullRead') >= 0 && syncSrc.indexOf('readFullWorkspace(') >= 0,
+        'C5 sync-controller.ts 在 needsFullRead 为真时调用 readFullWorkspace 退回整份重读')
+      check(!existsSync(path.join(ROOT, 'src/refresh/rooms/client')), 'C6 旧 client 目录已物理退役')
       closeSnapshotLibraries()
     }
 

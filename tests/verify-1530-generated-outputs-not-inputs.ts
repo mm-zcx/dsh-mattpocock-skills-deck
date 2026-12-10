@@ -1,45 +1,42 @@
-// tests/verify-1530-generated-outputs-not-inputs.ts —— 生成器写出的源码必须被判成派生文件、不算构建输入（#1530）
-// 门禁归属: scripts/lib/build-cache.mts
-// 门禁归属: scripts/build.mts
+// tests/verify-1530-generated-outputs-not-inputs.ts —— 生成器写出的源码必须带派生文件头且不入手动输入（#1530；阶段四适配 build-antigravity）
+// 门禁归属: scripts/build-antigravity.mts
 // 门禁归属: scripts/generate-time-config.mts
 // 门禁归属: scripts/generate-prompt-config.mts
 // 门禁归属: scripts/generate-locale-config.mts
 // 门禁归属: scripts/generate-md-format-config.mts
+// 门禁归属: scripts/generate-1586-capability-ledger.mts
 //
-// 要守的事（票 #1530 的根因）：构建会改自己的输入。
-// scripts/build.mts 先判构建缓存命中，再在构建中段依次 spawn 四个生成器（:1752 / :1758 / :1764 / :1772），
-// 由它们现场写出几份「生成源码」；这些文件又躺在 scripts/lib/build-cache.mts 的输入树（src/）里。
-// 其中 src/shared/time-config/values.d.ts 一直没有派生文件头，looksDerived() 认不出它，
-// listInputs() 就把生成物算成了输入：生成器一改写它，输入摘要当场与开工时对不上；
-// 构建最后 writeBuildCache() 用的却是被 memoInputFingerprint 记住的开工指纹（没有 reset），
-// 于是缓存里记下的是「生成器改写之前」的旧指纹，下一次构建才发现对不上、再写一次（#1530 的现象）。
-//
-// 修法是不让构建改自己的输入（不是把算指纹的时点往后挪）：每份生成物自带派生文件头，
-// looksDerived() 认得它，listInputs() 就把它排除——这也是 scripts/lib/build-cache.mts:71-79
-// 早就写下的约定。本门禁用三件断言钉住这条不变量：
-//   1. 下面的登记表与 scripts/build.mts 里真 spawn 的生成器一一对应：将来有人加生成器却漏登记，这里红；
-//   2. 每份生成物都不在 listInputs() 的清单里：这就是「构建不能改自己的输入」的直接写法；
-//   3. 每份生成物在盘上时 looksDerived() 为真：即文件头 300 字符里有 AUTO-GENERATED / 人手不改 / DO NOT EDIT。
-// 另外钉一条：scripts/ 下每个 generate-*.mts 都要么登记了产物、要么登记「不写源码」，新增生成器漏登记会红。
-//
-// 不测「writeBuildCache 写回前要不要重算指纹」：诊断时的对抗式复核
-// （research/1530-build-cache-stale-fingerprint-2026-10-26.md 第 7 节）没有采纳运行时重算——
-// 写回在编译之后，重算会把编译期间别的会话写进的新输入记进指纹，把安全的「记少」翻成危险的「记多」
-// （缓存声称产物是用更新的输入造的，于是该重建时跳过、留下过期产物）。只要输入在构建期间不变，
-// 开工时记住的指纹就一直是对的。
-//
-// 生成物不在盘上时现场生成一次（链上前面有构建，通常已经就位），做法与 tests/lib/prompt-data.ts 同款，
-// 这样全新检出单独跑本门禁也不是假绿。
+// 要守的事（票 #1530 的根因）：构建中段会调用生成器现场写出几份「生成源码」到 src/ 之下。
+// 若生成物缺少派生标记，工具链与人手容易把它当普通输入源码改写，导致下次构建覆盖或摘要漂移。
+// 本门禁钉住四件事（DSH scripts/build.mts 与 build-cache.mts 已随阶段四退役，改为对齐 build-antigravity.mts）：
+//   1. BUILD_PRODUCERS 登记表与 scripts/build-antigravity.mts 里真调用的生成器一一对应：新增生成器漏登记会红；
+//   2. 盘上所有 scripts/generate-*.mts 都必须登记（构建源码生成器 / 独立源码生成器 / 非源码生成器）；
+//   3. 每份生成物都能在盘上就位且满足生成器 --check；
+//   4. 每份生成物文件头 300 字符带派生标记（AUTO-GENERATED / 人手不改 / DO NOT EDIT），且除账本外不入 git 源码跟踪。
 //
 // 用法: node --import ./scripts/ts-hook.mts tests/verify-1530-generated-outputs-not-inputs.ts
 
 const fs = require('node:fs')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
-// 判据只从构建缓存那一处取：门禁不另抄一份「什么算派生文件」。
-const { listInputs, looksDerived } = require('../scripts/lib/build-cache.mts')
 
 const ROOT = path.resolve(__dirname, '..')
+const DERIVED_HEADER_RE = /AUTO-GENERATED|人手不改|DO NOT EDIT/
+
+function looksDerived(fileAbs: string): boolean {
+  try {
+    const fd = fs.openSync(fileAbs, 'r')
+    try {
+      const buf = Buffer.alloc(300)
+      const n = fs.readSync(fd, buf, 0, 300, 0)
+      return DERIVED_HEADER_RE.test(buf.toString('utf8', 0, n))
+    } finally {
+      fs.closeSync(fd)
+    }
+  } catch {
+    return false
+  }
+}
 
 let failed = false
 let total = 0
@@ -49,39 +46,41 @@ const check = (ok: boolean, msg: string, detail?: string): void => {
   if (!ok) failed = true
 }
 
-// ── 登记表：哪个生成器写出哪些源码。改生成器时同步这里（本文件第 1 节会拿它跟 build.mts 对） ──
+// ── 登记表：哪个生成器写出哪些源码。改生成器时同步这里（第 1 节会拿 BUILD_PRODUCERS 跟 build-antigravity.mts 对） ──
 interface Producer {
   script: string
   files: string[]
 }
-const PRODUCERS: Producer[] = [
+const BUILD_PRODUCERS: Producer[] = [
+  { script: 'scripts/generate-locale-config.mts', files: ['src/web/generated/locale-data.ts'] },
+  { script: 'scripts/generate-prompt-config.mts', files: ['src/web/generated/prompt-data.ts'] },
   { script: 'scripts/generate-time-config.mts', files: ['src/shared/time-config/src/values.ts', 'src/shared/time-config/values.d.ts'] },
-  { script: 'scripts/generate-prompt-config.mts', files: ['src/client/kernel/prompt-data.ts'] },
-  { script: 'scripts/generate-locale-config.mts', files: ['src/client/kernel/locale-data.ts'] },
   { script: 'scripts/generate-md-format-config.mts', files: ['src/tracker/rooms/markdown/format/generated.ts'] },
+]
+const STANDALONE_PRODUCERS: Producer[] = [
   { script: 'scripts/generate-1586-capability-ledger.mts', files: ['src/shared/version-control/src/capability-ledger.ts'] },
 ]
+const PRODUCERS: Producer[] = [...BUILD_PRODUCERS, ...STANDALONE_PRODUCERS]
 const GENERATED_FILES: string[] = PRODUCERS.flatMap((p: Producer) => p.files)
 
-console.log('生成器写出的源码不算构建输入（#1530）')
+console.log('生成器写出的源码带派生文件头且不入构建输入（#1530）')
 
-// ── 第 1 节：登记表与 build.mts 里真 spawn 的生成器一一对应 ──
-// 扫描写法钉的是构建里那条真实调用（resolve(ROOT, 'scripts', 'generate-xxx.mts')）。
-// 将来构建改了调用形态，这里会先报「认不出生成器调用」而不是静默变绿。
+// ── 第 1 节：BUILD_PRODUCERS 与 scripts/build-antigravity.mts 里调用的生成器一一对应 ──
 const spawned = new Set<string>()
 {
-  const buildText = fs.readFileSync(path.join(ROOT, 'scripts', 'build.mts'), 'utf8')
-  const re = /resolve\(ROOT,\s*'scripts',\s*'(generate-[a-z0-9-]+\.mts)'\)/g
+  const buildText = fs.readFileSync(path.join(ROOT, 'scripts', 'build-antigravity.mts'), 'utf8')
+  const re = /runNodeScript\(['"](scripts\/generate-[a-z0-9-]+\.mts)['"]\)/g
   let m: RegExpExecArray | null
-  while ((m = re.exec(buildText)) !== null) spawned.add('scripts/' + m[1])
+  while ((m = re.exec(buildText)) !== null) spawned.add(m[1])
 }
-check(spawned.size > 0, '在 scripts/build.mts 里认得出生成器调用（防止扫描规则失效后本门禁假绿）', '一条都没认到')
+check(spawned.size > 0, '在 scripts/build-antigravity.mts 里认得出生成器调用（防止扫描规则失效后本门禁假绿）', '一条都没认到')
+const buildRegisteredScripts = new Set<string>(BUILD_PRODUCERS.map((p: Producer) => p.script))
 const registeredScripts = new Set<string>(PRODUCERS.map((p: Producer) => p.script))
-for (const p of PRODUCERS) {
-  check(spawned.has(p.script), p.script + ' 确实由 scripts/build.mts 在构建中段调用', 'build.mts 的调用清单里没有它')
+for (const p of BUILD_PRODUCERS) {
+  check(spawned.has(p.script), p.script + ' 确实由 scripts/build-antigravity.mts 在构建第一步调用', 'build-antigravity.mts 的调用清单里没有它')
 }
 for (const script of Array.from(spawned)) {
-  check(registeredScripts.has(script), script + ' 写出的源码已登记在本门禁的清单里（新增生成器时要补登记）', '登记表里没有这个生成器')
+  check(buildRegisteredScripts.has(script), script + ' 写出的源码已登记在 BUILD_PRODUCERS 里（新增构建期生成器时要补登记）', '登记表里没有这个生成器')
 }
 
 // ── 第 2 节：生成物都在盘上；不在盘上时现场生成一次 ──
@@ -122,17 +121,22 @@ if (missingNow.length !== 0) {
   process.exit(1)
 }
 
-// ── 第 3 节：每份生成物都不在构建输入清单里 ──
-const inputs: string[] = listInputs(ROOT)
-check(inputs.length > 100, 'listInputs() 扫到了输入文件（清单不是空的）', '只扫到 ' + inputs.length + ' 份')
-const inputSet = new Set<string>(inputs)
-for (const rel of GENERATED_FILES) {
+// ── 第 3 节：生成器 --check 全部通过，且配置生成的 src/ 源码不入 git 跟踪 ──
+for (const p of PRODUCERS) {
+  const r: any = spawnSync(process.execPath, [path.join(ROOT, p.script), '--check'], { cwd: ROOT, encoding: 'utf8' })
   check(
-    !inputSet.has(rel),
-    rel + ' 不在构建输入清单里（生成物不算输入）',
-    '生成器会改写它；构建若把它当输入，输入摘要就会在构建中段变化，缓存写回的指纹跟着变旧',
+    r.status === 0,
+    p.script + ' --check 通过（生成物与真源一致）',
+    String(r.stderr || r.stdout || '').trim().split('\n')[0],
   )
 }
+const trackedOut = spawnSync('git', ['ls-files', ...BUILD_PRODUCERS.flatMap((p) => p.files)], { cwd: ROOT, encoding: 'utf8' })
+const trackedBuildGen = String(trackedOut.stdout || '').trim().split(/\r?\n/).filter(Boolean)
+check(
+  trackedOut.status === 0 && trackedBuildGen.length === 0,
+  '构建期生成物不入 git 源码跟踪（避免与 YAML 真源并存双写）',
+  trackedBuildGen.join('、'),
+)
 
 // ── 第 4 节：判据认得出这些生成物（派生文件头在文件最前面） ──
 for (const rel of GENERATED_FILES) {

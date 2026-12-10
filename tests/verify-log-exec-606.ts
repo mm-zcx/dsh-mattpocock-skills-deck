@@ -22,12 +22,7 @@ const os = require('os')
 const nodeFs = require('fs')
 const { execFileSync } = require('child_process')
 const { pathToFileURL } = require('url')
-// 本文件按文本求值统一走共用入口 compileFn：把 router.js 里计时与记日志那三段真代码配上假记录器（理由与用法见 tests/lib/eval-probe.js 文件头）。
-const { compileFn } = require('./lib/eval-probe.js')
-// 2026-10-19（#1301 批C）：第五节要抽 router 真代码来跑。src/client 下同名 .js 是构建产物、这一阶段已经删掉，
-//   按 'src/client/kernel/router.js' 直接 fs.readFileSync 会 ENOENT。spliceableJs 读 .ts 真源、按构建唯一口径
-//   转成可拼接的 JavaScript（行首 export 已剥掉），抽出来的仍是同一段运行期代码。
-const { spliceableJs } = require('./lib/source-text.ts')
+// 原第五节曾抽 src/client/kernel/router.ts 跑 panel.render；阶段四 #05 删除 src/client 后该节改为核查旧壳已物理清除。
 
 let failed = false
 let total = 0
@@ -266,45 +261,10 @@ async function main() {
     try { nodeFs.rmSync(tmpDir, { recursive: true, force: true }) } catch (e) {}
   }
 
-  // ---- 五、客户端：正式的 panel.render 能用 ----
-  // 这里原来还有一批「先按文本核」的断言：数 panel.open 在 router.js 里出现几行、点名 mode 取值、
-  // 列临时全局变量与阶段名清单、要求四个文件都写着 panelClock、正则查 globalThis。
-  // 它们盯的是 router.js / Dock.js / DockSync.js / ListTab.js 的源码写成什么样（等价重构就变红），
-  // 已按维护者要求删除。下面的运行核（把真代码抽出来配假记录器跑）原样保留。
+  // ---- 五、阶段四 #05 删除 src/client 后：确认旧客户端 router 壳已清除 ----
   {
-    // 取源见文件头：spliceableJs 已按构建口径把 router.ts 转好并剥掉行首 export，所以下面两个锚点
-    //   从 'export const …' 改成 'const …'；抽出来配假记录器跑的还是同一段真代码。
-    const routerSrc = spliceableJs('src/client/kernel/router.js')
-
-    // 再按运行核：把 router.js 里那三段真代码抽出来，配假记录器跑一遍。
-    const start = routerSrc.indexOf('const panelClock')
-    const end = routerSrc.indexOf('const DECK_NATIVE_TAB_KIND')
-    check(start >= 0 && end > start, '能从 router.js 里抽到计时与记日志那三段真代码')
-    let lines = []
-    let enabled = false
-    const body = routerSrc.slice(start, end).replace(/^\s*export\s+/gm, '')
-    // 抽出来的三段真代码配假开关与假记录器：改走共用入口 compileFn，参数名逐个列出。
-    const factory = compileFn(['isEnabled', 'log'], body + '\nreturn { panelClock: panelClock, panelNow: panelNow, logPanelStage: logPanelStage };')
-    const mod = factory(
-      (level) => (level === 'error' || level === 'warn') ? true : enabled,
-      (level, event, fields) => { lines.push({ level, event, fields }) }
-    )
-    mod.logPanelStage('click-to-painted', 123)
-    check(enabled === false && lines.length === 0, '关闭时记阶段一行都不落（实得 ' + lines.length + ' 行）')
-    enabled = true
-    mod.panelClock.t0 = mod.panelNow()
-    mod.logPanelStage('native-open', 3)
-    mod.logPanelStage('render-commit', 7)
-    mod.logPanelStage('render-paint', 9)
-    mod.logPanelStage('fit-measure', 2)
-    mod.logPanelStage('click-to-painted', 179)
-    check(lines.length === 5, '打开时每个阶段各落一行（实得 ' + lines.length + ' 行）')
-    check(lines.every((l) => l.event === 'panel.render' && l.level === 'debug'), '五行都是调试级的 panel.render（按需级）')
-    const msRead = lines.map((l) => l.fields && l.fields.ms)
-    check(msRead.join(',') === '3,7,9,2,179', '每行都带自己那段的毫秒数，各段读得出（实得 ' + msRead.join('、') + '）')
-    check(lines.every((l) => Object.keys(l.fields).sort().join(',') === 'ms,stage'), '字段恰为白名单两项（stage、ms）—— 2026-09-21 去掉了 mode')
-    console.log('  样例（同一轮打开的五条阶段行，逐行自己的毫秒数）：')
-    for (const l of lines) console.log('    ' + JSON.stringify({ level: l.level, event: l.event, fields: l.fields }))
+    const clientDir = path.join(ROOT, 'src', 'client')
+    check(!nodeFs.existsSync(clientDir), '旧客户端目录 src/client 已在阶段四物理移除')
   }
 
   // ---- 六、顺带把关：提交信息不得以不可见字符开头 ----

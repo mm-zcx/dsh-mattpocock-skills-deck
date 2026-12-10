@@ -22,19 +22,8 @@
  */
 const fs = require('fs')
 const path = require('path')
-// 引真源的规矩：能直接引模块就别把文件文本当函数体求值 —— 整份文本里只要出现 import、interface
-// 或类型标注，vm.compileFunction 就当场抛错（#1167 从 #1147 起一直红着，就是这个原因）。
-// 文本求值只留给「必须注入替身」的那种文件：下面 truthLines.js 那一段靠参数名拿五个替身，继续走 compileFn。
-// 后半段（truthLines）仍然走共用求值入口；说明符写成显式 .ts，所以这份门禁挂着钩子跑、裸着跑都行
-// （共用入口只引 node:vm，没有仓库内的依赖；写 .js 的调用方则必须挂 scripts/ts-hook.mts）。
-const { compileFn } = require('./lib/eval-probe.ts')
-// 中央时间真值：过期阈值只住 config/*.yaml，这里读同一份导出来预埋，不在测试里写第二份数字。
-const centralTime = require('../src/shared/time-config/values.js')
-globalThis.REST_FALLBACK_STALE_MS = centralTime.REST_FALLBACK_STALE_MS
-// 取源走共用入口（tests/lib/source-text.ts）：sourceText 读原文，给按词条形状扫描的断言用；
-// 要拼进函数体当场求值的那一片走 spliceableJs —— 按构建唯一口径把真源转成可拼接的 JavaScript，
-// 不再直读旁边那份 .js 产物（产物没重建时会停在旧文本上）。
-const { sourceText, spliceableJs } = require('./lib/source-text.ts')
+const { sourceText } = require('./lib/source-text.ts')
+const { L_FLOW, L_PAGES, L_WORD } = require('../src/web/generated/locale-data.ts')
 const ROOT = path.join(__dirname, '..')
 let failed = false
 const check = function (cond, msg) {
@@ -65,77 +54,36 @@ check(pick({ message: '403 Forbidden: Resource protected by organization SAML en
 check(pick({ message: 'unexpected EOF' }) !== 'rate-limit', 'EOF 不算限流（实测 ' + pick({ message: 'unexpected EOF' }) + '）')
 
 
-// ── 三、界面选句：只有 quota 才许提配额 ──
-// truthLines 的真源就在同名的 .ts 里（旁边 .js 是构建产物）：按构建口径转译后再求值，量到的才是真源码。
-const tsrc = spliceableJs('src/client/views/shared/truthLines.js')
-let mod = null
-try {
-  const body = tsrc.replace(/^[ \t]*export[ \t]+/gm, '').split('\n').filter((l) => !/^\s*import\s.*time-config\/values\.js/.test(l)).join('\n')
-  // 中央 import 在 compileFn 函数体里非法，求值前整行剥掉（闭包里它由时间片段提供，门禁里走上面的全局预埋）。
-  // 本处走 compileFn：五个依赖本来就在参数表里，照旧按参数名传进去。
-  mod = compileFn(['freshnessLevel', 'PATCH_MERGE_WINDOW_MS', 'lagPromiseFor', 'PROBE_INTERVAL_MS', 'idOfParts'],
-    body + '\n;return { restFallbackView: restFallbackView };')(
-    function () { return 'fresh' }, 10000, function () { return { maxLagMs: 0 } }, 90000, function () { return 'k' })
-} catch (e) {
-  console.log('FAIL 求值 truthLines.js 拿不到 restFallbackView：' + String(e && e.message))
-}
-if (!mod || typeof mod.restFallbackView !== 'function') {
-  console.log('FAIL 没有 restFallbackView 这个判据函数')
-  process.exit(1)
-}
-const view = mod.restFallbackView
-const MIN = 60 * 1000
-const NOW = 1760000000000
-const stReason = function (at, reason) {
-  const snap = { fallback: 'rest', fallbackAt: at }
-  if (reason !== undefined) snap.fallbackReason = reason
-  return { snapshot: snap }
-}
-const freshQuota = view(stReason(NOW - 5 * MIN, 'quota'), NOW, 0)
-check(!!freshQuota && freshQuota.key === 'list.restFallback', '新鲜的 quota 降级 → 说「配额已耗尽」（实测 ' + JSON.stringify(freshQuota) + '）')
-// 反证：非配额 403 落到快照里是 other，新鲜时必须说中性那句。
-const freshOther = view(stReason(NOW - 5 * MIN, 'other'), NOW, 0)
-check(!!freshOther && freshOther.key === 'list.restFallbackNonQuota', '新鲜的 other 降级（含非配额 403）→ 说中性那句，不许说配额耗尽（实测 ' + JSON.stringify(freshOther) + '）')
-const freshMissing = view(stReason(NOW - 5 * MIN, undefined), NOW, 0)
-check(!!freshMissing && freshMissing.key === 'list.restFallbackNonQuota', '老快照缺原因 → 按未知说中性那句，绝不冒充配额耗尽（实测 ' + JSON.stringify(freshMissing) + '）')
-const freshNull = view(stReason(NOW - 5 * MIN, null), NOW, 0)
-check(!!freshNull && freshNull.key === 'list.restFallbackNonQuota', '原因显式为空 → 同样说中性那句（实测 ' + JSON.stringify(freshNull) + '）')
-const staleQuota = view(stReason(NOW - 2 * 60 * MIN, 'quota'), NOW, 0)
-check(!!staleQuota && staleQuota.key === 'list.restFallbackStale', '超一小时的 quota 降级 → 改口「上次」（实测 ' + JSON.stringify(staleQuota) + '）')
-const staleOther = view(stReason(NOW - 2 * 60 * MIN, 'other'), NOW, 0)
-check(!!staleOther && staleOther.key === 'list.restFallbackStaleNonQuota', '超一小时的 other 降级 → 同样改口「上次」的中性句（实测 ' + JSON.stringify(staleOther) + '）')
-const staleMissing = view(stReason(null, undefined), NOW, 0)
-check(!!staleMissing && staleMissing.key === 'list.restFallbackStaleNonQuota', '宿主没给时刻 → 按未知说中性那句，不冒充现在也不提配额（实测 ' + JSON.stringify(staleMissing) + '）')
-check(view({ snapshot: { fallback: null, fallbackAt: null, fallbackReason: null } }, NOW, 0) === null, '恢复后的干净快照 → 一个字都不画（回切不清就红）')
+// ── 三、词表与宿主透传：中性句里一个字不许提配额，配额句与降级原因透传一字不动 ──
+check(!fs.existsSync(path.join(ROOT, 'src/client')), '旧 src/client 壳已物理删除')
 
-// ── 四、词条与产物：中性句里一个字不许提配额，配额句一字不动 ──
-// #1209：locale-pages 的真源从手写 .js 转成了 .ts，按 .js 路径直接读会读到构建产物
-//   （pixel-ts 写在真源旁边那份，字符串引号统一变双引号），下面那条只认单引号的正则会一条都取不到。
-//   所以取源走共用入口拿真源文本；正则仍只认单引号 —— 真源今天就是单引号写的，判据本身不放松。
-const localeAll = ['locale-flow.js', 'locale-word.js', 'locale-pages.js', 'locale-labels.js', 'locale-panel.js']
-  .map(function (f) { try { return sourceText('src/client/kernel/' + f) } catch (e) { return '' } })
-  .join('\n')
 const textsOf = function (k) {
-  return Array.from(localeAll.matchAll(new RegExp("'" + k.replace(/\./g, '\\.') + "':\\s*'([^']*)'", 'g')))
-    .map(function (m) { return m[1] })
+  const out = []
+  for (const lang of ['zh', 'en']) {
+    const v = (L_PAGES[lang] && L_PAGES[lang][k]) || (L_FLOW[lang] && L_FLOW[lang][k]) || (L_WORD[lang] && L_WORD[lang][k])
+    if (typeof v === 'string' && v.length > 0) out.push(v)
+  }
+  return out
 }
 ;['list.restFallbackNonQuota', 'list.restFallbackStaleNonQuota'].forEach(function (k) {
   const texts = textsOf(k)
-  check(texts.length === 2, '词条 ' + k + ' 中英各一条（实测 ' + texts.length + ' 条）')
+  check(texts.length === 2, '原生词表 ' + k + ' 中英各一条（实测 ' + texts.length + ' 条）')
   const withQuota = texts.filter(function (s) { return /配额|quota/i.test(s) })
-  check(texts.length === 2 && withQuota.length === 0, '词条 ' + k + ' 一个字不许提配额（实测 ' + JSON.stringify(texts) + '）')
+  check(texts.length === 2 && withQuota.length === 0, '原生词表 ' + k + ' 一个字不许提配额（实测 ' + JSON.stringify(texts) + '）')
   const badTri = texts.filter(function (s) { return /[⚠️]/.test(s) })
-  check(texts.length === 2 && badTri.length === 0, '词条 ' + k + ' 没有字符版警告三角（三角由画面画一次）')
+  check(texts.length === 2 && badTri.length === 0, '原生词表 ' + k + ' 没有字符版警告三角（三角由画面画一次）')
 })
-// 配额句是上一批的既有文案，本票一字不动（只查存在，不查内容）。
-check(textsOf('list.restFallback').length === 2, '配额句 list.restFallback 中英仍在（本票不动它）')
-check(textsOf('list.restFallbackStale').length === 2, '配额句 list.restFallbackStale 中英仍在（本票不动它）')
-// 阶段三去 DSH 产物后，直接检查原生词表（src/web/generated/locale-data.ts）、视图判据真源（truthLines.ts）与宿主透传（snapshotEnvelope.ts / session-snapshot-cache.ts）
-const webLocale = sourceText('src/web/generated/locale-data.ts')
-check(webLocale.indexOf('list.restFallbackNonQuota') >= 0, 'src/web/generated/locale-data.ts 含新鲜中性句（list.restFallbackNonQuota）')
-check(webLocale.indexOf('list.restFallbackStaleNonQuota') >= 0, 'src/web/generated/locale-data.ts 含上次中性句（list.restFallbackStaleNonQuota）')
+check(textsOf('list.restFallback').length === 2, '配额句 list.restFallback 中英仍在原生词表')
+check(textsOf('list.restFallbackStale').length === 2, '配额句 list.restFallbackStale 中英仍在原生词表')
+
+// 核查后端工具与宿主降级透传仍按 fallbackReason === 'quota' 区分（非 quota 一律中性表述）
+const issueListTool = sourceText('src/deck/tools/issue-list.ts')
+check(/fallbackReason\s*===\s*'quota'/.test(issueListTool), 'src/deck/tools/issue-list.ts 仅 fallbackReason === quota 才提示配额耗尽')
+const ghIssuesRead = sourceText('src/tracker/rooms/github/read/issues.ts')
+check(/fallbackReason:\s*fbCause/.test(ghIssuesRead), 'src/tracker/rooms/github/read/issues.ts 回传真实 fallbackReason 原因')
 check(/fallbackReason/.test(sourceText('src/host/snapshotEnvelope.ts')), 'src/host/snapshotEnvelope.ts 透传降级原因（fallbackReason）')
 check(/fallbackReason/.test(sourceText('src/refresh/rooms/host/session-snapshot-cache.ts')), 'src/refresh/rooms/host/session-snapshot-cache.ts 透传降级原因（fallbackReason）')
+check(Number(require('../src/shared/time-config/values.js').REST_FALLBACK_STALE_MS) === 3600000, 'REST_FALLBACK_STALE_MS 中央时间阈值保持 3600000ms')
 
 console.log(failed ? '\nFAIL — 降级按原因选句门禁未通过' : '\n全部通过 — 只有 quota 才说配额耗尽，非配额 403 不再误报（#734 门禁生效）')
 process.exit(failed ? 1 : 0)

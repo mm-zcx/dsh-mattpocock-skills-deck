@@ -15,8 +15,9 @@ const files = process.argv.slice(2)
 const targets = files.length
   ? files
   : [
-      'src/client/statusbar/bannerChain.ts',
-      'src/client/kernel/slotRenderer-modal-view.ts',
+      'src/shared/tracker/guide-steps.ts',
+      'src/web/features/checks/checks-model.ts',
+      'src/web/features/checks/CheckChainSection.tsx',
       'src/refresh/rooms/host/gh-execution.ts',
       'src/refresh/rooms/host/git-execution.ts',
       'src/tracker/contract/index.ts',
@@ -35,8 +36,8 @@ const GH_INSTALL_MARKERS = ['确认 gh 安装状态', 'DSH_GH_PATH', '/wizard �
 function check(file) {
   const src = fs.readFileSync(file, 'utf8')
   const problems = []
-  const isClientBanner = /bannerChain\.ts$/.test(file)
-  const isClientModal = /slotRenderer-modal-view\.ts$/.test(file)
+  const isGuideSteps = /guide-steps\.ts$/.test(file)
+  const isWebChecks = /features[\\/]checks[\\/]/.test(file)
   const isGhExec = /gh-execution\.ts$/.test(file)
   const isGitExec = /git-execution\.ts$/.test(file)
   // 2026-10-17 先修：原来还有 isContract（钉「PreflightResult 缺 prompt 字段」）与 isPreflight
@@ -55,17 +56,16 @@ function check(file) {
   if (isGitExec) {
     if (!/resetGhCache/.test(src)) problems.push("Host: 缺 resetGhCache")
   }
-  if (isClientBanner) {
-    if (!src.includes("guideBannerStep")) problems.push("UI: 状态栏横幅没按首开引导链清单取（缺 guideBannerStep）")
-    if (src.includes("ghCliBad")) problems.push("UI: 又出现手写优先级读数 ghCliBad（横幅应读共享清单）")
-    if (src.includes("ghcliFallback")) problems.push("UI: 仍有 banner.ghcliFallback（副按钮已移除）")
-    if (src.includes('"installGh"') || src.includes("'installGh'")) problems.push("UI: 仍有 installGh（应由后端提供）")
+  if (isGuideSteps) {
+    if (!src.includes("installCli") || !src.includes("'cliInstall'")) problems.push("Shared: guide-steps 缺 installCli -> cliInstall 提示词键声明")
+    if (src.includes("ghCliBad")) problems.push("Shared: 又出现旧 ghCliBad 逻辑")
+    if (src.includes("ghcliFallback")) problems.push("Shared: 仍有 banner.ghcliFallback（副按钮已移除）")
+    if (src.includes('"installGh"') || src.includes("'installGh'")) problems.push("Shared: 仍有 installGh（应由后端提供）")
   }
-  if (isClientModal) {
-    if (src.includes("promptText('installGh')") || src.includes('promptText("installGh")')) problems.push("UI: 仍有 promptText('installGh')")
-    const ghInstallOpenUrl = (src.match(/openUrl\('https:\/\/cli\.github\.com\/'\)/g) || []).length
-    if (ghInstallOpenUrl > 0) problems.push("UI: 仍有 openUrl('https://cli.github.com/') 副按钮（应移除） - found " + ghInstallOpenUrl)
-    if (src.indexOf("'cliInstall'") < 0 && src.indexOf('"cliInstall"') < 0) problems.push("UI: 弹窗源码没有 cliInstall 这个提示词键")
+  if (isWebChecks) {
+    if (src.includes("'installGh'") || src.includes('"installGh"')) problems.push("UI: 仍有 installGh")
+    const ghInstallOpenUrl = (src.match(/cli\.github\.com/g) || []).length
+    if (ghInstallOpenUrl > 0) problems.push("UI: 仍有 cli.github.com 外链副按钮（应移除） - found " + ghInstallOpenUrl)
   }
 
   // 2026-10-17 先修：路径判据从旧的 backends/<id>/index.js 改成今天的 src/tracker/rooms/github/room/index.ts
@@ -80,6 +80,7 @@ function check(file) {
 }
 
 console.log('#195 修复契约（#663/#1621 改写后：缺 gh 的指引住在后端声明里 + 老契约里仍成立的部分）')
+if (fs.existsSync('src/client')) { console.log('  FAIL 旧 src/client 目录仍存在'); failed = true } else console.log('  PASS 旧 src/client 目录已物理删除')
 targets.forEach(check)
 if (failed) { console.log('\n存在失败'); process.exit(1) }
 console.log('\n全部通过')

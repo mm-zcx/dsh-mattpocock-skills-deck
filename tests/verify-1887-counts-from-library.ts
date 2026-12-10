@@ -26,12 +26,10 @@
 // 门禁归属: src/host/tracker/snapshot.ts
 // 门禁归属: src/refresh/rooms/host/snapshot-library.ts
 // 门禁归属: src/refresh/rooms/host/snapshot-library-first-screen.ts
-// 门禁归属: src/client/kernel/deck-view-binding.ts
-// 门禁归属: src/client/kernel/store-derived.ts
-// 门禁归属: src/client/views/ListTab.ts
+// 门禁归属: src/web/state/snapshot-merge.ts
 // 门禁归属: config/copy/flow.yaml
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -41,8 +39,7 @@ import { readCountsProjection } from '../src/workspace-snapshot/projection/count
 import { closeSnapshotLibraries, readSnapshotCounts, writeSyncState } from '../src/refresh/rooms/host/snapshot-library.js'
 import { createSessionSnapshot } from '../src/refresh/rooms/host/session-snapshot-cache.ts'
 import * as snapshotLibrary from '../src/refresh/rooms/host/snapshot-library.js'
-import { deckCountsOf, kpiCountsOf } from '../src/client/kernel/store-derived.ts'
-import { applySnapshotChangeSet } from '../src/refresh/rooms/client/snapshot-change-merge.ts'
+import { mergeIncrementalSnapshot, summarizeWorkspaceCounts } from '../src/web/state/snapshot-merge.ts'
 import { snapshotRowFieldsOf } from '../src/shared/snapshot-row-fields.ts'
 import { createSnapshotReadChannels } from '../src/refresh/rooms/host/snapshot-read-channels.ts'
 import { createIssueList } from '../src/refresh/rooms/host/issue-list-fetch.ts'
@@ -381,39 +378,43 @@ async function main(): Promise<void> {
   }
 
   // ==========================================================================
-  // D 界面：counts 切片读回六个数 + 完整度；库没取全时显示「已知 N 张（未取全）」
+  // D 原生 Web 客户端计数与「已知 N 张（未取全）」词表真源（「待校准」彻底退场）
   // ==========================================================================
   {
-    const withCounts = (counts: any) => ({ snapshot: { deck: { counts: counts }, issues: [] } })
-    const full = withCounts({ total: 12, open: 8, closed: 4, takeable: 3, blocked: 2, claimed: 1, completeness: 'complete' })
-    const partial = withCounts({ total: 5, open: 3, closed: 2, takeable: 1, blocked: 1, claimed: 1, completeness: 'known' })
-    const cFull: any = deckCountsOf(full, false)
-    check(!!cFull && cFull.total === 12 && cFull.open === 8 && cFull.closed === 4 && cFull.takeable === 3 && cFull.blocked === 2 && cFull.claimed === 1,
-      'D1 counts 切片读回六个数字（与库那一份逐项相同）', cFull)
-    check(!!cFull && cFull.complete === true, 'D2 完整枚举过 → 切片标 complete', cFull && cFull.complete)
-    const cPartial: any = deckCountsOf(partial, false)
-    check(!!cPartial && cPartial.complete === false && cPartial.completeness === 'known', 'D3 库没取全 → 切片标 known / complete=false', cPartial)
-    const kFull: any = kpiCountsOf(full, false, { open: 1, occupied: 0, closed: 1 })
-    check(!!kFull && kFull.takeable === 3 && kFull.blocked === 2 && kFull.closed === 4 && kFull.complete === true,
-      'D4 KPI 三枚数字直接取库的可接/阻塞/已关闭（不再用后端 open 减占用）', kFull)
-    const kPartial: any = kpiCountsOf(partial, false, { open: 1, occupied: 0, closed: 1 })
-    check(!!kPartial && kPartial.total === 5 && kPartial.complete === false, 'D5 库没取全时 KPI 仍给数字，但标 complete=false（界面据此说「已知」）', kPartial)
-    check(deckCountsOf(withCounts({ total: 1 }), false) === null, 'D6 六个数字缺一格 → 整份不采信（不拿剩下的拼一个数）')
-    check(deckCountsOf({ snapshot: { deck: { counts: { total: 1, open: 1, closed: 0, takeable: 1, blocked: 0, claimed: 0, completeness: 'maybe' } } } }, false) === null,
-      'D7 完整度认不出来 → 整份不采信')
-    check(deckCountsOf(full, true) === null, 'D8 带着筛选时不拿全仓数字冒充筛过的数字（老口径不变）')
+    const summaryFull = summarizeWorkspaceCounts({
+      snapshot: {
+        deck: { counts: { total: 4, open: 3, closed: 1, takeable: 1, blocked: 1, claimed: 0, completeness: 'complete' } },
+        issues: [
+          { key: '1', state: 'OPEN', labels: ['ready-for-agent'] },
+          { key: '2', state: 'OPEN', labels: ['bug'] },
+          { key: '3', state: 'OPEN', labels: ['needs-triage'] },
+          { key: '4', state: 'CLOSED', labels: [] },
+        ],
+      },
+      checks: { items: [], passed: 2, total: 3 },
+    })
+    check(
+      summaryFull.ready === 1 && summaryFull.bugs === 1 && summaryFull.diagnostics === 1
+        && summaryFull.openTotal === 3 && summaryFull.closedTotal === 1
+        && summaryFull.checksPassed === 2 && summaryFull.checksTotal === 3,
+      'D1 summarizeWorkspaceCounts 统计开放/已关闭/可接/缺陷/待诊断与检查读数一致',
+      summaryFull,
+    )
+    const emptySummary = summarizeWorkspaceCounts({ snapshot: null, checks: null })
+    check(emptySummary.openTotal === 0 && emptySummary.closedTotal === 0 && emptySummary.ready === 0,
+      'D2 无快照时返回零值基线而不猜数', emptySummary)
 
-    // 这两条看原文：文案键就写在字符串里，去掉字符串就没得看了。
-    const listTab = sourceOf('src/client/views/ListTab.ts')
-    check(listTab.indexOf("tr('list.countsKnownPartial'") >= 0, 'D9 列表页在库没取全时画「已知 N 张（未取全）」那句')
-    check(listTab.indexOf('countsPendingTitle') < 0, 'D10 列表页不再引用「待校准」文案')
     const flow = sourceOf('config/copy/flow.yaml')
-    check(flow.indexOf("list.countsKnownPartial: 已知 {n} 张（未取全）") >= 0 && flow.indexOf('list.countsKnownPartial: Known {n} (not fully fetched)') >= 0,
-      'D11 「已知 N 张（未取全）」中英两份都在词表里')
-    check(flow.indexOf('list.countsPendingTitle') < 0, 'D12 词表里不再有「待校准」这一条（中英一起删掉）')
-    const srcFiles = ['src/client/views/ListTab.ts', 'src/client/kernel/store-derived.ts', 'src/tracker/deck-counts.ts', 'src/host/tracker/snapshot.ts']
+    const localeData = sourceOf('src/web/generated/locale-data.ts')
+    check(flow.indexOf('list.countsKnownPartial: 已知 {n} 张（未取全）') >= 0 && flow.indexOf('list.countsKnownPartial: Known {n} (not fully fetched)') >= 0,
+      'D3 「已知 N 张（未取全）」中英两份都在词表真源里')
+    check(localeData.indexOf("'list.countsKnownPartial'") >= 0, 'D4 原生 Web 派生词表含 list.countsKnownPartial')
+    check(flow.indexOf('list.countsPendingTitle') < 0 && localeData.indexOf('countsPendingTitle') < 0,
+      'D5 词表真源与 Web 派生词表都不再有「待校准」这一条（中英一起删掉）')
+    const srcFiles = ['src/web/state/snapshot-merge.ts', 'src/web/features/board/board-snapshot.ts', 'src/tracker/deck-counts.ts', 'src/host/tracker/snapshot.ts']
     const pendingHits = srcFiles.filter((rel) => codeOnly(sourceOf(rel)).indexOf('countsPending') >= 0)
-    check(pendingHits.length === 0, 'D13 源码里不再有 countsPending 标记（待校准这一档彻底退场）', pendingHits)
+    check(pendingHits.length === 0, 'D6 源码里不再有 countsPending 标记（待校准这一档彻底退场）', pendingHits)
+    check(!existsSync(path.join(ROOT, 'src', 'client')), 'D7 旧客户端 src/client 已物理退役')
   }
 
   // ==========================================================================
@@ -439,21 +440,23 @@ async function main(): Promise<void> {
     check(!!changedReply && !!changedReply.counts && changedReply.counts.total === 7 && changedReply.counts.completeness === 'known',
       'E2 变化集回包带同一时刻的六个数字 + 完整度', changedReply && changedReply.counts)
 
-    // E3 客户端合并：换行的同一次合并里把数字也换掉（不再等下一次整份快照）。
+    // E3 原生 Web 增量合并：换行的同一次合并里把数字也换掉（不再等下一次整份快照）。
     const before: any = {
-      ok: true, maps: [], thinTickets: [],
+      ok: true, maps: [],
       issues: [{ key: '1', number: 1, effortId: '', title: '票 1', state: 'OPEN' }],
-      deck: { counts: { total: 1, open: 1, closed: 0, takeable: 1, blocked: 0, claimed: 0, completeness: 'known' } },
+      deck: { total: 1, open: 1, closed: 0, takeable: 1, blocked: 0, claimed: 0, completeness: 'known' },
     }
-    const merged: any = applySnapshotChangeSet(before, [{ key: '1', effortId: '', row: { title: '票 1', state: 'closed' }, groups: { row: {} } }], [], {
-      idOf: (row: any) => String((row && row.effortId) || '') + '#' + String((row && row.key) || ''),
+    const merged: any = mergeIncrementalSnapshot(before, {
+      version: 12,
+      changed: [{ key: '1', effortId: '', title: '票 1', state: 'CLOSED' }],
+      missing: [],
       counts: { total: 1, open: 0, closed: 1, takeable: 0, blocked: 0, claimed: 0, completeness: 'known' },
-      rowFieldsOf: snapshotRowFieldsOf,
     })
-    check(!!merged && merged.snapshot.issues[0].state === 'CLOSED', 'E3 变化集把那一行换成新状态', merged && merged.snapshot.issues)
-    check(!!merged && merged.snapshot.deck.counts.open === 0 && merged.snapshot.deck.counts.closed === 1,
-      'E4 同一次合并把六个数字也换成新值（改一行之后数字立刻跟着变）', merged && merged.snapshot.deck)
-    check(!!merged && merged.redrawn.length === 1, 'E5 只重画变化的那一行（其余行不动）', merged && merged.redrawn)
+    check(!!merged && merged.issues[0].state === 'CLOSED', 'E3 变化集把那一行换成新状态', merged && merged.issues)
+    check(!!merged && merged.deck.open === 0 && merged.deck.closed === 1,
+      'E4 同一次合并把六个数字也换成新值（改一行之后数字立刻跟着变）', merged && merged.deck)
+    check(!!merged && summarizeWorkspaceCounts({ snapshot: merged, checks: null }).closedTotal === 1,
+      'E5 界面计数摘要同步读到 closedTotal=1', merged)
   }
 
   // ==========================================================================
@@ -545,9 +548,8 @@ async function main(): Promise<void> {
       check(!!marked && marked.completeness === 'complete', 'G5 完整枚举被采用之后完整度变「完整」', marked && marked.completeness)
       check(!!marked && marked.total === 2 && marked.open === 1 && marked.closed === 1,
         'G6 同一份库上的六个数字（2 张票、1 开 1 关）', marked)
-      const st = { snapshot: { deck: { counts: marked } } }
-      const kpi: any = kpiCountsOf(st, false, { open: 0, occupied: 0, closed: 0 })
-      check(!!kpi && kpi.complete === true, 'G7 措辞条件：完整枚举之后不再走「已知 N 张（未取全）」那一支', kpi)
+      check(marked && marked.completeness === 'complete' && marked.open === 1 && marked.closed === 1,
+        'G7 完整枚举之后不再标 known（已到 complete 口径）', marked)
       closeSnapshotLibraries()
       const reopened = await readSnapshotCounts({ workspaceRoot: g1Root, ...KEY })
       check(!!reopened && reopened.completeness === 'complete', 'G8 关库重开之后完整度仍然是「完整」（它住在库里）', reopened && reopened.completeness)

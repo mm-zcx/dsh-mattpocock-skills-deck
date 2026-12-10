@@ -25,14 +25,11 @@
 // 门禁归属: src/workspace-snapshot/runtime/open.ts
 // 门禁归属: src/refresh/rooms/host/snapshot-library.ts
 // 门禁归属: src/refresh/rooms/host/snapshot-read-channels.ts
-// 门禁归属: src/client/kernel/deck-container-detail.ts
-// 门禁归属: src/client/kernel/deck-map-detail.ts
-// 门禁归属: src/client/kernel/deck-view-model.ts
-// 门禁归属: src/client/kernel/deck-view-binding.ts
-// 门禁归属: src/client/views/mapDetailV2/view/MapDetailV2Page.ts
-// 门禁归属: src/host/index.ts
+// 门禁归属: src/server/services/tickets-service.ts
+// 门禁归属: src/server/assembly.ts
+// 门禁归属: src/web/features/map-v2/index.tsx
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -269,188 +266,55 @@ async function main(): Promise<void> {
       'D5 如果把子票并进首屏，体积会从 ' + firstScreenBytes + ' 涨到 ' + mergedBytes + ' 字节（+' + (mergedBytes - firstScreenBytes) + '）；本票选择不并')
 
     // ==================================================================
-    // C 客户端：视图模型的命令触发一次容器级读取，视图只读切片
+    // C/E 原生 Sidecar `/api/v1/tickets.mapDetail` 与 Web Map V2 接通容器级投影
+    // （旧 DSH src/client 与 src/host/index.ts 已物理退役）
     // ==================================================================
-    const dash = await import('../src/client/kernel/deck-view-model.ts')
-    const mapDetail: any = await import('../src/client/kernel/deck-map-detail.ts')
-    const containerKernel: any = await import('../src/client/kernel/deck-container-detail.ts')
-    const identity: any = await import('../src/tracker/kernel/identity-keys.ts')
-    const storeDerived: any = await import('../src/client/kernel/store-derived.ts')
-    ;(globalThis as any).idOf = identity.idOf
-    ;(globalThis as any).idOfParts = identity.idOfParts
-    ;(globalThis as any).effortOf = identity.effortOf
-    ;(globalThis as any).refKeyOf = identity.refKeyOf
-    ;(globalThis as any).findMapByIdentity = storeDerived.findMapByIdentity
-    ;(globalThis as any).createDeckView = dash.createDeckView
-    ;(globalThis as any).deckFiltersOf = dash.deckFiltersOf
-    ;(globalThis as any).deckReadingOf = dash.deckReadingOf
-    ;(globalThis as any).deckMapDetailOf = mapDetail.deckMapDetailOf
-    ;(globalThis as any).deckContainerDetailOfStore = containerKernel.deckContainerDetailOfStore
-    ;(globalThis as any).containerProjectionLoadOf = containerKernel.containerProjectionLoadOf
-    ;(globalThis as any).log = function (): void {}
-    ;(globalThis as any).emit = function (): void {}
-    ;(globalThis as any).dswsLogHash = function (s: any): string { return String(s) }
-    ;(globalThis as any).dswsLogTrunc = function (s: any): string { return String(s) }
-    // 独立 import 本文件时闭包里没有 api-io 的那个出口；这一档只验取数流与切片，失败形态给一个同形的假。
-    ;(globalThis as any).dswsNormalizeError = function (input: any, fallback: any): any {
-      const o = (input && typeof input === 'object') ? input : null
-      const text = o ? String(o.error || o.message || '') : String(input || '')
-      return { kind: (o && o.kind) || 'network', message: text || String(fallback || ''), raw: text }
-    }
-    ;(globalThis as any).wsKeyOf = function (k: any): string { return String(k || '') }
+    const { createTicketsService } = await import('../src/server/services/tickets-service.ts')
+    const ticketsSvc = createTicketsService({
+      registry: { resolveWorkspace: async () => rootB },
+      checks: { markChainWrite: () => {} },
+      snapshotOps: {
+        handleContainerProjection: async (args: any) => phone.handleContainerProjection(args),
+      },
+      deckTools: { exec: async () => ({ status: 'error', error: { message: 'not-needed-in-projection' } }) },
+      ticketOps: {},
+    } as any)
 
-    const binding: any = await import('../src/client/kernel/deck-view-binding.ts')
+    const svcRes = await ticketsSvc.mapDetail({ cwd: rootB, key: '700', mode: 'projection' })
+    check(
+      svcRes.ok === true
+        && svcRes.data.feedMeta.source === 'projection'
+        && Array.isArray(svcRes.data.children)
+        && svcRes.data.children.length === 3,
+      'C1 Sidecar tickets.mapDetail(mode=projection) 从快照库一次交出已关闭容器全部 3 张子票',
+      svcRes.ok ? { source: svcRes.data.feedMeta.source, count: svcRes.data.children.length } : svcRes.error,
+    )
 
-    const phoneCalls: any[] = []
-    const makeHost = function (): any {
-      return { call: function (method: string, args: any): any {
-        phoneCalls.push({ method: method, args: args })
-        if (method !== 'wf.containerProjection') return Promise.resolve({ ok: false, error: '不该发这条电话' })
-        return Promise.resolve(reply)
-      } }
-    }
-    let host = makeHost()
-    ;(globalThis as any).host = host
-    let currentVersion = reply.version
-    const scope: any = {
-      host: host,
-      fetchContainerProjection: containerKernel.fetchContainerProjection,
-      findMapByIdentity: storeDerived.findMapByIdentity,
-      idOfParts: identity.idOfParts,
-      wsKeyOf: function (k: any): string { return String(k || '') },
-      snapshotVersionBookOf: function (): any { return { version: currentVersion, seenAtMs: 0 } },
-      ticketRowsOf: function (a: any): any[] { return a || [] },
-      issuePageRowsOf: function (): any[] { return [] },
-      isOccupied: function (): boolean { return false },
-      occCount: function (): number { return 0 },
-      deckCountsOf: function (): any { return null },
-      bugCount: function (): number { return 0 },
-      triageCount: function (): number { return 0 },
-      kpiCountsOf: function (): any { return { takeable: 0, closed: 0, unknown: false, pending: false, atMs: 0, source: 'local-enumeration' } },
-      listPrefs: { stateFilter: 'all', sortKey: 'number', sortDir: 'asc' },
-      saveListPrefs: function (): void {},
-      peekNav: function (): any { return null },
-      detailViewFor: function (): any { return null },
-      snapshotRowFor: function (): any { return null },
-      projectionUsesSnapshot: function (): boolean { return true },
-    }
+    const zeroMissing = await ticketsSvc.mapDetail({ cwd: rootB, key: '999', mode: 'projection' })
+    check(zeroMissing.ok === false, 'C2 找不到已关闭容器时 projection 模式如实失败（不冒充空列表）', zeroMissing)
 
-    /** 首屏快照的形状：容器与子票行都按宿主投影那份（已关闭容器的 tickets 为空）。 */
-    function projectionOf(): any {
-      return fullSnap.snapshot
-    }
-
-    const baseState = function (): any {
-      return {
-        cwd: rootB, snapshot: projectionOf(), sessionId: 's1', navStack: [],
-        stateFilter: 'all', lblFilters: [], effFilters: [], sortKey: 'number', sortDir: 'asc', expLabels: false,
-        activeMap: 700, activeEffortId: '', cmtDraft: '', mapTickets: { stale: { mode: 'real', items: [{ key: '999' }] } },
-      }
-    }
-
-    containerKernel.deckForgetContainerProjections()
-    binding.deckViewForgetFrames()
-    const st: any = baseState()
-    binding.deckViewOf(st, scope)
-    await new Promise(function (r: any): any { setTimeout(r, 0) })
-    // 取回之后页面会重渲染一次（useDeckViewSlice 再调 deckViewOf）；这里照真机那一步再采一次。
-    let view: any = binding.deckViewOf(st, scope)
-    const containerCalls = function (): any[] { return phoneCalls.filter(function (p: any): boolean { return p.method === 'wf.containerProjection' }) }
-    check(containerCalls().length === 1, 'C1 打开已关闭容器只发一条 wf.containerProjection（视图模型的命令触发，不是视图的 effect）', phoneCalls.map((p: any) => p.method))
-    check(phoneCalls.every(function (p: any): boolean { return p.method !== 'wf.mapTickets' }), 'C2 老路 wf.mapTickets 一条都没发')
-    let detail: any = view.slice('mapDetail')
-    check(detail && detail.source === 'container' && detail.bucket && detail.bucket.mode === 'real',
-      'C3 切片的来源是容器级读取（bucket 已就绪）', detail && { source: detail.source, mode: detail.bucket && detail.bucket.mode })
-    check(detail && detail.tickets.map((t: any) => String(t.key)).sort().join(',') === '701,702,703' && detail.stats.total === 3,
-      'C4 切片里能看到全部子票与统计', detail && { tickets: detail.tickets.map((t: any) => t.key), stats: detail.stats })
-    const sliceStates = detail.tickets.map(function (t: any): any { return [String(t.key), String(t.state).toUpperCase()] })
-    const listStates = listRows.filter(function (row: any): boolean { return ['701', '702', '703'].indexOf(String(row.key)) >= 0 })
-      .map(function (row: any): any { return [String(row.key), String(row.row.state).toUpperCase()] }).sort()
-    checkEqual(sliceStates.slice().sort(), listStates, 'C5 同一版本下，已关闭容器里的子票状态与列表对同一张票的状态逐张相等')
-
-    binding.deckViewCommand(st, 'openMap', { number: 700, effortId: '' }, scope)
-    binding.deckViewCommand(st, 'openMap', { number: 700, effortId: '' }, scope)
-    view = binding.deckViewOf(st, scope)
-    check(containerCalls().length === 1, 'C6 重复打开同一张已关闭容器不再发读取（一条容器级读取只发一次）', containerCalls().length)
-
-    binding.deckViewCommand(st, 'openMap', { number: 710, effortId: '' }, scope)
-    view = binding.deckViewOf(st, scope)
-    detail = view.slice('mapDetail')
-    check(containerCalls().length === 1, 'C7 打开开放容器不发容器级读取（它的子票仍在首屏投影里）', containerCalls().length)
-    check(detail && detail.source === 'projection' && detail.tickets.map((t: any) => String(t.key)).join(',') === '711',
-      'C8 开放容器的详情照旧从投影取（711 一张）', detail && { source: detail.source, tickets: detail.tickets.map((t: any) => t.key) })
-
-    // 再造一张已关闭容器，打开它只多发一条，而不是零散多次。
-    withHandle(rootB, (handle) => { versionB = writeRows(handle, [containerOf('720', 'closed'), issueOf('721', { parentKey: '720' })]) })
-    currentVersion = versionB
-    const reply720: any = await phone.handleContainerProjection({ cwd: rootB, key: '720' })
-    host = { call: function (method: string, args: any): any {
-      phoneCalls.push({ method: method, args: args })
-      if (method !== 'wf.containerProjection') return Promise.resolve({ ok: false, error: '不该发这条电话' })
-      return Promise.resolve(String(args && args.key) === '720' ? reply720 : reply)
-    } }
-    ;(globalThis as any).host = host
-    scope.host = host
-    binding.deckViewForgetFrames()
-    const st2: any = baseState()
-    st2.snapshot = Object.assign({}, projectionOf(), { maps: projectionOf().maps.concat([containerOf('720', 'closed')]) })
-    binding.deckViewOf(st2, scope)
-    // 版本变了：恢复/重渲染那一趟会为当前打开的那张（700）补一次读取；先让它跑完，再量「换一张」的增量。
-    await new Promise(function (r: any): void { setTimeout(r, 0) })
-    const beforeNew = containerCalls().length
-    binding.deckViewCommand(st2, 'openMap', { number: 720, effortId: '' }, scope)
-    await new Promise(function (r: any): void { setTimeout(r, 0) })
-    const calls720 = containerCalls().filter(function (p: any): boolean { return String(p.args && p.args.key) === '720' })
-    check(containerCalls().length === beforeNew + 1 && calls720.length === 1,
-      'C9 打开另一张已关闭容器只多发一条容器级读取', { before: beforeNew, after: containerCalls().length, calls720: calls720.length })
-    // 新的版本与新的容器：命令可以把版本一起带下去（供排查对账）。
-    check(containerCalls().every(function (p: any): boolean { return p.args && String(p.args.key) !== '' }), 'C10 每条容器级电话都点名要哪一张容器')
-
-    // 纯视图模型：命令确实喊了端口（取数在接线层，模型自己不发电话）。
-    const portCalls: any[] = []
-    const pure = dash.createDeckView({
-      frame: { key: 'ws|1', version: 1, projection: { maps: [], issues: [] }, counts: null, readout: null },
-      reading: { activeMap: null },
-      ports: { loadContainerProjection: function (payload: any): any { portCalls.push(payload); return null } },
-    })
-    pure.command('openMap', { number: 700, effortId: 'e1' })
-    pure.command('openMap', { number: 700, effortId: 'e1' })
-    check(portCalls.length === 2 && portCalls[0].number === 700 && portCalls[0].effortId === 'e1',
-      'C11 openMap 命令把「要看哪张容器」交给接线端口（模型不自己发电话，端口负责判要不要取）', portCalls)
-
-    // C12：本地 Markdown 的容器编号补零（'00'），阅读态里是数字 0；桶键必须按投影里那一行的规范键取。
-    const zeroSt: any = { cwd: 'D:/ws/md', snapshot: { maps: [{ key: '00', number: 0, effortId: '', state: 'CLOSED' }] }, containerProjection: {} }
-    const zeroBucket: any = { mode: 'real', key: '00', effortId: '', items: [{ key: '01', state: 'OPEN' }], stats: { total: 1 } }
-    zeroSt.containerProjection[containerKernel.deckContainerProjectionKeyOf(scope, zeroSt, '', '00')] = zeroBucket
-    check(containerKernel.deckContainerDetailOfStore(scope, zeroSt, { activeMap: 0, activeMapEffort: '' }) === zeroBucket,
-      'C12 补零编号的容器按投影里的规范键取桶（数字 0 与 \'00\' 指向同一张，不能各存一个桶）')
-
-    // ==================================================================
-    // E 视图只读切片、宿主入口注册了电话
-    // ==================================================================
-    const page = sourceOf('src/client/views/mapDetailV2/view/MapDetailV2Page.ts')
-    check(page.indexOf("useDeckViewSlice(st, 'mapDetail')") >= 0 && page.indexOf('detail.bucket') >= 0 && page.indexOf('detail.stats') >= 0,
-      'E1 页面从 mapDetail 切片取 bucket 与 stats（子票卡片与统计都走切片）')
-    // 只看代码形状：注释里写「不再读 st.mapTickets」不算直连。
-    const pageCode = page.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
-    check(pageCode.indexOf('st.mapTickets') < 0 && pageCode.indexOf('host.call') < 0 && pageCode.indexOf('fetchMapTickets') < 0,
-      'E2 视图文件里没有直连宿主取数的老路（代码里不读 st.mapTickets、不发电话）', { mapTickets: pageCode.indexOf('st.mapTickets'), hostCall: pageCode.indexOf('host.call') })
-    const bindingSrc = sourceOf('src/client/kernel/deck-view-binding.ts')
-    check(bindingSrc.indexOf('loadContainerProjection') >= 0 && bindingSrc.indexOf('deckContainerDetailOfStore') >= 0,
-      'E3 接线层提供容器级投影的端口，并把取回的桶交给切片')
-    const modelSrc = sourceOf('src/client/kernel/deck-view-model.ts')
-    check(modelSrc.indexOf('loadContainerProjection') >= 0 && modelSrc.indexOf("name === 'openMap'") >= 0,
-      'E4 视图模型的 openMap 命令喊容器级读取端口')
-    const hostSrc = sourceOf('src/host/index.ts')
-    check(hostSrc.indexOf("'wf.containerProjection'") >= 0 && hostSrc.indexOf('handleContainerProjection') >= 0,
-      'E5 宿主入口注册了容器级投影电话')
-    const selectorSrc = sourceOf('src/client/kernel/deck-map-detail.ts')
-    check(selectorSrc.indexOf('containerDetail') >= 0 && selectorSrc.indexOf('bucket') >= 0,
-      'E6 地图详情选择器把容器级读取的桶与统计接进切片')
+    const mapPageSrc = sourceOf('src/web/features/map-v2/index.tsx')
+    check(
+      mapPageSrc.indexOf("'/api/v1/tickets.mapDetail'") >= 0
+        && mapPageSrc.indexOf("mode: 'projection'") >= 0
+        && mapPageSrc.indexOf("mode: 'live'") >= 0,
+      'E1 Map V2 页面先走 /api/v1/tickets.mapDetail(projection) 秒出，再接 live',
+    )
+    const svcSrc = sourceOf('src/server/services/tickets-service.ts')
+    const assemblySrc = sourceOf('src/server/assembly.ts')
+    check(
+      svcSrc.indexOf('handleContainerProjection') >= 0
+        && assemblySrc.indexOf('readContainerProjection') >= 0,
+      'E2 Sidecar tickets-service + assembly 已接入容器级投影',
+    )
     const libSrc = sourceOf('src/refresh/rooms/host/snapshot-library.ts')
-    check(libSrc.indexOf('readContainerProjection') >= 0, 'E7 快照库门面有按容器读的口')
+    check(libSrc.indexOf('readContainerProjection') >= 0, 'E3 快照库门面有按容器读的口')
     const projSrc = sourceOf('src/workspace-snapshot/projection/list.ts')
-    check(projSrc.indexOf('readContainerProjection') >= 0, 'E8 库的列表投影有按父子边取子票的实现')
+    check(projSrc.indexOf('readContainerProjection') >= 0, 'E4 库的列表投影有按父子边取子票的实现')
+    check(
+      !existsSync(path.join(ROOT, 'src', 'client')) && !existsSync(path.join(ROOT, 'src', 'host', 'index.ts')),
+      'E5 旧客户端 src/client 与旧宿主总入口 src/host/index.ts 已物理退役',
+    )
   } finally {
     closeSnapshotLibraries()
     for (const root of roots) { try { rmSync(root, { recursive: true, force: true }) } catch (e) { /* 清理失败不影响结论 */ } }

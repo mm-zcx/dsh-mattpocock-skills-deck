@@ -42,13 +42,9 @@ const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 // #1209 起这两份的真源是 .ts：按 .js 路径直接读会读到 pixel-ts 产物（值虽然一样，但本门禁要钉的是真源）。
 //   共用取源入口按「同名 .ts 优先」解到真源（规则与装载钩子同一条），读产物还是读真源不再碰运气。
-const { sourcePath, sourceText } = require('./lib/source-text.ts')
-
 const ROOT = path.resolve(__dirname, '..')
 const SKILLS_DIR = path.join(ROOT, 'skills')
 const SKILL_DOMAIN_DOC = path.join(SKILLS_DIR, 'setup-matt-pocock-skills/domain.md')
-const LOCALE_JSSPEC = path.join('src', 'client', 'kernel', 'locale-pages.js')
-const LOCALE_SRC = sourcePath(LOCALE_JSSPEC)
 const { ensureLocaleData, WEB_LOCALE_DATA_REL } = require('./lib/locale-data.ts')
 
 let failures = 0
@@ -131,13 +127,10 @@ async function main() {
   const domainSet = new Set(domainNames)
 
   // ---- 2 + 3. 插件给人看的四条词条（中英各一份） ----
-  ensureLocaleData(ROOT)
-  const mod = await import(pathToFileURL(LOCALE_SRC).href)
-  const L = mod.L_PAGES
-  const webMod = await import(pathToFileURL(path.join(ROOT, WEB_LOCALE_DATA_REL)).href)
-  const webL = webMod.L_PAGES
-  ok(!!L && !!L.zh && !!L.en, 'locale 词条表读到了中英两份')
-  ok(JSON.stringify(webL) === JSON.stringify(L), 'src/web/generated/locale-data.ts 的 L_PAGES 与真源一致')
+  const localeRel = ensureLocaleData(ROOT)
+  const webMod = await import(pathToFileURL(path.join(ROOT, localeRel)).href)
+  const L = webMod.L_PAGES
+  ok(!!L && !!L.zh && !!L.en, 'locale 词条表（' + WEB_LOCALE_DATA_REL + '）读到了中英两份')
 
   const OPTION_KEYS = ['setup.layoutSingle', 'setup.layoutMulti']
   const CONCLUSION_KEYS = ['setup.layout.single', 'setup.layout.multi']

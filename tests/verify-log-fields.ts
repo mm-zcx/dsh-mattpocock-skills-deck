@@ -27,7 +27,7 @@ let failed = false
 let total = 0
 const check = (ok, msg) => { total += 1; console.log((ok ? '  PASS ' : '  FAIL ') + msg); if (!ok) failed = true }
 
-console.log('日志字段白名单门禁（#494/#498/#548/#618/#652/#655/#690/#709/#724/#782/#817/#864/#958/#1048/#1131/#1054/#1053/#1083/#1294/#1295/#1296/#1627/#1640/#1642/#1693：141 事件逐个只记已知安全字段，未知字段默认不记）')
+console.log('日志字段白名单门禁（#494/#498/.../#1693：现行 95 事件逐个只记已知安全字段，未知字段默认不记）')
 
 // 允许表：事件名对应它能记的全部字段键，之外的键一律不许出现。
 // 键名取自实现原文，语义与 #489 附录 1.4、1.5 节对照表一致。
@@ -271,11 +271,7 @@ const ALLOWED = {
   //   `src/host/mapTickets.js` 这一份已经带上这两格（票面点名的读路径就是它），其余几份按
   //   「谁动到谁补」的口径走——两格都是可选的，没带的那些照旧只记原来那几个键，行为与从前一字不差。
   'host.call.fail': ['method', 'kind', 'errorHash', 'pluginId', 'errorKind', 'opId', 'cwdHash'],
-  'snapshot.hydrate': ['cwdHash', 'fresh', 'latencyMs', 'source', 'winnerVersion', 'loserVersion', 'outcome'],
-  'snapshot.fanout': ['sessionIdHash', 'stale', 'force', 'count'],
   'dedup.hit': ['scope', 'keyHash'],
-  'backend.switch': ['from', 'to', 'cwdHash'],
-  'naming.guard': ['sidHash', 'outcome', 'hintHash'],
   // #782 新增一条常驻事件（附录 1.4 节 #92 `cwd.persisted`）：落盘补问那一次的结论 ——
   //   问没问到（hit 布尔）、花了多久（latencyMs 数字）、走的哪条路（via 枚举 cache 缓存命中 /
   //   persist-open 按号直读 / query-filter 老查询过滤回退 / unavailable 两服务都没有）、
@@ -283,36 +279,6 @@ const ALLOWED = {
   //   no-service 两服务都没有 / error 打开或查询抛错）。只记布尔、数字与枚举，
   //   不记路径原文、不记会话号原文。落点一处：src/host/sessionLifecycle.js 的 persistedCwdOf。
   'cwd.persisted': ['hit', 'latencyMs', 'via', 'outcome'],
-  // 2026-09-21：settings.save 随设置页的「打开位置」一项退役（那是它唯一的落点）；
-  //   panel.open 去掉 mode 字段（面板只有 DSH 原生右侧边栏一条路，形态不再有第二种取值）。
-  'panel.open': ['hasCache', 'snapFresh', 'keyHash', 'snapVersion', 'backendId'],
-  'statusbar.hydrate': ['cwdSource'],
-  // 2026-10-22（#1395）statusbar.fallback 增补两格：胶囊「工作路线」那一段画不画的判据结论从三档扩到六档
-  //   （补 work-route-idle 有快照但还没有工作路线表 / work-route-empty 有表但没有本会话的行 /
-  //   work-route-unreadable 工作路线表读坏了），另记 tableRows 这张表一共几行、ownRows 其中标了本会话的几行
-  //   （没有表时两格都记 -1）。为什么要有：出事时日志里只有前三个 reason，分不清「还没有快照」与
-  //   「有表但没有本会话的行」，而这两种分别指向补拉链路与「这张表是谁算的」两条完全不同的修法。
-  //   只记枚举与计数，不记票号、路径、会话号原文。
-  // 2026-10-23（#1436）再补两档：work-route-loading 还在读本机存档、胶囊在转圈；work-route-off 本机读法
-  //   暂时不可用、已安静退回旧快照。字段不变，仍只有 reason / tableRows / ownRows 三格。
-  'statusbar.fallback': ['reason', 'tableRows', 'ownRows'],
-  'dock.rehydrate': ['sidHash', 'cwdChanged', 'polluted'],
-  'storage.fail': ['key', 'op'],
-  // 2026-10-29（#1640）常驻 #144 `settings.merge`：设置页名单上的临时记录在认出工作区根以后合并到根那一条，
-  // 这一行等这一趟写成功才发；via 是哪条路带起来的（load / root / write），两个键只记短散列，fields 搬了几格。
-  'settings.merge': ['via', 'keyHash', 'rootHash', 'fields'],
-  // 2026-10-29（#1642）常驻 #145 `settings.toggle`：胶囊状态栏与 deck 工具箱两格文字开关点一下之后，
-  // 从界面到文件每一步各一行。flag 是开关名、value 是这一次点成的字面量、listed 表示这一笔是设置页名单路径上的
-  // 临时记录（还没归到工作区根的记录；在还没形成记录的早期拒绝里回显调用方说的「这一行来自工作区名单」）、
-  // ok 是这一步成没成、reason 是结论枚举（unknown-flag / bad-value / no-root / deferred / queued / readonly /
-  // unavailable / doc-fail / written / host-missing / write-refused / write-error / error）、cwdHash 只记工作区键的
-  // 短散列（不记路径原文）。同一趟按时间顺序读下去，就知道「点了没反应」停在哪一步。
-  'settings.toggle': ['flag', 'value', 'listed', 'ok', 'reason', 'cwdHash'],
-  // 2026-10-29（#1642）常驻 #146 `settings.merge.fail`（告警级）：合并记下的临时记录这一趟没能写进文件时补一行，
-  // 与 settings.merge 前四格相同、末格 reason 说为什么没写进去（host-missing / write-refused / write-error）。
-  // 写成功那一趟仍发 settings.merge；这一条只回答「盘上为什么还留着一处分家」。
-  'settings.merge.fail': ['via', 'keyHash', 'rootHash', 'fields', 'reason'],
-  'chain.derive.error': ['stepId', 'errorHash'],
   'fallback.chain': ['in', 'out', 'latencyMs'],
   // 2026-10-14（#1111）：判档改成按证据分层之后，归一埋点由 src/tracker/kernel/error-rules.ts 的 emitNormalize
   //   统一发射，字段就是下面这八个键：五个必带（rawKind 原始类别、mappedKind 归一后的档位、layer 这条档位
@@ -321,61 +287,21 @@ const ALLOWED = {
   'error.normalize': ['rawKind', 'mappedKind', 'layer', 'via', 'latencyMs', 'httpCode', 'exitCode', 'errCode'],
   'chain.cache.miss': ['keyHash', 'lang', 'reason'],
   'workspaceStore.miss': ['keyHash', 'reason'],
-  'client.snapshot.hit': ['keyHash', 'ageMs', 'kind'],
-  'client.snapshot.miss': ['keyHash', 'reason'],
-  'detail.cache.hit': ['numHash', 'ageMs'],
-  // #606 新增两条按需事件（附录 1.5 节）：exec.run 记经 ctx.exec 起的外部命令，panel.render 记面板打开各阶段耗时。
-  // 2026-11-03（#1831）exec.run 增补两格：opId 与 #5 gh.exec / #6 gh.timeout 同键，能把「房间哪一次调用」
-  //   与「宿主哪一条命令、怎么结束的」串起来；endReason 说清结局（ok / exit / timeout / aborted / error），
-  //   从前只有耗时与退出码，超时被杀与正常非零退出分不开。
+  // #606 新增按需事件：exec.run 记经 ctx.exec 起的外部命令。
+  // 2026-11-03（#1831）exec.run 增补 opId 与 endReason。
   'exec.run': ['argv0', 'opId', 'cwdHash', 'latencyMs', 'exitCode', 'via', 'endReason'],
-  // mode 仍在白名单里，但只剩更新面板那条线在用（views/useUpdatePanel.js 记 mode:'update'，
-  //   用来把它自己的阶段推进与「打开面板那一路的阶段」分开）；面板打开那一路（kernel/router.js 的
-  //   logPanelStage）自 2026-09-21 起不再记 mode —— 面板只有一条路之后它没有第二种取值。
-  'panel.render': ['stage', 'ms', 'mode'],
-  // #1332 订正：启动头实际是五键 —— 三个必记（进程标识、建库时刻、实际目录），
-  //   两个可选（插件版本号、系统环境名，有则记、无则不记）；建库时刻不是进程启动时刻，
-  //   不能用来数进程启动次数（见附录 51 行与 3.3 节）。旧回退实现只发三个键，仍是子集，照旧放行。
+  // #1332 订正：启动头实际是五键。
   'host.start': ['pid', 'startedAt', 'dir', 'pluginVersion', 'os'],
-  'privacy.scrub': ['field', 'rule', 'hit'],
-  // #618 新增两条（附录 1.4 / 1.5 节）：本地配色文件的写入记常驻、读取记按需。
+  // #618 新增两条：本地配色文件的写入记常驻、读取记按需。
   'labelColors.write': ['cwdHash', 'count', 'ok', 'reason', 'via'],
   'labelColors.read': ['cwdHash', 'present', 'count', 'ok', 'reason'],
-  // #635 新增一条按需事件（附录 1.5 节）：保存成功后写进面板那份快照的颜色记录，只记工作区键散列、枚举与条数。
-  'labelColors.panelPatch': ['cwdHash', 'kind', 'count'],
-  // 2026-10-09 新增一条按需事件（#958，附录 1.5 节 #97）：调色盘弹窗权威清单进界面状态时记一行，只记行数、被过滤行数与行名散列，名字原文一个字都不记。
-  'labelColors.listed': ['cwdHash', 'count', 'empty', 'namesHash'],
-  // #652 新增一条按需事件（附录 1.5 节）：工作区根判定与它那层 30 秒缓存，只记两个散列与两个枚举。
+  // #652 新增按需事件：工作区根判定与它那层 30 秒缓存。
   'workspaceRoot.resolve': ['cwdHash', 'rootHash', 'source', 'cache'],
-  // #655 新增一条按需事件（附录 1.5 节）：初始化这段文案「这次该不该注入、按哪种布局注入」这个决定的结果，只记三个枚举。
-  'inject.decision': ['prompt', 'kind', 'layout'],
-  // #663 新增一条常驻事件（附录 1.4 节）：首开引导链那颗横幅按钮点下去给出去的是哪一类东西，只记两个短枚举（哪一步、哪一类）。
-  'guide.inject': ['step', 'outcome'],
-  // #685 新增一条常驻事件（附录 1.3 节）：KPI 那一行右边缘那颗「体检」按钮点下去，开一个新会话并把当前后端的体检提示词
-  //   带过去 —— 照 #662 为横幅注入定的先例（用户点一下、插件往会话里写字），只记两个短枚举：哪个后端、注入成功还是失败。
-  'healthCheck.inject': ['backend', 'outcome'],
-  // 2026-09-21 新增一条按需事件（附录 1.5 节）：链快照回包时晚到的旧结果被丢弃（这一段里已经又发过新请求），只记一个散列。
-  'chain.stale.drop': ['keyHash'],
-  // 2026-09-21 新增一条按需事件（附录 1.5 节）：面板快照回包时这一次已经不算数（换过后端，或这个工作区上又发过更新的一次），只记一个散列。
-  'snapshot.stale.drop': ['keyHash'],
-  // 2026-09-27 新增一条按需事件（#727，附录 1.5 节 #89）：那次快照已经等超时了、可它后来还是回到了
-  //   （客户端那条 30 秒死线只结束「这一次等待」，不判「这份结果作废」），这条轨迹记的是「这一小块补装上了没有」。
-  //   两个键都好查也不会泄露东西：keyHash 是请求发出时那条目录的短散列，installed 是布尔（真的装上了才算）。
-  'snapshot.late.install': ['keyHash', 'installed'],
-  // 2026-09-28 新增一条按需事件（#776，附录 1.5 节 #91）：六组嫌疑的统一观测口 ——
-  //   安装份数、发送遍数、节拍间隔、折叠耗时、缓存分支、列宽。只记枚举、数字与散列，信号两处不带键。
-  'input.observe': ['kind', 'count', 'latencyMs', 'keyHash'],
-  // 2026-09-22 新增五条（#683 F1 · 宿主侧那份「用户选的后端按工作区记着」的记忆）：读它命中/未命中按需记；
-  //   文件坏与写失败是「出事了」的两档，告警级始终落盘；淘汰与「被更旧的顶回」按需记。都只记散列、枚举与数字。
+  // #683 F1 · 宿主侧那份「用户选的后端按工作区记着」的记忆。
   'choiceStore.read': ['keyHash', 'outcome'],
   'choiceStore.file.bad': ['reason'],
   'choiceStore.write.fail': ['keyHash', 'reason'],
-  // 2026-10-12 退役一条：choiceStore.hint.reject（#1003 把上报优先与修订号仲裁从判定链里删掉之后，
-  //   这一档在代码里不再存在；原行保留在附录里只作追溯，本表不再要求它有落点）。
   'choiceStore.evict': ['count', 'max'],
-  // 2026-09-22 新增一条常驻事件（#690，附录 1.4 节）：界面向后端要一页历史票（展开折叠行 / 筛到已关闭 / 滚到底）。
-  //   只记这一页要的是哪一档状态、筛了几个标签、取回几行、后端说一共多少行，以及耗时、成没成与失败散列。
-  'issues.page': ['state', 'labelsCount', 'returned', 'total', 'latencyMs', 'ok', 'errorHash'],
   // 2026-09-23 #706（T2 第二批）新增三条按需事件（附录 1.5 节 #75～#77）：闸与账本自己产生的三条轨迹 ——
   //   一笔花费（哪一档、哪个桶、几条真实出站请求、几点、记完还剩多少）、一次裁决（类别、种类、结论、原因代号、档位）、
   //   一次跳过（工作区键散列、种类、原因、推迟队列里现在几条）。都只记枚举、散列与数字，不记路径原文与命令原文。
@@ -428,25 +354,9 @@ const ALLOWED = {
 //   2026-10-24 #1445 起写事件不再过闸：sent 表示「已交给管线」、verdict 恒 in-pipeline、requests/points 恒 0（读路径不记账，真实用量归 #1446）；
   //   上面那行只能说明「判成了什么、有没有被合并窗口吃掉」，走到闸之后的结论（发出/降档/推迟、花几点了）等闸回来才知道。
   'write.sent': ['keyHash', 'cycle', 'kind', 'sent', 'verdict', 'reason', 'requests', 'points', 'latencyMs'],
-  // 2026-10-21 本次界面反馈需求新增（附录 1.5 节 #119）：用户点了页面上的哪一颗按钮 —— target 是同屏唯一的稳定英文枚举，
-  //   kind 是按压形状枚举；两者都由 kernel/ui-feedback.ts 从 data-log / data-press 属性读出并限字符，不记按钮文字。
-  'ui.action': ['target', 'kind'],
-  // 2026-09-25 登记收口（#709 · T5 与并行各票新增的埋点，附录 1.4 / 1.5 节 #83～#87）：这五条在代码里
-  //   早就发出去了，只是登记没跟上，本票把它们如实补进白名单。字段是各落点的并集（本表的既有口径：
-  //   允许字段就是「这个事件名能记的全部字段」）：
-  //   · chain.backoff 定常驻 —— 那条 8 秒自续循环拆掉之后，宿主侧不再有任何自续定时器，「这次为什么
-  //     没查 / 还在等多久」只能靠这一条回答，而查它的人不会先打开调试开关；另外两处同族落点记的是
-  //     它的子集，且都在同一行先判调试开关。
-  //   · 其余四条都是调试级按需，同一行先判开关，字段只取散列、枚举、数字与布尔。
+  // 2026-09-25 登记收口（#709）：chain.backoff（常驻）与 chain.cache.write（按需）；原同族客户端事件已随阶段四 #05 退役。
   'chain.backoff': ['keyHash', 'decision', 'reason', 'waitMs', 'step', 'trigger'],
   'chain.cache.write': ['keyHash', 'allGreen', 'doneCount', 'step', 'progressed'],
-  'chain.event': ['reason'],
-  // 2026-10-28 #1474 新增一条按需事件：自动复查「这一拍为什么没发起」——冷却窗没到（decision=cooldown，
-  //   配 waitMs 还剩多少毫秒）与同一把链键上一轮还在路上（decision=busy，waitMs 记 0）。它不并进
-  //   chain.event：那条的语义是「这次重新求值是哪一路事件带起来的」，冷却与单飞恰恰是「没发请求的原因」，
-  //   按日志纪律第 4 条「事件名与字段含义稳定，改含义发新事件」另开一条。
-  'chain.auto.retry': ['decision', 'waitMs'],
-  'naming.guard.event': ['reason'],
   // 2026-10-26 #1475 给上面那行增补 latencyMs：一次求值从起点到预检收尾的总耗时（毫秒），
   //   与 gh.exec 各条命令的 latencyMs 对齐着看，能分清慢在单条命令还是慢在整趟。
   'chain.preflight.reuse': ['cwdHash', 'checks', 'reused', 'userAction', 'latencyMs'],
@@ -472,46 +382,11 @@ const ALLOWED = {
   //   exitCode 退出码（被取消或起不来时为 null）、truncated 输出有没有被截断、stdinBytes 送进标准输入的字节数（只有 fast-import 非零）。
   //   不记命令行原文、不记路径原文、不记任何命令输出正文。落点一处：src/host/versionControlTaskRun.ts 的 emit。
   'git.task': ['taskId', 'op', 'cmd', 'cwdHash', 'phase', 'conclusion', 'via', 'percent', 'receivedBytes', 'elapsedMs', 'exitCode', 'truncated', 'stdinBytes'],
-  // #864 进出缓存：命中、未命中、淘汰三归宿同一事件（只记短散列、枚举与数字；工作区原文、读数内容一律不记）。
-  'vc.cache.screen': ['cwdHash', 'outcome', 'ageMs'],
   // 自监控 4 条（#499，附录 1.6 节；#46 走宿主防火发射器 fireLog，调用形状不在本门禁扫描口径内，由 verify-log-selfmon.js 覆盖）。
   'log.persist.fail': ['op', 'reason', 'dirHash'],
   'log.forward.summary': ['droppedDelta', 'totalDropped', 'reason', 'windowMs'],
   'log.switch.watchdog': ['op', 'timeoutMs', 'stage'],
   'log.export.fail': ['op', 'reason', 'errorHash'],
-  // 2026-10-20 #1294（T3 界面词表搬到 config/copy/）：插件激活时按语言清单把 dsws 命名空间逐门语言注册进宿主 locale 服务，
-  //   原来这一趟一条日志都没有 —— 加完语言后成没成、卡在读快照 / 新增语言 / 注册词表哪一步、界面为什么退回缺省语言，
-  //   事后只能猜。两条各记一半：
-  //   · locale.registration 记这一趟的结论（几门语言、新增几门、宿主本来就有几门只补词表、缺省语言、耗时），定按需：
-  //     激活时只发生一次，低频，调试开关打开才落盘；
-  //   · locale.registration.fail 记失败那一步（stage 三档枚举、哪门语言、这一门该回退到哪门、错误原文散列），定常驻：
-  //     注册失败会让界面语言整体退档，出问题时必须不用打开调试开关就能看见。
-  //   只记数字、语言 id、枚举、布尔与散列：界面文案原文、词表键名、语言的显示名一个都不记。
-  'locale.registration': ['langCount', 'addedCount', 'skippedCount', 'defaultLang', 'latencyMs', 'ok'],
-  'locale.registration.fail': ['stage', 'lang', 'fallback', 'errorHash'],
-  // 2026-10-20（#1295）：新增按需 #114 `container.split`。列表页把每张票分进四个桶之后原来一条日志都不留，
-  //   出「这张规格怎么排在普通票堆里」「行画成地图、顺序却按普通票」这类问题时，分不清是分桶判错还是画错。
-  //   这条记这一轮分桶的四个计数（标签筛选之前的分桶数），外加 degraded：容器种类判定有没有退回文件内兜底
-  //   （false 内核 containerKindOf 在作用域内、正常；true 退回了兜底，此时四个桶本身可能不准，先查构建与拼接，
-  //   别去查数据），以及 genMs：这一份快照的生成时刻，用来与同一份快照的宿主侧 #10 snapshot.built 对账。
-  //   定按需：列表页每份快照都会走一遍，属界面渲染路径上的高频点，调试开关关闭时一行都不记；挂「按快照指纹
-  //   只跑一次」的副作用里，且四组条数与 degraded 都没变化时不重复落行（切页签、改筛选会再跑一趟，但没有新信息）。
-  //   字段名不用 maps/specs：那一对在 #10 snapshot.built 里是「容器总数 / 其中规格数」，含义不同，同名会误读。
-  //   票号、标题、容器键名一个都不记。落点 src/client/views/ListTab.ts。
-  'container.split': ['explore', 'spec', 'plain', 'closed', 'degraded', 'genMs'],
-  // 2026-10-20（#1296）：新增按需 #115 `container.accent`。两套容器的身份色收进中央色表
-  //   src/client/kernel/container-view.ts 的 CONTAINER_ACCENT 之后，宿主对账完成、调试开关确认为开时
-  //   记一行本份构建产物里中央色表实际取到的两色：explore 是 map 值、spec 是 spec 值。
-  //   排查「改了中央色表却没生效」时拿它跟工作区源码对照：记出来的两色与源码不一致，说明浏览器里跑的
-  //   是旧构建产物；两色一致却仍看不出变化，说明改的不是这一处（或样式没重新构建），不用再靠猜。
-  //   定按需：每次插件激活只对账一次，低频；调试开关关闭时一行都不记。
-  //   只记两个设计常量色的字符串，不含路径、标题、凭证。落点 src/client/panelAssembly.ts 的启动对账
-  //   之后（等 reconcileLogSwitch 的 Promise 兑现、宿主给出开关值才记；日志契约要求对账前不产生调试日志）。
-  'container.accent': ['explore', 'spec'],
-  // #1297：入口浮层打开 / 选卡两趟。from 从哪个入口打开的（panel / statusbar）；cards 给了几张卡；
-  //   card 选了哪张（map / spec）；ok 开新会话的调用发出去没有；textLen 开场白的长度（只记长度不记正文）。
-  'entry.open': ['from', 'cards'],
-  'entry.pick': ['from', 'card', 'ok', 'textLen'],
   // 2026-10-21 map 1010 逐票复核（#916/#917）：gh 命令被归成登录态问题时记下归因线索 —— 命中的关键词组、
   //   宿主进程有没有代理变量、有没有换配置目录；不记 stderr 原文与变量值。
   'gh.auth.env': ['signal', 'cwdHash', 'exitCode', 'proxySet', 'ghConfigDir'],
@@ -528,59 +403,12 @@ const ALLOWED = {
   //   为什么要有：一次超时之后同一只桶在冷却窗口里不再起进程，日志里要能读出「这条命令是被冷却挡回的」，
   //   而不是又一条普通超时；防的是「失败必退避、不许重复赔满超时」这件事退回去。
   'gh.transport': ['decision', 'bucket', 'reason', 'remainingMs', 'failStreak', 'cmd'],
-  // 2026-10-21 map 1010 逐票复核（#891/#995/#916/#917）：状态栏黄条出现、消失或换文案时边沿记一行。
-  // 2026-10-22（#1363）：黄条「该出没出、该消没消」的判定依据补齐 —— reason 为什么这么判（枚举）、
-  //   decideStep 判定落在哪一步、backendId 当时选定的后端、steps 快照里实际有几行、wsHash 与 sidHash
-  //   是哪个工作区哪个会话（各 8 位短散列，不记路径原文、不记会话标题）。
-  'guide.banner': ['step', 'banner', 'tone', 'outcome', 'ageMs', 'reason', 'decideStep', 'backendId', 'steps', 'wsHash', 'sidHash'],
-  // 2026-10-21 map 1010 逐票复核（#891）：活跃探测节拍「没排上」与「排上了」各一行。
-  // 2026-10-22（#1363/#1220）提升为常驻：节拍没排上正是「初始化完了黄条还在」的根因，调试开关默认关着时
-  //   一行都不留就等于根因永远看不见；timerOk 记这一拍有没有可用的定时器出口。
-  'probe.loop': ['reason', 'intervalMs', 'visible', 'timerOk'],
-  // 2026-10-21 map 1010 逐票复核（#996）：完成/检查提示词拼链接时记编号形态与链接空不空。
-  'prompt.link': ['prompt', 'backend', 'numKind', 'linkKind', 'verdict'],
-  // 2026-10-22（#1363）：每一次取环境链的请求与回包各一行（side 请求/回包、outcome 发出去/写进会话/
-  //   旧回包丢弃/空回包/出错、reason 这一趟的来路、bypass 有没有绕缓存、backendId、lang、steps 快照里
-  //   有几行、done 做完几步、ageMs 回包距发出多久、wsHash 与 sidHash 是哪个工作区哪个会话）。
-  //   为什么要有：状态栏不出条时，光看 guide.banner 只知道「没显示」，不知道是没发请求、被退避挡回、
-  //   还是回包写不进会话。
-  'chain.flow': ['side', 'outcome', 'reason', 'bypass', 'backendId', 'lang', 'steps', 'done', 'ageMs', 'wsHash', 'sidHash'],
-  // 2026-10-23（#1409）：界面借会话事件流取数这一层的三条调试线，只记散列与计数，绝不记建议提示词、
-  //   理由原文与工具参数原文。suggest.bind 记绑定这一趟的结论（bound 绑上了 / no-service 客户端拿不到
-  //   会话服务 / no-session 没有会话号 / no-binding 官方界面还没保持这个会话的订阅 / no-event-source
-  //   有绑定却没有事件流 / error 取绑定或订阅时抛了；sidHash 哪个会话；reason 失败分在哪一步）；
-  //   suggest.call 记每一次认出来的建议工具调用（seen 认出来在等整轮结束 / dup 同一调用重复到达 /
-  //   bad-args 参数不是合法 JSON 或形状不对 / bad-shape 条目形状不对整组丢弃；callIdHash、turn、
-  //   items 过滤后剩几条、clipped 被截断几条、reason 坏参数的具体档）；suggest.ready 记交付这一趟
-  //   （queued 已收到在等整轮结束 / delivered 整轮结束时交出去 / already-ended 收到时这一轮已结束
-  //   当场交出去）。为什么要有：界面不出建议时，光看界面分不清是拿不到事件流、认不出工具调用、还是
-  //   等整轮结束的那一步没走到。
-  'suggest.bind': ['outcome', 'sidHash', 'reason'],
-  'suggest.call': ['outcome', 'sidHash', 'callIdHash', 'turn', 'items', 'clipped', 'reason'],
-  'suggest.ready': ['outcome', 'sidHash', 'callIdHash', 'turn', 'items'],
   // 2026-10-24（#1444 收口）：刷新后台那条只读会话开会话失败时的一行调试线。只记两格：
   //   ok 恒为 false（成功开会话不记，避免每趟刷新刷一行噪音）、reason 没开成的结局名
   //   （workspace-not-ready 调用方没给目录 / no-registry 注册表没就绪 / open-failed 选后端失败 /
   //   no-backend、multi-match、pending 选后端的三种结局 / open-threw 开会话时抛了）。
   //   为什么要有：刷新读不到数据时，光看界面降级分不清是没后端可选、后端认不出、还是注册表没起来。
   'read.session': ['ok', 'reason'],
-  // 2026-10-27（#1580「会触发新会话的操作打开的新会话没有选中工作区，提示词注入失败」排查）：每次「在新会话打开」
-  //   的决策链各一行常驻信息级；下次再复发时不必到现场猜，按这一行就能分出卡在查找 / 复用 / 创建哪一层。
-  //   字段：entry 入口种类（调用方 kind 枚举，未知写 text）、textLen 开场白长度（只记长度不记正文）、
-  //   curSidHash 点按钮时所处会话（短散列）、cwdHash 目标目录（短散列）、cwdSource 目录从哪来
-  //   （sync 会话快照 / state 会话状态 / host 宿主补问 / none 没拿到）、wsResolved 工作区编号拿到没有（yes/no）、
-  //   wsSource 编号来路（snapshot 已登记 / created 现场新建 / none 没有）、wsItems 当时快照里收齐的登记项数、
-  //   branch 走哪一支（reuse 复用空白 / create 新建 / fallback 兜底）、reuseFrom 从哪复用
-  //   （current 当前会话 / blank 别的空白会话 / none）、reuseSidHash 复用的会话（短散列）、
-  //   allowReuse 复用的工作区归属校验（pass 凭名单通过 / bypass 名单不可验放行 / none 没走复用）、
-  //   reuseSkip 候选被跳过的第一条原因（archived 已归档 / archive-unknown 归档名单读不到 / stale-draft 上次复用
-  //   没吃进稿子 / gate 工作区归属名单不通过 / 空串 没跳过任何候选）、
-  //   createOpts 创建入参档（workspaceId 带工作区 / cwd-only 只带目录 / 空串）、sidHash 新建会话号（短散列）、
-  //   outcome 结论枚举（复用分支记在打开之后：reuse-opened 复用并已打开 / open-failed 复用但打开失败；
-  //   新建分支：create-draft 新建并写草稿 / create-failed 创建失败 / no-sessions 无会话服务 /
-  //   empty-cwd 拿不到目录）、errorHash 失败错误原文
-  //   （截断 120 字再散列，成功为空串）。只记散列、枚举、长度与计数，会话标题与提示词正文一个字都不记。
-  'newsession.decide': ['entry', 'textLen', 'curSidHash', 'cwdHash', 'cwdSource', 'wsResolved', 'wsSource', 'wsItems', 'branch', 'reuseFrom', 'reuseSidHash', 'allowReuse', 'createOpts', 'reuseSkip', 'sidHash', 'outcome', 'errorHash'],
   // 2026-10-29（#1627）配额与限流诊断一次加到位：调试开关关着时只看核心行就要能回答五问 ——
   //   真配额见底还是二级限流、谁在抢（账号与调用方）、靠什么恢复（等待与额度重置或降载）、
   //   损失多少（点数、请求、失败）、重试放大几倍。下面七条是信息级常驻，按事件频次收口：
@@ -725,18 +553,20 @@ function collectCalls() {
   const rooms = ['github' + path.sep + 'client.js', 'github' + path.sep + 'issues.js', 'github' + path.sep + 'errors.js',
     // #1095：房间已搬进 src/tracker/rooms（.ts），旧地址的匹配留着（老文件若回来仍认），新地址逐项补上。
     'rooms' + path.sep + 'github' + path.sep + 'client.ts', 'rooms' + path.sep + 'github' + path.sep + 'issues.ts', 'rooms' + path.sep + 'github' + path.sep + 'errors.ts']
-  const files = listJsFiles(path.join(ROOT, 'src', 'host')).concat(listJsFiles(path.join(ROOT, 'src', 'client')))
+  const files = [
+    ...listJsFiles(path.join(ROOT, 'src', 'host')),
     // #1095：埋点跟着搬家走了（src/deck、src/tracker 新树），扫描根一起跟上；只读不断言，旧根不动。
-    .concat(listJsFiles(path.join(ROOT, 'src', 'deck'))).concat(listJsFiles(path.join(ROOT, 'src', 'tracker')))
+    ...listJsFiles(path.join(ROOT, 'src', 'deck')),
+    ...listJsFiles(path.join(ROOT, 'src', 'tracker')),
     // #1426：刷新埋点跟着宿主房搬进 src/refresh/rooms/host/，扫描根一起跟上；旧根不动。
-    .concat(listJsFiles(path.join(ROOT, 'src', 'refresh')))
+    ...listJsFiles(path.join(ROOT, 'src', 'refresh')),
     // #1869：快照库这一棵树的四族 workspaceSnapshot.* 事件在这一票登记，扫描根跟上。
-    .concat(listJsFiles(path.join(ROOT, 'src', 'workspace-snapshot')))
-    // 阶段三 Sidecar / MCP / Antigravity / 原生 Web 源码树一并纳入静态字段与 PII 检查
-    .concat(listJsFiles(path.join(ROOT, 'src', 'server')))
-    .concat(listJsFiles(path.join(ROOT, 'src', 'mcp')))
-    .concat(listJsFiles(path.join(ROOT, 'src', 'antigravity')))
-    .concat(listJsFiles(path.join(ROOT, 'src', 'web')))
+    ...listJsFiles(path.join(ROOT, 'src', 'workspace-snapshot')),
+    // 阶段四单核 Sidecar / MCP / 原生 Web 源码树（旧 src/client 与 src/antigravity 已退役）
+    ...listJsFiles(path.join(ROOT, 'src', 'server')),
+    ...listJsFiles(path.join(ROOT, 'src', 'mcp')),
+    ...listJsFiles(path.join(ROOT, 'src', 'web')),
+  ]
   // 2026-10-20 #1294：locale.ts 的埋点走一个 localeLogEmit 发射壳 —— 它把级别、事件名、字段原样转给 log，
   //   只是晚一拍进微任务写（这份内核排在 kernel:log 之前，激活过程中就要注册语言）。壳名不补进扫描口径，
   //   上面两条 locale.registration* 就会被判成「全仓未找到」，白名单也收不到它们的字段。
@@ -810,7 +640,7 @@ function collectCalls() {
 //   quota.pressure / quota.op / tool.receipt）也改成运行时采集：观察器只有一处统一的 emit 发射壳
 //   （壳名不叫 log / fire，静态收集器认不出这种调用形状），八条的字段全部是那一处现拼出来的。
 // 每条的埋点入口与场景见下面 capture* 系列函数；采集不到发射行由 main 判红，断言仍是「与白名单一字不差」。
-const RUNTIME_CAPTURED = ['refresh.decide', 'refresh.skipped', 'chain.flow', 'cwd.persisted', 'gh.transport', 'labelColors.read', 'panelSync.eval', 'probe.eval', 'refresh.patch', 'quota.window', 'quota.incident', 'quota.detail', 'quota.recover', 'quota.sync', 'quota.pressure', 'quota.op', 'tool.receipt']
+const RUNTIME_CAPTURED = ['refresh.decide', 'refresh.skipped', 'cwd.persisted', 'gh.transport', 'labelColors.read', 'panelSync.eval', 'probe.eval', 'refresh.patch', 'quota.window', 'quota.incident', 'quota.detail', 'quota.recover', 'quota.sync', 'quota.pressure', 'quota.op', 'tool.receipt']
 
 // 返回 { byEvent: {事件名: [键...]}, capturedRows } 或 { error: '...' }。
 // 采集失败不抛：交给调用方判红并打印可读原因，静态那部分照常跑完。
@@ -883,31 +713,6 @@ function pushRuntimeRow(rows, level, event, fields) {
     try { value = value() } catch (e) { value = {} }
   }
   rows.push({ level, event, fields: value })
-}
-
-// chain.flow：把客户端那份片段照 tests/verify-chain-session.ts 的同一套办法在沙箱里求值，
-// 跑一趟真实取链（请求行 + 回包行合起来是全部 11 个键）。
-async function captureChainFlow(rows) {
-  const stripTimeConfigImport = (source) => source.replace(/^\s*import\s*\{[^}]*\}\s*from\s*['"][^'"]*time-config\/values\.js['"]\s*;?\s*$/gm, '')
-  const asSnippet = (source) => stripTypeScriptTypes(stripTimeConfigImport(source).replace(/^export /gm, ''), { mode: 'strip' })
-  const sandbox = {
-    promptLang: () => 'en',
-    wsKeyOf: (cwd) => cwd,
-    getChainCacheKey: (...parts) => parts.join('|'),
-    isEnabled: () => true,
-    log: (level, event, fields) => pushRuntimeRow(rows, level, event, fields),
-    dswsLogHash: String,
-    dswsLogTrunc: String,
-    userHintOf: (selection) => selection.backendId,
-    nowStr: () => '',
-    emit: () => {},
-    host: { call: async () => ({ ok: true, fullSnapshot: { steps: [] } }) },
-  }
-  vm.createContext(sandbox)
-  const source = fs.readFileSync(path.join(ROOT, 'src', 'refresh', 'rooms', 'client', 'probe-chain-subscription.ts'), 'utf8')
-  vm.runInContext(asSnippet(source) + '\nglobalThis.runChain = loadChain;', sandbox)
-  await (sandbox as any).runChain({ cwd: '/workspace', sessionId: 'session-1617', selection: { backendId: 'markdown' } }, true, 'user-recheck')
-  await new Promise((resolve) => setTimeout(resolve, 10))
 }
 
 // cwd.persisted：内存里没有这个会话，落盘按号直读命中，记一行四键（夹具同 tests/verify-782-cwd-disk.ts）。
@@ -1009,7 +814,6 @@ async function captureLabelColorsRead(rows) {
 // 逐条跑；哪条抛错就记进 failures（不打断别的场景），缺行与报错都由 main 判红。
 async function captureBlindSpots(rows, failures) {
   const scenarios = [
-    ['chain.flow', captureChainFlow],
     ['cwd.persisted', captureCwdPersisted],
     ['gh.transport', captureGhTransport],
     ['labelColors.read', captureLabelColorsRead],
@@ -1104,7 +908,7 @@ async function main() {
   for (const name of names) {
     if (!ALLOWED[name]) check(false, '未知事件名须先更新附录与本门禁 ' + name + ' @ ' + found[name].sites.slice(0, 3).join('、'))
   }
-  const RETIRED_EVENTS = ['issuePath.push', 'issuePath.record', 'settings.save', 'choiceStore.hint.reject', 'sessionTickets.chain', 'host.dispatch.empty', 'host.dispatch.error', 'naming.lock', 'naming.summary', 'naming.sweep', 'timer.schedule', 'update.install.exec', 'update.install.manifestSync']
+  const RETIRED_EVENTS = ['issuePath.push', 'issuePath.record', 'settings.save', 'choiceStore.hint.reject', 'sessionTickets.chain', 'host.dispatch.empty', 'host.dispatch.error', 'naming.lock', 'naming.summary', 'naming.sweep', 'timer.schedule', 'update.install.exec', 'update.install.manifestSync', 'snapshot.hydrate', 'backend.switch', 'naming.guard', 'panel.open', 'statusbar.fallback', 'dock.rehydrate', 'storage.fail', 'chain.derive.error', 'client.snapshot.miss', 'guide.inject', 'healthCheck.inject', 'issues.page', 'locale.registration.fail', 'entry.open', 'entry.pick', 'guide.banner', 'chain.flow', 'probe.loop', 'newsession.decide', 'settings.merge', 'settings.toggle', 'settings.merge.fail', 'snapshot.fanout', 'statusbar.hydrate', 'privacy.scrub', 'client.snapshot.hit', 'detail.cache.hit', 'panel.render', 'labelColors.panelPatch', 'inject.decision', 'chain.stale.drop', 'snapshot.stale.drop', 'chain.event', 'naming.guard.event', 'snapshot.late.install', 'input.observe', 'vc.cache.screen', 'labelColors.listed', 'locale.registration', 'container.split', 'container.accent', 'ui.action', 'prompt.link', 'suggest.bind', 'suggest.call', 'suggest.ready', 'chain.auto.retry']
   check(RETIRED_EVENTS.every((n) => !found[n]), '已退役事件无埋点残留（' + RETIRED_EVENTS.join('、') + ' 只作历史追溯）')
 
   // 二、每个事件的实际字段键都在允许表内（只许少记、不过多记）。

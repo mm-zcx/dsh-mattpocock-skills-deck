@@ -336,8 +336,14 @@ async function main() {
 
   // ── ⑤ 规格三态模板都在（本票只改 specComplete 的关闭节） ──
   {
-    const cv = fs.readFileSync(path.join(ROOT, 'src', 'client', 'kernel', 'container-view.ts'), 'utf8')
-    check(cv.indexOf('specComplete') >= 0 && cv.indexOf('specSplit') >= 0 && cv.indexOf('specExecute') >= 0, '⑤ 规格三态（specSplit / specExecute / specComplete）的取值真源还在 container-view.ts')
+    check(!fs.existsSync(path.join(ROOT, 'src', 'client')), '旧 src/client 目录已物理删除')
+    const promptsSrc = fs.readFileSync(path.join(ROOT, 'src', 'web', 'features', 'board', 'board-prompts.ts'), 'utf8')
+    const mapCtrlSrc = fs.readFileSync(path.join(ROOT, 'src', 'web', 'features', 'map-v2', 'map-v2-controller.ts'), 'utf8')
+    check(
+      promptsSrc.indexOf('specComplete') >= 0 && promptsSrc.indexOf('specSplit') >= 0 && promptsSrc.indexOf('specExecute') >= 0
+        && mapCtrlSrc.indexOf('specComplete') >= 0 && mapCtrlSrc.indexOf('specSplit') >= 0 && mapCtrlSrc.indexOf('specExecute') >= 0,
+      '⑤ 规格三态（specSplit / specExecute / specComplete）在原生 board-prompts.ts 与 map-v2-controller.ts 完整保留',
+    )
     const yaml = fs.readFileSync(path.join(ROOT, 'config', 'prompts', 'map-advancement.yaml'), 'utf8')
     check(yaml.indexOf('specComplete:') >= 0 && yaml.indexOf('specExecute:') >= 0 && yaml.indexOf('specSplit:') >= 0, '⑤ 三态模板的正文真源都在 map-advancement.yaml')
     const completeAt = yaml.indexOf('specComplete:')

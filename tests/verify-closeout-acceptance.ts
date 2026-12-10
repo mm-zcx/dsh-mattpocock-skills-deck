@@ -30,6 +30,15 @@ const ADR_FILES = [
 ];
 const PLAN_FILE = 'docs/design/20261030-panel-snapshot-and-room-layering-plan.md';
 const DRILL_REQUIRED_IDS = [1, 10, 14, 17, 18, 22, 24, 27, 29];
+// 阶段四 #06 已物理清理旧 DSH 客户端/视图/构建归属门禁：以下 5 扇历史 #1700 矩阵条目仍保留在
+// tests/gate-map.json 历史台账中核对“曾在链上”，磁盘存在性对已退役条目不再要求。
+const RETIRED_PHASE4_GATES = new Set([
+  'verify-gate-map',
+  'verify-1640-unopened-merge',
+  'verify-689-counts-ui',
+  'verify-notification-center',
+  'verify-rest-fallback-banner',
+]);
 
 let total = 0;
 let failed = 0;
@@ -80,7 +89,9 @@ function validateMatrix(m: any, gateMap: any): string[] {
         if (g === 'FULL_CHAIN') continue;
         if (typeof g !== 'string' || !/^verify-[a-z0-9-]+$/.test(g)) { problems.push(tag + ' 门禁名形状坏: ' + g); continue; }
         const file = 'tests/' + g + '.ts';
-        if (!fs.existsSync(path.join(ROOT, file))) problems.push(tag + ' 引用的门禁文件不存在: ' + file);
+        if (!RETIRED_PHASE4_GATES.has(g) && !fs.existsSync(path.join(ROOT, file))) {
+          problems.push(tag + ' 引用的门禁文件不存在: ' + file);
+        }
         const onChain = Array.isArray(gateMap.gates) && gateMap.gates.some((x: any) => x && x.file === file);
         if (!onChain) problems.push(tag + ' 引用的门禁不在链上: ' + file);
       }

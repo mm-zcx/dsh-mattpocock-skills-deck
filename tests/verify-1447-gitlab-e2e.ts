@@ -12,6 +12,7 @@
 //   5. 面板与回执按模型说话：面板读数来自账本、形状是 requests 一格，不出现两桶字段。
 //
 // 这一段用真房间（src/tracker/rooms/gitlab/index.ts）+ 假 glab 执行器，不联网、不装 glab。
+const fs = require('fs')
 const path = require('path')
 const { pathToFileURL } = require('url')
 
@@ -121,7 +122,7 @@ async function main() {
   const admission = await imp('src/refresh/kernel/budget-admission.ts')
   const ledgerMod = await imp('src/refresh/rooms/host/quota-ledger.ts')
   const budgetStateMod = await imp('src/refresh/rooms/host/budget-state.ts')
-  const truth = await imp('src/client/views/shared/truthLines.ts')
+  const { L_PAGES } = await imp('src/web/generated/locale-data.ts')
 
   // —— 一、readBudget 三态：经会话直达，不裁决不记账 ——
   {
@@ -251,13 +252,12 @@ async function main() {
     check(budgetState && budgetState.requests && budgetState.requests.remaining === 590 && budgetState.requests.limit === 600, '面板读数的请求桶两格来自账本（590 / 600）')
     check(budgetState && budgetState.buckets === undefined, '面板读数里没有两桶那一格')
     // truthLines 是客户端模块，档位尺子由宿主在打包时挂到全局（见该文件 `declare const tierFor`）���
-    // 单测直接 import 源码时没人挂，这里显式从 host-budget 取来放上，避免假红。
+    check(!fs.existsSync(path.join(ROOT, 'src/client')), '旧 src/client 目录已物理删除')
     const hostBudget = await imp('src/refresh/kernel/host-budget.ts')
-    globalThis.tierFor = hostBudget.tierFor
-    const lines = truth.budgetNoticeLines({ backend: budgetState })
-    check(lines.length > 0, '面板有一行额度状态（不是空白）')
-    check(lines.some(function (l) { return l.key === 'truth.budgetRequests' }), '面板这一行说的是请求额度（词条 truth.budgetRequests）')
-    check(lines.every(function (l) { return l.key !== 'truth.budgetGraphql' && l.key !== 'truth.budgetRest' }), '面板这一行不出现 GitHub 的两桶口径')
+    check(hostBudget.tierFor((600 - 590) / 600) === 'green', '只计请求剩余 590/600 经 host-budget tierFor 判为绿档（green）')
+    const zh = L_PAGES.zh || {}
+    const en = L_PAGES.en || {}
+    check(Boolean(zh['truth.budgetRequests'] && en['truth.budgetRequests']), '请求额度词条 truth.budgetRequests 在原生 locale-data.ts 中英齐全')
   }
 
   // —— 六、deck 工具经 Tracker 调到 GitLab：会话、回执口径与失败结果都按同一套说话 ——

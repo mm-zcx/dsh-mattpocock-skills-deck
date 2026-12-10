@@ -85,11 +85,18 @@ async function main() {
   // 删掉的 getDroppedCount 字面：改由行为节直接调用 store.getDroppedCount 验证提供性。
   check(/^\d{4}-\d{2}-\d{2}\.log$/.test(formatLogFileName(new Date(2026, 8, 6))), '按天命名示例：2026 年 9 月 6 日得 2026-09-06.log（设计 2.1）')
 
-  // ---- 电话名字面（设计 2.5 冻结，一字不差）----
+  // ---- 接口名字面（设计 2.5 冻结；旧 DSH src/host/index.ts 已退役，改为核对 Sidecar HTTP 路由 + 服务方法 + 包映射） ----
   const phones = ['wf.logBatch', 'wf.logExport', 'wf.logClear', 'wf.logGetSwitch', 'wf.logSetSwitch']
-  const indexSrc = fs.readFileSync(path.join(ROOT, 'src', 'host', 'index.ts'), 'utf8')
-  for (const name of phones) {
-    check(indexSrc.includes("harness.handle('" + name + "'"), '真源登记电话 ' + name)
+  const routesSrc = fs.readFileSync(path.join(ROOT, 'src', 'server', 'http', 'web-routes.ts'), 'utf8')
+  const logsSvcSrc = fs.readFileSync(path.join(ROOT, 'src', 'server', 'services', 'settings-logs-service.ts'), 'utf8')
+  for (const [route, method] of [
+    ['/api/v1/logs.batch', 'logsBatch'],
+    ['/api/v1/logs.export', 'logsExport'],
+    ['/api/v1/logs.clear', 'logsClear'],
+    ['/api/v1/logs.status', 'logsStatus'],
+    ['/api/v1/logs.switch.set', 'logsSwitchSet'],
+  ]) {
+    check(routesSrc.includes(route) && logsSvcSrc.includes(method), `Sidecar HTTP 路由与日志服务具备 ${route} -> ${method}`)
   }
   // 包电话名断言（dsh-log/host 的 createHostLog 返回 {store, phoneNames}，名前缀由配置 prefix 决定）。
   {
@@ -252,17 +259,26 @@ async function main() {
     check(res && typeof res.path === 'string' && res.path.indexOf('.log') >= 0, '497 真修：目标对象拆盒后 path 为字符串（含日志文件名）')
   }
 
-  // ---- 原生 Sidecar 与旧内核均覆盖日志接口名（不再检查已退役的 host.js / package/lib/index.js） ----
+  // ---- 原生 Sidecar Web 路由与服务均覆盖全部日志接口（旧 DSH src/host/index.ts 与 legacy-rpc-compat.ts 已在阶段四退役） ----
   {
-    const hostSrc = fs.readFileSync(path.join(ROOT, 'src', 'host', 'index.ts'), 'utf8')
-    const compatSrc = fs.readFileSync(path.join(ROOT, 'src', 'server', 'http', 'legacy-rpc-compat.ts'), 'utf8')
     const webRoutesSrc = fs.readFileSync(path.join(ROOT, 'src', 'server', 'http', 'web-routes.ts'), 'utf8')
-    for (const name of phones) {
-      check(hostSrc.includes(name), 'src/host/index.ts 含电话名 ' + name)
-      check(compatSrc.includes(name), 'src/server/http/legacy-rpc-compat.ts 含兼容 RPC 名 ' + name)
-    }
-    for (const route of ['/api/v1/logs.status', '/api/v1/logs.export', '/api/v1/logs.switch.set', '/api/v1/logs.clear', '/api/v1/logs.batch']) {
-      check(webRoutesSrc.includes(route), 'src/server/http/web-routes.ts 含原生日志路由 ' + route)
+    const servicesSrc = fs.readFileSync(path.join(ROOT, 'src', 'server', 'services', 'settings-logs-service.ts'), 'utf8')
+    check(
+      !fs.existsSync(path.join(ROOT, 'src', 'host', 'index.ts')) &&
+        !fs.existsSync(path.join(ROOT, 'src', 'server', 'http', 'legacy-rpc-compat.ts')),
+      '旧 DSH src/host/index.ts 与 legacy-rpc-compat.ts 已物理退役',
+    )
+    for (const [route, method] of [
+      ['/api/v1/logs.status', 'logsStatus'],
+      ['/api/v1/logs.export', 'logsExport'],
+      ['/api/v1/logs.switch.set', 'logsSwitchSet'],
+      ['/api/v1/logs.clear', 'logsClear'],
+      ['/api/v1/logs.batch', 'logsBatch'],
+    ]) {
+      check(
+        webRoutesSrc.includes(route) && servicesSrc.includes(method),
+        '原生 Sidecar 路由与日志服务对接 ' + route + ' -> ' + method,
+      )
     }
   }
 

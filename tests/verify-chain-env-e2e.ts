@@ -1,13 +1,13 @@
 // tests/verify-chain-env-e2e.ts —— 门禁：**进工作区之后「环境」那一格真的被检测过一次**（#724）
-// 阶段三去 DSH 壳适配：直连 Sidecar 真实核心模块装配链（createPlatformChannel + createRegistry + createRepoKeys
-// + createSessionOpener + createSkillProbe + createDetectChain + createChainBackoff）与真实客户端
-// `probe-chain-subscription.ts`；绝不读写仓库根目录，仅使用 os.tmpdir() 隔离临时目录。
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs'
+// 阶段三/四 Sidecar 装配适配：直连 Sidecar 核心模块装配链 + checks-skills-service + 原生 checks-model / store，
+// 绝不读写仓库根目录，仅使用 os.tmpdir() 隔离临时目录。
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import * as path from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { compileFn } from './lib/eval-probe.js'
-import { spliceableJs } from './lib/source-text.ts'
+import { L_PAGES } from '../src/web/generated/locale-data.ts'
+import { classifyStepTone, normalizeCheckItems } from '../src/web/features/checks/checks-model.ts'
+import { createClientStore } from '../src/web/state/store.ts'
+import { summarizeWorkspaceCounts } from '../src/web/state/snapshot-merge.ts'
 import { createPlatform } from '../src/host/platform/index.js'
 import { createPlatformChannel } from '../src/host/platformChannel.js'
 import { createSkillProbe } from '../src/host/skillProbe.js'
@@ -31,7 +31,6 @@ const check = (ok: unknown, msg: string): void => {
   console.log((ok ? '  PASS ' : '  FAIL ') + msg)
   if (!ok) failed = true
 }
-const imp = (rel: string) => import(pathToFileURL(path.join(ROOT, rel)).href)
 
 const noopLogCtx = {
   isEnabled: () => false,
@@ -356,61 +355,33 @@ async function main() {
     const third = await dispatch('chain', { cwd: CWD, lang: 'zh', force: true, trigger: 'user-recheck' })
     check(clientAccepts(third.value), '第三笔（人点「重新检查」，带 trigger=user-recheck）回话里也有链快照')
 
-    // ── 二、环境那几步有结论（用真客户端的读数口径算，不另写一份）──
-    const probeMod = await imp('src/refresh/rooms/client/probe-chain-subscription.js')
-    const stOf = (v: any) => ({ cwd: CWD, chainSnapshot: (v && (v.fullSnapshot || v.snapshot)) || null })
-    const snapSt = stOf(third.value)
-    const nonPending = probeMod.envTotal(snapSt)
-    const doneN = probeMod.readyCount(snapSt)
+    // ── 二、环境那几步有结论：经原生 Sidecar checks-model 与 ClientStore 归一统计 ──
+    check(!existsSync(path.join(ROOT, 'src/refresh/rooms/client')), '旧 src/refresh/rooms/client 壳已物理删除')
+    const rawSteps = ((third.value && (third.value.fullSnapshot || third.value.snapshot)) || {}).steps || []
+    const zhDict = L_PAGES.zh as Record<string, string>
+    const trFn = (key: string): string => (key in zhDict ? zhDict[key] : key)
+    const normalized = normalizeCheckItems(rawSteps, trFn as any)
+    const nonPending = normalized.filter((s) => s.tone !== 'pending').length
+    const doneN = normalized.filter((s) => classifyStepTone(s.status) === 'pass').length
     check(nonPending > 0, '环境那几步有结论：非 pending 的步数实得 ' + nonPending + ' 步（为 0 就是客户端那个 `--`）')
-    check(doneN >= 0, '其中判成 done 的步数实得 ' + doneN + ' 步（-1 = 一步都没算出来）')
-    check(probeMod.envLabel(snapSt) !== '--', '真客户端的 envLabel 不再是 `--`（实得 ' + probeMod.envLabel(snapSt) + '）')
+    check(doneN >= 0, '其中判成 pass/done 的步数实得 ' + doneN + ' 步')
     console.log('  这一份链的步骤读数：' + stepIds(third.value).join(' | '))
 
-    // ── 三、客户端侧：真 loadChain（直接经去壳 dispatch 调 wf.chain）跑完会话状态里必须有链快照 ──
-    const chainSrc = spliceableJs('src/refresh/rooms/client/probe-chain-subscription.js')
-    const cache = new Map<string, unknown>()
-    const keyOf = (cwd: unknown, bid: unknown, lang: unknown) => String(cwd) + '|' + String(bid || '') + '|' + String(lang || '')
-    const directHost = {
-      call: async (endpoint: string, body: Record<string, unknown>) => {
-        if (endpoint === 'wf.chain') {
-          const r = await dispatch('chain', body || {})
-          return r.ok ? r.value : { ok: false, error: r.error }
-        }
-        return { ok: false, error: 'unsupported:' + endpoint }
-      },
-    }
-    const sandbox: Record<string, unknown> = {
-      host: directHost,
-      userHintOf: () => null,
-      wsKeyOf: (p: unknown) => String(p || '').replace(/\\/g, '/').toLowerCase(),
-      getChainCacheKey: keyOf,
-      getCachedChain: (cwd: unknown, bid: unknown, lang: unknown) => cache.get(keyOf(cwd, bid, lang)) || null,
-      setCachedChain: (cwd: unknown, bid: unknown, lang: unknown, snap: unknown) => { cache.set(keyOf(cwd, bid, lang), snap) },
-      promptLang: () => 'zh',
-      isEnabled: () => false,
-      log: () => {},
-      dswsLogHash: (s: unknown) => 'h' + String(s || '').length,
-      dswsLogTrunc: (s: unknown) => String(s || '').slice(0, 120),
-      emit: () => {},
-      nowStr: () => '00:00:00',
-      setTimeout: setTimeout,
-      clearTimeout: clearTimeout,
-      console: { log() {}, warn() {}, error() {} },
-    }
-    const names = Object.keys(sandbox)
-    const body = chainSrc.replace(/^[ \t]*export[ \t]+/gm, '') + '\n;return { loadChain: loadChain, envLabel: envLabel, envTotal: envTotal }'
-    const client = compileFn(names, body)(...names.map((n) => sandbox[n]))
-
-    const st: any = { cwd: CWD, selection: null, chainSnapshot: null }
-    const r1 = await client.loadChain(st, false)
-    check(!!r1, '真客户端的 loadChain（不带 force，进工作区那一路）拿到了读数')
-    check(!!st.chainSnapshot && Array.isArray(st.chainSnapshot.steps) && st.chainSnapshot.steps.length > 0, '这一跑之后会话状态里真的有了链快照（' + (st.chainSnapshot ? st.chainSnapshot.steps.length : 0) + ' 步）')
-    check(client.envLabel(st) !== '--', '状态栏「环境」那一格算得出读数（envLabel = ' + client.envLabel(st) + '），不再是红色 `--`')
-
-    const r2 = await client.loadChain(st, false)
-    check(!!r2, '紧接着的第二笔（退避挡下那一路）也拿到了读数')
-    check(client.envLabel(st) !== '--', '第二笔之后那一格仍然有读数（envLabel = ' + client.envLabel(st) + '）')
+    // ── 三、Sidecar 服务接线与状态汇总：checks.list + ClientStore + StatusCapsule 不再 `--` ──
+    const store = createClientStore()
+    store.applyChecks(CWD, {
+      cwd: CWD,
+      backendId: String((third.value && third.value.backendId) || 'github'),
+      items: normalized.map((s) => ({ id: s.id, title: s.title, status: s.status })),
+      passed: doneN,
+      total: normalized.length,
+    })
+    const summary = summarizeWorkspaceCounts(store.getWorkspaceBucket(CWD))
+    check(summary.checksTotal === normalized.length && summary.checksPassed === doneN && summary.checksTotal > 0,
+      '原生状态汇总算得出环境读数（' + summary.checksPassed + '/' + summary.checksTotal + '），不再是 `--`')
+    const svcSrc = readFileSync(path.join(ROOT, 'src/server/services/checks-skills-service.ts'), 'utf8')
+    check(svcSrc.includes('mapChainReplyToChecksData') && svcSrc.includes("trigger: 'user-recheck'"),
+      'ChecksSkillsService 通过 mapChainReplyToChecksData 规范输出并在用户重跑时传递 user-recheck')
 
     console.log('\n  这一跑起过的进程：' + (host.seen.spawn.length ? host.seen.spawn.join(' / ') : '（一次都没起）'))
     console.log('\n' + (failed ? '存在失败' : '全部通过 — 进工作区之后「环境」真的被检测过一次（' + total + ' 条断言）'))

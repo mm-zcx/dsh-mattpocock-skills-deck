@@ -22,10 +22,10 @@ import {
   DIAGNOSTIC_RUNTIME_SQLITE_UNAVAILABLE,
   IPC_DECK_TOOLS,
 } from '../src/shared/api-contract/index.js'
-import { DECK_SETTINGS_BUS_SLOT } from '../src/shared/config-store/src/settings.js'
 
 const REPO_ROOT = process.cwd()
 const LEGACY_HOST_LOG_SLOT = '__dsh_mattskillsdeck_host_log__'
+const LEGACY_SETTINGS_BUS_SLOT = '__dsh_mattskillsdeck_settings_bus__'
 
 function makeTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix))
@@ -110,11 +110,11 @@ test('阶段一 #03：Sidecar 静态装配点全链路隔离集成（零全局�
 
   const g = globalThis as Record<string, unknown>
   const hadHostLogBefore = Object.prototype.hasOwnProperty.call(g, LEGACY_HOST_LOG_SLOT)
-  const hadSettingsBusBefore = Object.prototype.hasOwnProperty.call(g, DECK_SETTINGS_BUS_SLOT)
+  const hadSettingsBusBefore = Object.prototype.hasOwnProperty.call(g, LEGACY_SETTINGS_BUS_SLOT)
   const prevHostLog = g[LEGACY_HOST_LOG_SLOT]
-  const prevSettingsBus = g[DECK_SETTINGS_BUS_SLOT]
+  const prevSettingsBus = g[LEGACY_SETTINGS_BUS_SLOT]
   delete g[LEGACY_HOST_LOG_SLOT]
-  delete g[DECK_SETTINGS_BUS_SLOT]
+  delete g[LEGACY_SETTINGS_BUS_SLOT]
 
   const stderrLines: string[] = []
   let assembly: Awaited<ReturnType<typeof createSidecarAssembly>> | null = null
@@ -152,10 +152,10 @@ test('阶段一 #03：Sidecar 静态装配点全链路隔离集成（零全局�
       await failedAssembly.dispose()
     }
 
-    // ③ 装配点与全链路绝不向 globalThis 写入旧 HOST_LOG_SLOT 或 DECK_SETTINGS_BUS_SLOT（且 host-log-slot.ts 已物理清零）
+    // ③ 装配点与全链路绝不向 globalThis 写入旧 HOST_LOG_SLOT 或 LEGACY_SETTINGS_BUS_SLOT（且 host-log-slot.ts 已物理清零）
     assert.equal(fs.existsSync(path.join(REPO_ROOT, 'src', 'shared', 'host-log-slot.ts')), false)
     assert.equal(g[LEGACY_HOST_LOG_SLOT], undefined)
-    assert.equal(g[DECK_SETTINGS_BUS_SLOT], undefined)
+    assert.equal(g[LEGACY_SETTINGS_BUS_SLOT], undefined)
 
     // ④ 设置变更通过内存 SettingsBus 精确送达订阅者，不碰 globalThis
     const receivedUpdates: Array<Record<string, unknown>> = []
@@ -182,7 +182,7 @@ test('阶段一 #03：Sidecar 静态装配点全链路隔离集成（零全局�
 
     unsub()
     assert.equal(g[LEGACY_HOST_LOG_SLOT], undefined)
-    assert.equal(g[DECK_SETTINGS_BUS_SLOT], undefined)
+    assert.equal(g[LEGACY_SETTINGS_BUS_SLOT], undefined)
 
     // 验证设置确实写进隔离的 homeDir 而不是系统真实用户主目录
     const expectedSettingsFile = path.join(homeDir, '.dsh', 'mattskillsdeck', 'settings.yaml')
@@ -323,7 +323,7 @@ test('阶段一 #03：Sidecar 静态装配点全链路隔离集成（零全局�
     assert.equal(assembly.ports.env.cacheDir, path.join(pluginDataDir, 'cache'))
     assert.equal(await assembly.repoKeys.getCacheDir(), path.join(pluginDataDir, 'cache'))
     assert.equal(g[LEGACY_HOST_LOG_SLOT], undefined)
-    assert.equal(g[DECK_SETTINGS_BUS_SLOT], undefined)
+    assert.equal(g[LEGACY_SETTINGS_BUS_SLOT], undefined)
 
     await assembly.dispose()
     // 验证 dispose 幂等可重复调用
@@ -347,8 +347,8 @@ test('阶段一 #03：Sidecar 静态装配点全链路隔离集成（零全局�
     }
     if (hadHostLogBefore) g[LEGACY_HOST_LOG_SLOT] = prevHostLog
     else delete g[LEGACY_HOST_LOG_SLOT]
-    if (hadSettingsBusBefore) g[DECK_SETTINGS_BUS_SLOT] = prevSettingsBus
-    else delete g[DECK_SETTINGS_BUS_SLOT]
+    if (hadSettingsBusBefore) g[LEGACY_SETTINGS_BUS_SLOT] = prevSettingsBus
+    else delete g[LEGACY_SETTINGS_BUS_SLOT]
     fs.rmSync(tempRoot, { recursive: true, force: true })
   }
 })
@@ -359,9 +359,9 @@ test('阶段一 #03：A 组去壳模块无 HostCtx 时直接传入原生端口�
   const homeDir = path.join(tempRoot, 'home')
   const dataDir = path.join(tempRoot, 'data')
   const g = globalThis as Record<string, unknown>
-  const hadSettingsBusBefore = Object.prototype.hasOwnProperty.call(g, DECK_SETTINGS_BUS_SLOT)
-  const prevSettingsBus = g[DECK_SETTINGS_BUS_SLOT]
-  delete g[DECK_SETTINGS_BUS_SLOT]
+  const hadSettingsBusBefore = Object.prototype.hasOwnProperty.call(g, LEGACY_SETTINGS_BUS_SLOT)
+  const prevSettingsBus = g[LEGACY_SETTINGS_BUS_SLOT]
+  delete g[LEGACY_SETTINGS_BUS_SLOT]
 
   try {
     const ports = createNativeHostPorts({ pluginRoot, dataDir, homeDir, pluginVersion: '2.0.0-test' })
@@ -380,7 +380,7 @@ test('阶段一 #03：A 组去壳模块无 HostCtx 时直接传入原生端口�
       onSettingsChanged: (next: unknown) => events.push(next),
     })
     assert.equal(typeof sp.handleGetSettings, 'function')
-    assert.equal(g[DECK_SETTINGS_BUS_SLOT], undefined)
+    assert.equal(g[LEGACY_SETTINGS_BUS_SLOT], undefined)
 
     const boot = createBootstrap({ pluginRoot })
     const probeNames = await boot.getMattSkillProbeNames()
@@ -413,8 +413,8 @@ test('阶段一 #03：A 组去壳模块无 HostCtx 时直接传入原生端口�
     assert.equal(cwdRes.ok, false)
     assert.equal(cwdRes.kind, 'no-service')
   } finally {
-    if (hadSettingsBusBefore) g[DECK_SETTINGS_BUS_SLOT] = prevSettingsBus
-    else delete g[DECK_SETTINGS_BUS_SLOT]
+    if (hadSettingsBusBefore) g[LEGACY_SETTINGS_BUS_SLOT] = prevSettingsBus
+    else delete g[LEGACY_SETTINGS_BUS_SLOT]
     fs.rmSync(tempRoot, { recursive: true, force: true })
   }
 })

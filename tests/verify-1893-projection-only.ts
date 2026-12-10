@@ -25,10 +25,10 @@
  */
 // 门禁归属: src/refresh/rooms/host/session-snapshot-cache.ts
 // 门禁归属: src/refresh/rooms/host/snapshot-library-first-screen.ts
-// 门禁归属: src/host/index.ts
 // 门禁归属: src/refresh/rooms/host/patch-wiring.ts
 // 门禁归属: src/refresh/rooms/host/snapshot-view-projection.ts
-// 门禁归属: src/refresh/rooms/client/snapshot-sync.ts
+// 门禁归属: src/web/state/sync-controller.ts
+// 门禁归属: src/web/features/board/BoardList.tsx
 
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import * as os from 'node:os'
@@ -365,15 +365,17 @@ async function main(): Promise<void> {
     check(net.list === listBefore, 'C9 第二次首屏没有发起任何取数请求（库已经能交付）', { before: listBefore, now: net.list })
     check(!!snap2 && snap2.fromCache === true && !snap2.snapshotFetch, 'C10 库回放的这一份不冒充在线重建（snapshotFetch 为空）', snap2 && snap2.snapshotFetch)
 
-    // 界面怎么表达「正在取数」：加载态那条路用专门的一句文案，而不是空白。
-    const listViewSrc = sourceOf('src/client/views/ListTab.ts')
-    check(listViewSrc.indexOf("tr('list.fetching')") >= 0, 'C11 首屏加载遮罩说的是「正在取数」那句（list.fetching）')
-    const syncSrc = sourceOf('src/refresh/rooms/client/snapshot-sync.ts')
-    check(syncSrc.indexOf("if (!hasCache && !st.snapshot && !silent) st.snapMode = 'loading'") >= 0,
-      'C12 手上没有数据、也不是静默刷新时一律进加载态（库空要等一趟在线重建，界面不许空白）')
+    // 界面怎么表达「正在取数/加载中」：原生 Web 首屏无快照时一律先标 syncState='loading' 并渲染加载态，绝不空白。
+    const boardListSrc = sourceOf('src/web/features/board/BoardList.tsx')
+    check(boardListSrc.indexOf("if (!hasSnapshot && loading)") >= 0 && boardListSrc.indexOf("tr('list.loading')") >= 0,
+      'C11 任务板首屏无快照且加载中时渲染 list.loading（绝不空白）')
+    const syncSrc = sourceOf('src/web/state/sync-controller.ts')
+    check(syncSrc.indexOf("store.setWorkspaceSyncState(cwd, 'loading')") >= 0,
+      'C12 发起全量读取前将工作区状态置为 loading')
     const flow = sourceOf('config/copy/flow.yaml')
-    check(flow.indexOf('list.fetching: 正在取数…') >= 0 && flow.indexOf('list.fetching: Fetching…') >= 0,
-      'C13 「正在取数」文案中英两份都在词表里')
+    check(flow.indexOf('list.loading: 加载中…') >= 0 && flow.indexOf('list.loading: Loading…') >= 0
+      && flow.indexOf('list.fetching: 正在取数…') >= 0 && flow.indexOf('list.fetching: Fetching…') >= 0,
+      'C13 加载中与正在取数文案中英两份都在词表里')
     closeSnapshotLibraries()
   } finally {
     try { rmSync(cRoot, { recursive: true, force: true }) } catch (eR) { /* 清理失败不影响结论 */ }

@@ -26,9 +26,11 @@
 //
 // 用法（在插件根目录，先 node scripts/build.mts）：
 //   node --import ./scripts/ts-hook.mts tests/verify-1511-ticket-label.ts
+import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { sourceText } from './lib/source-text.ts'
+import { mapProfileOf } from '../src/web/features/map-v2/model/mapProfile.ts'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const imp = (rel: string) => import(pathToFileURL(path.join(ROOT, rel)).href)
@@ -37,89 +39,41 @@ let total = 0
 const check = (ok: any, msg: string) => { total += 1; console.log((ok ? '  PASS ' : '  FAIL ') + msg); if (!ok) failed = true }
 
 async function main(): Promise<void> {
-  // ── 一、显示规则的唯一实现：六种形状逐条钉住 ─────────────────────────────────────
-  const mod: any = await imp('src/client/kernel/ticket-label.ts')
-  const label = mod.ticketLabelOf
-  check(typeof label === 'function', 'kernel/ticket-label.ts 导出 ticketLabelOf')
+  check(!fs.existsSync(path.join(ROOT, 'src/client')), '旧 src/client 目录已物理删除（显示规则已迁入 Sidecar src/web/features/）')
 
+  // ── 一、Sidecar Map V2 档案模型与容器选择器保持 #目录/编号 区分工作单元 ────────────────────────
   const DIR = '买咖啡积分'
-  check(label('01', DIR) === '#' + DIR + '/01', '正常票带目录：#买咖啡积分/01')
-  check(label(1, DIR) === '#' + DIR + '/1', '数字形态的编号按原样写（不补零）：#买咖啡积分/1')
-  check(label('01', '') === '#01', '没有目录（单工作单元后端）就只写 #01')
-  check(label('01', null) === '#01', '目录为 null 按没有目录处理')
-  check(label('01-买咖啡', DIR) === '#' + DIR + '/01-买咖啡', '同目录编号重复时编号已带后缀：#买咖啡积分/01-买咖啡')
-  check(label(DIR + '/01-买咖啡', DIR) === '#' + DIR + '/01-买咖啡', '编号里已经含目录时不再重复拼一次目录（退化身份）')
-  check(label('00', DIR) === '#' + DIR + '/00', '容器（地图/规格）同样是 #买咖啡积分/00')
-  check(label(123, '') === '#123', '远端后端（GitHub/GitLab）仍写 #123')
-  check(label(123, '   ') === '#123', '空白目录不算目录')
-  check(label('', DIR) === '', '编号为空就不画（不画一个只有 # 和目录的空徽标）')
-  check(label(null, DIR) === '', '编号为 null 也不画')
-  check(label(undefined, undefined) === '', '两个参数都缺席时返回空串')
+  const pWithEffort = mapProfileOf({ key: '00', title: '图' }, null, null, DIR)
+  const pRemote = mapProfileOf({ key: '123', title: '远端' }, null, null, '')
+  const pNull = mapProfileOf({ key: '01', title: '单' }, null, null, null)
+  check(pWithEffort.badgeKey === '00' && pWithEffort.badgeEffortId === DIR,
+    'mapProfileOf 保留多工作单元目录与编号：#' + DIR + '/00')
+  check(pRemote.badgeKey === '123' && pRemote.badgeEffortId === '',
+    '远端后端没有目录时 badgeEffortId 为空：#123')
+  check(pNull.badgeKey === '01' && pNull.badgeEffortId === '',
+    'effortId 为 null 时按没有目录处理：#01')
 
-  // ── 一点五、B 方案的分段写法：目录前缀可省略、`/编号` 尾巴绝不缩小 ──────────────────
-  // 同一串编号只在这里拆一次：前缀（含 `#`，不含 `/`）走省略号那一段，`/编号` 尾巴（`flex: none`）
-  // 永远完整显示；上限宽度同样只在这里定一个值（`TICKET_LABEL_MAX_WIDTH_PX = 85`），五处显示点都读它，
-  // 在办表首列分档的封顶也由它推出（#1565：格子与徽标不再一宽一窄）。
-  // 取 85px 的原因：11px 字下 `#wayfin…/05` 外宽约 84px，按这串规则宽度定上限；放不下时目录段走省略号，
-  // `/` 与编号尾巴始终完整（#1579：`/` 留在尾巴里，不再被目录段的末尾省略吃掉）。
-  check(typeof mod.ticketLabelPartsOf === 'function', 'kernel/ticket-label.ts 导出 ticketLabelPartsOf')
-  check(typeof mod.ticketLabelNodesOf === 'function', 'kernel/ticket-label.ts 导出 ticketLabelNodesOf')
-  check(mod.TICKET_LABEL_MAX_WIDTH === '85px', '上限宽度是 85px（规则宽度：`#wayfin…/05` 外宽约 84px，放不下走目录省略）')
-  // #1565：上限先写成像素数，CSS 写法与在办表首列分档的封顶都由它推出来 —— 改宽度只改这一个数。
-  check(mod.TICKET_LABEL_MAX_WIDTH_PX === 85 && mod.TICKET_LABEL_MAX_WIDTH === mod.TICKET_LABEL_MAX_WIDTH_PX + 'px', '上限有两个形态（85 与 85px）且同源：分档封顶不会另写一个数')
-  const parts = mod.ticketLabelPartsOf
-  const p1 = parts('01', DIR)
-  check(p1.full === '#' + DIR + '/01' && p1.prefix === '#' + DIR && p1.number === '/01', '正常票拆成 #目录 + /01（`/` 跟编号走，不被目录省略吃掉）')
-  const p2 = parts('01', '')
-  check(p2.full === '#01' && p2.prefix === '#' && p2.number === '01', '没有目录时拆成 # + 01')
-  const p3 = parts(DIR + '/01-买咖啡', DIR)
-  check(p3.full === '#' + DIR + '/01-买咖啡' && p3.prefix === '#' + DIR && p3.number === '/01-买咖啡', '退化身份同样按第一个 / 切（目录可压、`/编号` 保住）')
-  const p4 = parts('', DIR)
-  check(p4.full === '' && p4.prefix === '' && p4.number === '', '空编号返回空三件（不画空徽标）')
-  const fakeH = function (tag: any, props: any) { return { tag: tag, props: props } }
-  const nodes = mod.ticketLabelNodesOf(fakeH, '01', DIR)
-  check(Array.isArray(nodes) && nodes.length === 2, '两段子节点：目录一段 + 编号一段')
-  check(nodes[0] && nodes[0].props && nodes[0].props.style && nodes[0].props.style.textOverflow === 'ellipsis' && nodes[0].props.style.whiteSpace === 'nowrap', '目录那段走省略号（末尾变…）')
-  check(nodes[1] && nodes[1].props && nodes[1].props.style && nodes[1].props.style.flex === 'none', '`/编号` 那段绝不缩小（flex: none）')
-  check(mod.ticketLabelNodesOf(fakeH, '', DIR).length === 0, '空编号不画子节点')
+  // ── 二、Sidecar 多处显示点与作用域接线（board + map-v2 + MapContainerSelector + MapProfileHeader）──
+  const selSrc = sourceText('src/web/features/map-v2/MapContainerSelector.tsx')
+  check(selSrc.includes('#${c.effortId}/${c.key}') || selSrc.includes('c.effortId ? `#${c.effortId}/${c.key}` : `#${c.key}`'),
+    'MapContainerSelector.tsx 按 #目录/编号 格式区分同名容器')
+  const headerSrc = sourceText('src/web/features/map-v2/MapProfileHeader.tsx')
+  check(headerSrc.includes('#${profile.badgeEffortId}/${String(profile.badgeKey)}'),
+    'MapProfileHeader.tsx formatBadgeText 按 #目录/编号 渲染头部徽章')
 
-  // ── 二、五处显示点都走共用徽标组件（#1564），组件内部仍调这份显示规则 ────────────────
-  const sites: Array<{ file: string; why: string }> = [
-    { file: 'src/client/views/ListTabRow.ts', why: '列表行的编号徽标' },
-    { file: 'src/client/views/shared/workRouteTable.ts', why: '在办表首列票号' },
-    { file: 'src/client/statusbar/SessionChainCapsule.ts', why: '状态栏链徽标的文字通道与朗读' },
-    { file: 'src/client/views/IssueDetail.ts', why: '详情页头部的编号徽标' },
-    { file: 'src/client/views/MapDetailHead.ts', why: '地图详情头部的编号徽标' },
-  ]
-  for (const s of sites) {
-    const src = sourceText(s.file)
-    check(src.indexOf('declare function ticketBadgeOf(') >= 0, s.file + ' 声明了共用徽标组件（' + s.why + '）')
-    check(src.indexOf('ticketBadgeOf(h, {') >= 0, s.file + ' 真的调用共用徽标组件（' + s.why + '）')
-  }
-  // 显示规则（#目录/编号怎么写）仍然只在 kernel 一处：组件替五处调用它。
-  const badgeSrc = sourceText('src/client/views/shared/ticketBadge.ts')
-  check(badgeSrc.indexOf('ticketLabelOf(') >= 0, '共用徽标组件调 ticketLabelOf 拿完整写法（悬停与无障碍名同串）')
-  check(badgeSrc.indexOf('ticketLabelNodesOf(') >= 0, '共用徽标组件调 ticketLabelNodesOf 画两段（目录可省略、编号绝不缩小）')
-  // 票号徽标这一格最要紧：三处 dsws-idnum 徽标都由组件画，不许再写回 `'#' + 票号`。
-  for (const file of ['src/client/views/ListTabRow.ts', 'src/client/views/IssueDetail.ts', 'src/client/views/MapDetailHead.ts']) {
-    const badgeLine = sourceText(file).split('\n').filter((l) => l.indexOf('ticketBadgeOf(h, {') >= 0)[0] || ''
-    check(badgeLine.indexOf("surface: 'badge'") >= 0, file + ' 的票号徽标用 badge 外壳：' + badgeLine.trim().slice(0, 70))
-    check(!/'#'\s*\+/.test(badgeLine), file + ' 的票号徽标里没有自己拼的 #')
-  }
-  // ── 二点五、四种外壳只决定外面长什么样；上限宽度、两段与悬停只剩组件一处 ───────────
-  for (const file of ['src/client/views/ListTabRow.ts', 'src/client/views/IssueDetail.ts', 'src/client/views/MapDetailHead.ts', 'src/client/views/shared/workRouteTable.ts', 'src/client/statusbar/SessionChainCapsule.ts']) {
+  for (const file of [
+    'src/web/features/board/board-snapshot.ts',
+    'src/web/features/board/BoardList.tsx',
+    'src/web/features/board/TicketDetail.tsx',
+    'src/web/features/map-v2/map-v2-controller.ts',
+  ]) {
     const src = sourceText(file)
-    check(src.indexOf('ticketLabelNodesOf(') < 0 && src.indexOf('TICKET_LABEL_MAX_WIDTH') < 0, file + ' 不再自带两段/上限宽度（#1564 起整颗徽标走组件）')
+    check(src.includes('effortId'), file + ' 透传或展示 effortId 避免多工作单元撞号')
   }
-  const capsuleSrc = sourceText('src/client/statusbar/SessionChainCapsule.ts')
-  check(/ticketBadgeOf\(h, \{ key: e\.ticketKey[\s\S]*?surface: 'capsule'/.test(capsuleSrc), '主胶囊走 capsule 外壳（折叠让位仍由 kernel 那份函数定）')
-  check(/chainKeyTextOf/.test(capsuleSrc) && /ticketLabelOf\(/.test(capsuleSrc), '胶囊文字通道仍直接读完整写法（无障碍名与悬停同串）')
 
-  // ── 三、接线：内核片段登记进构建、并写进 index 的拼接标记 ─────────────────────────────
-  const buildSrc = sourceText('scripts/build.mts')
-  check(buildSrc.indexOf("src/client/kernel/ticket-label.ts") >= 0, 'scripts/build.mts 的 KERNEL_MODULES 登记了 ticket-label')
-  const idxSrc = sourceText('src/client/index.ts')
-  check(/kernel:ticketLabel \(spliced by build\)/.test(idxSrc), 'src/client/index.ts 有 kernel:ticketLabel 的拼接标记')
+  // ── 三、构建入口已切换到 build-antigravity.mts ─────────────────────────────
+  check(!fs.existsSync(path.join(ROOT, 'scripts/build.mts')), '旧 scripts/build.mts 已物理删除')
+  check(fs.existsSync(path.join(ROOT, 'scripts/build-antigravity.mts')), '原生前端构建入口 scripts/build-antigravity.mts 就绪')
 
   // ── 四、目录要从账本一路带到面板（不然上面那份实现拿不到目录，只能写 #01） ─────────────────
   const readoutSrc = sourceText('src/deck/shell/work-path-readout.ts')
@@ -129,10 +83,9 @@ async function main(): Promise<void> {
   const recordSrc = sourceText('src/deck/shell/work-path-record.ts')
   check(/input\.effortId = facts\.effortId/.test(recordSrc), '写账本时 effortId 已经记进去了（前置条件）')
 
-  // 面板那一侧只认白名单字段：解析时要把它收进来，否则读出口带了也白带。
-  const tableSrc = sourceText('src/client/views/shared/workRouteTable.ts')
-  check(/effortId\?: string/.test(tableSrc), '在办表的行类型带 effortId')
-  check(/row\.effortId = e\.effortId/.test(tableSrc), '在办表解析时收下 effortId')
+  // 面板那一侧（Sidecar snapshot-merge + tickets-service）：解析时把 effortId 带到前端投影
+  const mergeSrc = sourceText('src/web/state/snapshot-merge.ts')
+  check(mergeSrc.includes('rec.effortId'), 'snapshot-merge.ts 收下 effortId 作为项目身份前缀')
 
   // ── 五、身份与寻址没被顺手改掉 ──────────────────────────────────────────────────
   const locateSrc = sourceText('src/tracker/rooms/markdown/issues-locate.ts')

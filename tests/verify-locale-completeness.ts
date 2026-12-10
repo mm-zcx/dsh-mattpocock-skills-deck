@@ -43,7 +43,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
 import {
   COPY_DIR_REL,
-  LOCALE_DATA_REL,
+  WEB_LOCALE_DATA_REL,
   readCopyConfig,
   readTimeValues,
   resolveTimeTokens,
@@ -55,8 +55,8 @@ import { sourcePath } from './lib/source-text.ts'
 const ROOT: string = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 /** 词族 YAML 所在目录（按目录自动发现，不手写清单）。 */
 const COPY_DIR: string = path.join(ROOT, COPY_DIR_REL)
-/** 生成物：构建期现场生成的那一份 TypeScript 源码（不入库）。 */
-const GENERATED_FILE: string = path.join(ROOT, LOCALE_DATA_REL)
+/** 生成物：构建期现场生成的那一份原生前端 ESM TypeScript 源码（不入库）。 */
+const GENERATED_FILE: string = path.join(ROOT, WEB_LOCALE_DATA_REL)
 /** 生成器脚本：G 段 spawn 它跑 --check，证明生成物与 YAML 一致。 */
 const GENERATOR_REL: string = 'scripts/generate-locale-config.mts'
 /**
@@ -336,14 +336,14 @@ const main = async (): Promise<void> => {
   }
 
   // =========================================================================
-  // D. 生成物与源码关键键齐备（原生 Sidecar ESM 生成物 + 旧内核生成物，不扫已退役的旧 DSH 闭包产物）
+  // D. 原生前端生成物关键键齐备
   // =========================================================================
   console.log('')
   console.log('== D. 生成物里关键键齐备 ==')
   const require = createRequire(import.meta.url)
-  const { ensureLocaleData, WEB_LOCALE_DATA_REL } = require('./lib/locale-data.ts')
+  const { ensureLocaleData } = require('./lib/locale-data.ts')
   ensureLocaleData(ROOT)
-  for (const artifact of [LOCALE_DATA_REL, WEB_LOCALE_DATA_REL]) {
+  for (const artifact of [WEB_LOCALE_DATA_REL]) {
     let buf = ''
     try {
       buf = fs.readFileSync(path.join(ROOT, artifact), 'utf8')
@@ -437,7 +437,7 @@ const main = async (): Promise<void> => {
   // =========================================================================
   console.log('')
   console.log('== I. 生成物与 config/ 下的 YAML 一致 ==')
-  check(fs.existsSync(GENERATED_FILE), '生成物存在：' + LOCALE_DATA_REL)
+  check(fs.existsSync(GENERATED_FILE), '生成物存在：' + WEB_LOCALE_DATA_REL)
   // G 段 spawn 生成器 --check：改了 YAML 忘了跑生成器（或手改了生成物），这里判红。
   // 与 verify-locale-config ① 重复是有意的：这扇门禁的 A/B/F 判据都以生成物里的文案为准，
   // 生成物过期时它自己必须先红，而不是拿一份过期产物判断「完整性」。
@@ -449,7 +449,7 @@ const main = async (): Promise<void> => {
   try {
     generatedText = fs.readFileSync(GENERATED_FILE, 'utf8')
   } catch (e) {
-    check(false, '读不到生成物 ' + LOCALE_DATA_REL + '：' + ((e && (e as Error).message) || e))
+    check(false, '读不到生成物 ' + WEB_LOCALE_DATA_REL + '：' + ((e && (e as Error).message) || e))
   }
   // 配置族数与生成物分段数一致（#1289 的病根就是目录里多出的词族没人管）。
   const segmentFamilies: string[] = []

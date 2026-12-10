@@ -20,7 +20,7 @@
 // 门禁归属: src/refresh/rooms/host/session-snapshot-cache.ts
 // 门禁归属: src/refresh/rooms/host/snapshot-library-adapter.ts
 
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -361,17 +361,16 @@ async function main(): Promise<void> {
     check(!!groupsD.parents && groupsD.parents.completeness === 'complete', 'D6 重启后父子这一组的三态从库出（父票本身从容器树读）', groupsD.parents)
     check(groupsD.review && groupsD.review.reason === 'not-applicable', 'D7 回包把「不适用」原样带给界面', groupsD.review)
 
-    // ── E. 客户端没有第二份持久快照（三个后端共用同一份实现）───────────────────────
-    const clientDir = path.join(ROOT, 'src', 'refresh', 'rooms', 'client')
-    const storeFile = path.join(clientDir, 'snapshot-cache-store.ts')
-    const storeText = readFileSync(storeFile, 'utf8')
-    check(storeText.indexOf('indexedDB') < 0, 'E1 共享的客户端快照存储不再碰 IndexedDB')
-    check(storeText.indexOf('diskPutSnapshot') < 0 && storeText.indexOf('diskGetSnapshot') < 0 && storeText.indexOf('SNAP_DISK_CAP') < 0, 'E2 客户端持久快照的三个口已删除（#1870：不再是留白的空操作）')
-    const clientFiles = readdirSync(clientDir, { recursive: true })
-      .map((rel) => path.join(clientDir, String(rel)))
-      .filter((file) => file.endsWith('.ts'))
-    const withIdb = clientFiles.filter((file) => readFileSync(file, 'utf8').indexOf('indexedDB') >= 0)
-    check(withIdb.length === 0, 'E3 客户端目录里没有第二份 IndexedDB 持久快照', withIdb)
+    // ── E. 客户端没有第二份持久快照（原生 Web 客户端仅保留内存状态树）───────────────────────
+    check(!existsSync(path.join(ROOT, 'src', 'refresh', 'rooms', 'client')), 'E1 旧 DSH 客户端目录 src/refresh/rooms/client 已物理退役')
+    const webDir = path.join(ROOT, 'src', 'web')
+    const webFiles = readdirSync(webDir, { recursive: true })
+      .map((rel) => path.join(webDir, String(rel)))
+      .filter((file) => file.endsWith('.ts') || file.endsWith('.tsx'))
+    const withIdb = webFiles.filter((file) => readFileSync(file, 'utf8').indexOf('indexedDB') >= 0)
+    const withLegacyDisk = webFiles.filter((file) => /diskPutSnapshot|diskGetSnapshot|SNAP_DISK_CAP/.test(readFileSync(file, 'utf8')))
+    check(withIdb.length === 0, 'E2 原生 Web 客户端目录里没有第二份 IndexedDB 持久快照', withIdb)
+    check(withLegacyDisk.length === 0, 'E3 客户端持久快照旧接口已彻底清除', withLegacyDisk)
   } finally {
     snapshotLibrary.closeSnapshotLibraries()
     rmSync(tempRoot, { recursive: true, force: true })

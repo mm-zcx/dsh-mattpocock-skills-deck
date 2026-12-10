@@ -60,10 +60,7 @@ async function main() {
 
   const files = cliTargets.length
     ? cliTargets.map((f) => path.resolve(ROOT, f))
-    : [
-        ...walkFiles(path.join(ROOT, 'src', 'web'), /\.(ts|tsx|mts)$/),
-        ...walkFiles(path.join(ROOT, 'src', 'client'), /\.(ts|tsx|mts)$/),
-      ]
+    : walkFiles(path.join(ROOT, 'src', 'web'), /\.(ts|tsx|mts)$/)
 
   const allUsed = new Set<string>()
   for (const abs of files) {

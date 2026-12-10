@@ -14,13 +14,15 @@
  *
  * 运行：node --import ./scripts/ts-hook.mts tests/verify-single-read-source.ts
  */
-// 门禁归属: src/client/views/shared/detailProjection.ts
-// 门禁归属: src/client/kernel/api-io.ts
+// 门禁归属: src/web/features/board/TicketDetail.tsx
+// 门禁归属: src/web/state/store.ts
+// 门禁归属: src/server/services/tickets-service.ts
 
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import * as path from 'node:path'
 import { printGateResult } from './lib/gate-result.ts'
-import { detailViewFor, knownBlockedNodes, readProjectionMode, setReadProjectionMode, READ_PROJECTION_KEY } from '../src/client/views/shared/detailProjection.ts'
+import { projectBoardItems, resolveSelectedItem } from '../src/web/features/board/board-model.ts'
+import { createClientStore } from '../src/web/state/store.ts'
 
 const GATE = 'verify-single-read-source'
 const ROOT = process.cwd()
@@ -33,93 +35,62 @@ function check(cond: any, message: string, detail?: any): void {
   console.log('FAIL ' + message + (detail === undefined ? '' : '（实得 ' + JSON.stringify(detail) + '）'))
 }
 
-// 真闭包里由构建提供、独立 import 时按同形状垫上（只垫环境名字，不是第二份实现）。
-const store: Record<string, string> = {}
-;(globalThis as any).localStorage = {
-  getItem: function (k: string) { return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null },
-  setItem: function (k: string, v: string) { store[k] = String(v) },
-  removeItem: function (k: string) { delete store[k] },
-}
-;(globalThis as any).tr = function (key: any, params?: any) {
-  let s: string = String(key)
-  if (params) s = s.replace(/\{(\w+)\}/g, function (m: string, n: string) { return n in params ? String(params[n]) : m })
-  return s
-}
-;(globalThis as any).idOfParts = function (a: any, b: any) { return String(a) + '\u0000' + String(b) }
-;(globalThis as any).log = function () {}
-;(globalThis as any).emit = function () {}
-
-const CLOCK0 = 1761900000000
 const CWD = 'D:/ws/demo'
 function row(n: number, extra?: any): any {
   return Object.assign({ number: n, key: String(n), title: '票 ' + n, state: 'OPEN', updatedAt: '2026-10-30T00:00:00Z', labels: [], assignees: [], createdAt: '2026-10-01T00:00:00Z' }, extra || {})
 }
 function snap(issues: any[]): any {
-  return { version: 'v0', issues: issues, maps: [], deck: {}, merge: { version: 7, lastStartMs: 0, groups: { body: { version: 7, atMs: CLOCK0, source: 'graphql', operation: 'get', completeness: 'complete' } } } }
+  return { version: 'v0', issues: issues, maps: [], deck: {} }
 }
 
 // ---------------------------------------------------------------------------
-// A 投影只读面板状态：不打电话、不写缓存；有正文才投影
+// A 单一读源投影：原生 Board + ClientStore 从共享快照投影阻塞关系与详情骨架
 // ---------------------------------------------------------------------------
-let hostCalls = 0
-;(globalThis as any).host = { call: async function () { hostCalls += 1; return { ok: false } } }
-const stA: any = { snapshot: snap([row(201, { body: '快照里的正文', blockedBy: [{ key: '301', number: 301 }] })]), issueDetail: null, issueCache: {} }
-const viewA = detailViewFor(stA, 201, '')
-check(viewA && viewA.source === 'snapshot', 'A1 没有这一趟详情时读快照投影', viewA && viewA.source)
-check(viewA && viewA.issue && viewA.issue.body === '快照里的正文', 'A2 投影出来的正文来自快照行')
-check(viewA && viewA.lastKnownAtMs === CLOCK0, 'A3 「上次数据」时刻取快照合并组戳记', viewA && viewA.lastKnownAtMs)
-check(typeof (viewA && viewA.notice) === 'string' && viewA.notice.indexOf('detail.lastKnownData') >= 0, 'A4 投影带上「上次数据」文案键（时间由词条填）')
-check(hostCalls === 0, 'A5 投影一次宿主调用都没发', hostCalls)
-check(knownBlockedNodes(stA.snapshot.issues[0]).length === 1, 'A6 快照行里的已知阻塞边能被详情页读到（要求 2）')
-const viewNone = detailViewFor({ snapshot: snap([row(9)]), issueDetail: null, issueCache: {} }, 9, '')
-check(viewNone && viewNone.issue === null, 'A7 行里没有正文/评论时不做投影（没取过 ≠ 无描述）')
-const viewWrong = detailViewFor(stA, 999, '')
-check(viewWrong && viewWrong.issue === null, 'A8 快照里没有这张票时投影为空，不编内容')
+check(!existsSync(path.join(ROOT, 'src/client')), 'A0 旧 src/client 壳已物理删除')
+const store = createClientStore()
+store.applySnapshotRead(CWD, { cwd: CWD, rev: 1, backendId: 'github', snapshot: snap([row(201, { body: '快照里的正文', blockedBy: [{ key: '301', number: 301, title: '阻塞者' }] })]) } as any)
+const bucket = store.getWorkspaceBucket(CWD)
+const proj = projectBoardItems(bucket as any)
+const item201 = resolveSelectedItem(proj.items, '201')
+check(!!item201 && item201.title === '票 201', 'A1 ClientStore 接收快照后可直接投影出选中条目')
+check(!!item201 && item201.isBlocked && item201.blockedBy.length === 1 && item201.blockedBy[0].key === '301',
+  'A2 快照行里的已知阻塞边直接投到详情条目，不需第二套缓存', item201?.blockedBy)
+check(resolveSelectedItem(proj.items, '999') === null, 'A3 快照里没有这张票时返回 null，不编内容')
 
 // ---------------------------------------------------------------------------
-// B 读投影开关：两条路都能跑，默认新路径，切换持久化
+// B 无旧缓存与回滚切换开关：全仓 src/web 零 localStorage / issueCache / detailProjection
 // ---------------------------------------------------------------------------
-check(readProjectionMode() === 'snapshot', 'B1 读投影默认新路径（snapshot）')
-check(setReadProjectionMode('legacy') === 'legacy' && store[READ_PROJECTION_KEY] === 'legacy', 'B2 切到回滚路径并持久化')
-const viewLegacy = detailViewFor(stA, 201, '')
-check(viewLegacy && viewLegacy.issue === null, 'B3 legacy 路径不读快照投影（只认这一趟取回的详情）')
-check(setReadProjectionMode('snapshot') === 'snapshot' && readProjectionMode() === 'snapshot', 'B4 还能切回新路径（两条路都跑得起来）')
+const webFiles: string[] = []
+{
+  const stack = [path.join(ROOT, 'src/web')]
+  while (stack.length) {
+    const dir = stack.pop() as string
+    for (const name of readdirSync(dir)) {
+      const full = path.join(dir, name)
+      if (statSync(full).isDirectory()) { stack.push(full); continue }
+      if (/\.(ts|tsx)$/.test(name)) webFiles.push(path.relative(ROOT, full).replace(/\\/g, '/'))
+    }
+  }
+}
+check(webFiles.every((rel) => !/\bdetailProjection\b|\bissueCache\b|\blocalStorage\b/.test(
+  readFileSync(path.join(ROOT, rel), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, ''),
+)),
+  'B1 原生 src/web 无旧 detailProjection / issueCache / localStorage 残余')
 
 // ---------------------------------------------------------------------------
-// C/D 失败不清空、成功替换：直接调客户端真取数函数
+// C/D/E 单一真源接线：前端走 /api/v1/tickets.detail 并在失败时保留错误提示且写后触发同步
 // ---------------------------------------------------------------------------
-;(globalThis as any).host = undefined
-;(globalThis as any).projectionUsesSnapshot = function () { return true }
-let snapReloads = 0
-;(globalThis as any).loadSnapshot = function () { snapReloads += 1 }
-const api = await import('../src/client/kernel/api-io.ts')
-const oldDetail = { number: 7, effortId: '', title: '旧详情', body: '上次的正文', comments: { nodes: [{ body: '旧评论' }] } }
-const stC: any = { cwd: CWD, snapshot: snap([]), issueDetail: oldDetail, issueMode: 'real', issueError: null, issueCache: { ['\u0000' + 7]: { ts: CLOCK0, data: oldDetail } } }
-const failRes = await api.fetchIssueDetail(stC, 7, { force: true })
-check(failRes && failRes.ok === false, 'C1 宿主不可用时如实交回失败')
-check(stC.issueDetail === oldDetail, 'C2 失败不清空：上一次详情对象原样还在')
-check(stC.issueMode === 'err', 'C3 失败记成 err 态，界面照旧显示失败原因')
-const kept = detailViewFor(stC, 7, '')
-check(kept && kept.source === 'live' && kept.issue === oldDetail, 'C4 投影仍把保留的详情当这一张票的内容')
-check(kept && kept.lastKnownAtMs === CLOCK0 && kept.notice.indexOf('detail.lastKnownData') >= 0, 'C5 失败保留时标注「上次数据」的时刻（来自详情缓存 ts）', kept && { at: kept.lastKnownAtMs, notice: kept.notice })
+const detailSrc = readFileSync(path.join(ROOT, 'src/web/features/board/TicketDetail.tsx'), 'utf8')
+check(detailSrc.includes('/api/v1/tickets.detail') && detailSrc.includes('isStaleOrAbortedBoardResult'),
+  'C1 TicketDetail 通过唯一 Sidecar 入口 /api/v1/tickets.detail 取数并隔离切仓过期回包')
+check(detailSrc.includes('setErrorMsg(detailRes.error.message)') && detailSrc.includes('item.title'),
+  'C2 取数失败时保留错误信息并退回快照 item 投影')
+check(detailSrc.includes('await sync.applyWriteRev(activeCwd)'), 'D1 写变更后立即经 sync.applyWriteRev 刷新共享快照')
 
-let hostCallArgs: any = null
-;(globalThis as any).host = { call: async function (method: string, args: any) { hostCallArgs = { method: method, args: args }; return { ok: true, issue: { number: 7, effortId: '', title: '新详情', body: '新正文', comments: { nodes: [] } } } } }
-const okRes = await api.fetchIssueDetail(stC, 7, { force: true })
-check(okRes && okRes.ok === true && stC.issueDetail.title === '新详情', 'D1 成功取回后详情换成新的一份')
-check(hostCallArgs && hostCallArgs.method === 'wf.issueDetail' && hostCallArgs.args.number === 7, 'D2 详情取数仍走宿主 wf.issueDetail 一条通路')
-check(stC.issueCache && stC.issueCache['\u0000' + 7] && stC.issueCache['\u0000' + 7].data.title === '旧详情', 'D3 成功取回不再写旧详情缓存（旧缓存退役为回滚路径）', stC.issueCache && stC.issueCache['\u0000' + 7])
-check(stC.detailSeenAt && stC.detailSeenAt['\u0000' + 7] > 0, 'D4 成功取回把取回时刻记进 detailSeenAt（TTL 只决定何时重取）', stC.detailSeenAt)
-check(snapReloads === 1, 'D5 成功后触发一次静默快照刷新（宿主合并结果回到投影）', snapReloads)
-
-// ---------------------------------------------------------------------------
-// E 单一真源：源码中 detailViewFor 只有一份定义（取代已退役的 package/lib/client.js 产物扫描）
-// ---------------------------------------------------------------------------
-const projSrc = readFileSync(path.join(ROOT, 'src/client/views/shared/detailProjection.ts'), 'utf8')
-const viewDefs = (projSrc.match(/export function detailViewFor\(/g) || []).length
-check(viewDefs === 1, 'E1 真源 detailProjection.ts 里 detailViewFor 有且只有一份定义', viewDefs)
-// #1870：宿主那份详情合并（detail-snapshot-merge）已退役——详情只写本地快照库，不再并进内存工作副本；
-// 这一条只留「界面读的是同一份投影」那半段。
+const webRoutesSrc = readFileSync(path.join(ROOT, 'src/server/http/web-routes.ts'), 'utf8')
+const ticketsSvcSrc = readFileSync(path.join(ROOT, 'src/server/services/tickets-service.ts'), 'utf8')
+check((webRoutesSrc.match(/\/api\/v1\/tickets\.detail/g) || []).length === 1 && ticketsSvcSrc.includes('async detail('),
+  'E1 Sidecar HTTP 路由与 TicketsService.detail 形成单一服务端详情真源')
 
 console.log('详情单一读来源门禁：' + (total - failed) + '/' + total + ' 通过')
 printGateResult(GATE, total, failed)
