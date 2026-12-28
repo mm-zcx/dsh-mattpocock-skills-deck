@@ -12,7 +12,7 @@
 //    **写**返回 conflict 诚实失败，绝不猜（猜错文件是数据损坏，不是显示问题）。
 //  - 根级 `.scratch/map.md` 这种扁平历史布局算作 effortId = ''（空串）。
 import { parseMd, parentKeyFromFile } from './parse.js'
-import { readTextFile, listDir, listDirOrThrow, namesOfListingOrThrow, visibleNamesOf, statFile, exists } from './read.js'
+import { readTextFile, listDir, listDirOrThrow, namesOfListingOrThrow, visibleNamesOf, statFile, exists, mtimeIsoOfStat } from './read.js'
 import type { ScratchRootListing } from './scratch-listing.js'
 import { issuesDir } from './path.js'
 import { ERROR_KIND } from '../../contract/vocabulary.js'
@@ -488,15 +488,7 @@ interface FileMetaExtra {
 }
 export async function loadIssueFromFile(ctx: OpContext, repo: RepoWithPath | null, fullPath: string, metaExtra: FileMetaExtra = {}): Promise<Issue> {
   const txt=await readTextFile(ctx,fullPath)
-  const st=await statFile(ctx,fullPath)
-  let mtime=''
-  if(st){
-    // stat 的契约类型是 unknown（各实现给出的字段不一）；运行时刻读 mtime/mtimeMs/ctime 三路回落，cast 只为过类型。
-    const s=st as Record<string, unknown>
-    const t=s.mtime||s.mtimeMs||s.ctime
-    if(t){try{mtime=new Date(t as string | number | Date).toISOString()}catch{} if(!mtime&&typeof t==='number'){try{mtime=new Date(t).toISOString()}catch{}}}
-    if(!mtime&&s.mtime)mtime=String(s.mtime)
-  }
+  const mtime=mtimeIsoOfStat(await statFile(ctx,fullPath))
   const base=fullPath.split(/[\\/]/).pop()||''
   const km=/^(\d+)-/.exec(base)
   // #1488：退化身份（重复编号的 `01-文件名`、没有编号的 `修复登录`）由调用方按目录内身份算好放进 metaExtra.key；

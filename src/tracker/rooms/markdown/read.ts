@@ -197,6 +197,22 @@ export async function statFile(ctx: OpContext, fullPath: string): Promise<unknow
   if(typeof fs.lstat==='function'){try{return await fs.lstat(fullPath)}catch{try{const t=typeof fs.resolve==='function'?await fs.resolve(fullPath):fullPath;return await fs.lstat(t)}catch{return null}}}
   return null
 }
+/** 从 stat 返回值提取修改时间的 ISO 字符串。
+ *  不同文件服务返回字段不一（Node 含 Date 型 mtime，原生精简接口可能只给 mtimeMs 数字或 ctime）：
+ *  按 mtime → mtimeMs → ctime 顺序取第一个有效时间；都取不到或值非法时回空串，不抛错。 */
+export function mtimeIsoOfStat(st: unknown): string {
+  if (!st || typeof st !== 'object') return ''
+  const s = st as Record<string, unknown>
+  const t = s.mtime || s.mtimeMs || s.ctime
+  if (t !== undefined && t !== null && t !== '') {
+    try {
+      const d = new Date(t as string | number | Date)
+      if (!Number.isNaN(d.getTime())) return d.toISOString()
+    } catch {}
+  }
+  return ''
+}
+
 export async function readFile(ctx: OpContext, path: string): Promise<string | { ok: false; error: { kind: string; message: string; raw: string } }> {
   // 原文 = 抛上来的那个错误本身。读取这一层已经把原始错误挂在 `cause` 上（见上面三个分支），
   // 所以这里给 `e.cause || e`：`fail()` 按统一口径取 message/stderr/stdout，人据此看实际情况。

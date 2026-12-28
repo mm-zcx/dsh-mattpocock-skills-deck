@@ -168,6 +168,8 @@ export interface ThinMapRow {
   title: unknown
   state: unknown
   url: unknown
+  /** 可选更新时间：后端薄行带回来就原样透传，不硬编码成空串。 */
+  updatedAt?: unknown
 }
 
 /**
@@ -195,7 +197,7 @@ export function thinMapRowsToIssues(rows: ThinMapRow[] | unknown, opts: { state:
         type: 'map',
         labels: [THIN_MAP_LABEL],
         assignees: [],
-        updatedAt: '',
+        updatedAt: typeof rec.updatedAt === 'string' ? rec.updatedAt : '',
         url: rec.url || '',
         effortId: '',
         parentKey: null,

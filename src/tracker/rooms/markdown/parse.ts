@@ -4,7 +4,7 @@ import type { IssueType, State } from '../../contract/identity.js'
 // #1277：对象类型唯一真源是文件头那行隐藏标记（ADR 2.5），本地房读票时认它。
 import { markerKindInHeader } from '../../../shared/issue-file/src/marker.js'
 // #1489：文件头隐藏注释的「有这一行 / 没有这一行」要分开（空名单 ≠ 没记下来），用原文布局那层的读法。
-import { hiddenCommentOf } from './original-fields.js'
+import { headerEndIndex, hiddenCommentOf } from './original-fields.js'
 // #1790：状态判定与标签合成的纯函数住 status.ts；parse 只做接线，不再自己维护一份状态词表。
 import { labelsWithSynthesizedTriage, resolveStatusRead, stateOfStatus, statusKindOf } from './status.js'
 import type { IssueFileKind, StatusRead } from './status.js'
@@ -102,13 +102,17 @@ export function isWholeIssueBody(body: unknown): boolean {
  *  返回 {found, value}：found 表示文件里有没有这一行注释；
  *  value 是归一后的父票编号（数字补成两位），空值与 null 字样都归成 null（根票，没有父票）。
  *  只认 parentKey 这一行，不认幂等锚那一行（锚是 DSH-IDEMPOTENCY-KEY，不是父子关系）。 */
-export function parentKeyFromFile(text: unknown): { found: boolean; value: string | null } {
+/** 取文件头切片：复用 original-fields 的 headerEndIndex（含前置 `## 维护者原话` 存量容错且不扫围栏）；
+ *  完全没有标题的坏文件仍按调用方给的行数上限截断，保持既有边界。 */
+function effectiveHeaderText(text: unknown, noHeadingLineLimit: number): string {
   const raw = String(text || '')
-  // 只看文件头（标题之前的那几行）：父注释是文件元数据，写在最前（锚之后、标题之前）。
-  // 正文里也可能出现同样的写法（例如文档里举例怎么写注释），那一行不算数。
-  // 没有标题的坏文件退化成只看前 10 行，照样够到文件头。
-  const h1 = /^#+\s+/m.exec(raw)
-  const head = h1 ? raw.slice(0, h1.index) : String(raw).split('\n').slice(0, 10).join('\n')
+  const lines = raw.split('\n')
+  const end = /^#+\s+/m.test(raw) ? headerEndIndex(raw) : Math.min(headerEndIndex(raw), noHeadingLineLimit)
+  return lines.slice(0, end).join('\n')
+}
+
+export function parentKeyFromFile(text: unknown): { found: boolean; value: string | null } {
+  const head = effectiveHeaderText(text, 10)
   const m = /^[ \t]*<!--[ \t]*(?:parentKey|DSH-PARENT)[ \t]*:[ \t]*(.*?)-->/im.exec(head)
   if (!m) return { found: false, value: null }
   const v = String(m[1] || '').trim()
@@ -132,9 +136,7 @@ export function parentKeyFromFile(text: unknown): { found: boolean; value: strin
  *  只认文件头（第一个可见标题之前的那几行），理由与 parentKeyFromFile 相同：正文里举例写同样的注释不算数。
  *  这里用 /^#+\s+/ 截头，一级与二级都算标题：#1480 之后规格与地图没有一级标题，第一个可见标题是段标题「## ...」。 */
 export function createdStampFromFile(text: unknown): { found: boolean; value: string } {
-  const raw = String(text || '')
-  const h1 = /^#+\s+/m.exec(raw)
-  const head = h1 ? raw.slice(0, h1.index) : String(raw).split('\n').slice(0, 10).join('\n')
+  const head = effectiveHeaderText(text, 10)
   const m = /^[ \t]*<!--[ \t]*(?:created|DSH-CREATED)[ \t]*:[ \t]*(.*?)-->/im.exec(head)
   if (!m) return { found: false, value: '' }
   const v = String(m[1] || '').trim()
@@ -148,9 +150,7 @@ export function createdStampFromFile(text: unknown): { found: boolean; value: st
  *  截头用 /^#+\s+/：规格与地图没有一级标题，第一个可见标题是正文第一个段标题「## ...」，注释头仍只到它为止。
  *  返回值里只保留这一行本身，不跨行 —— 一行一条是 YAML 里定死的形状。 */
 export function hiddenHeaderValue(text: unknown, name: string): string {
-  const raw = String(text || '')
-  const h1 = /^#+\s+/m.exec(raw)
-  const head = h1 ? raw.slice(0, h1.index) : raw.split('\n').slice(0, 16).join('\n')
+  const head = effectiveHeaderText(text, 16)
   const escaped = String(name || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const m = new RegExp('^[ \\t]*<!--[ \\t]*' + escaped + '[ \\t]*:[ \\t]*(.*?)-->', 'im').exec(head)
   return m ? String(m[1] || '').trim() : ''

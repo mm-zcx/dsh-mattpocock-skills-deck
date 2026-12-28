@@ -36,21 +36,54 @@ import { IMPL_TICKET_FIELD_LABELS, WAYFINDER_TOP_LINE_LABELS, MAP_TICKET_TYPES, 
 import { PROGRESS_SECTION_TITLE, sectionRangeOf } from './comment-format.js'
 
 const HIDDEN_LINE_RE = /^[ \t]*<!--[ \t]*(DSH-[A-Z0-9-]+)[ \t]*:[ \t]*(.*?)[ \t]*-->[ \t]*$/i
+const HEADER_COMMENT_ANY_RE = /^[ \t]*<!--[ \t]*(?:DSH-[A-Z0-9-]+|parentKey|created)[ \t]*:.*?-->[ \t]*$/i
+const ORIGINAL_WORDS_H2_RE = /^[ \t]*##[ \t]*维护者原话[ \t]*$/
+const SOURCE_ENTRY_RE = /^[ \t]*出处[ \t]*[:：]/
+const QUOTE_ENTRY_RE = /^[ \t]*>/
+const DSH_FORMAT_LINE_RE = /^[ \t]*<!--[ \t]*DSH-FORMAT[ \t]*:/i
+const FENCE_OPEN_RE = /^[ \t]*(?:`{3,}|~{3,})/
 const H1_RE = /^#[ \t]+\S/
 const H2_RE = /^##[ \t]+\S/
 // 字段行认哪几个名只从 YAML 真源读（field-values.ts）：上游改模板加字段，这里自动跟上，不再手抄第二份。
 const BOLD_FIELD_RE = new RegExp('^[ \\t]*\\*\\*(' + regexAlt(IMPL_TICKET_FIELD_LABELS) + ')[ \\t]*[:：][ \\t]*\\*\\*', 'm')
 const BARE_FIELD_RE = new RegExp('^[ \\t]*(' + regexAlt(WAYFINDER_TOP_LINE_LABELS) + ')[ \\t]*[:：]')
 
-/** 文件头范围：第一个可见标题之前。隐藏注释只写在这里（与 parse.ts 的 hiddenHeaderValue 同一口径）。
- *  先认一级标题（旧 deck 文件与票形都有），没有一级标题再认第一个二级标题 —— 规格与地图的原文模板
- *  没有标题行，正文第一个段标题就是「## Problem Statement」/「## Destination」；不这样兜底的话，
- *  无一级标题的文件会被当成「整份都是文件头」，正文里的同名注释就会被误读成文件头信息。 */
+/** 文件头范围（不含终点行号）：先认一级标题，没有一级标题再认第一个二级标题。
+ *  同时对历史版本把 `## 维护者原话` 插到 `<!-- DSH-FORMAT: md-v1 -->` 之前的存量文件做只读容错：
+ *  仅当首个可见标题是 `## 维护者原话`、前置行只含空行或文件头注释、且紧随的条目（只允许空行、出处行、
+ *  引用行与单行文件头注释）里确实出现了 `<!-- DSH-FORMAT:` 时，才跳过前置原话区继续扫完紧随的注释块；
+ *  遇到代码围栏、普通正文或下一个标题立刻停止，绝不扫进围栏代码块或正文深处。 */
+export function headerEndIndex(text: string): number {
+  const lines = String(text || '').split('\n').map((l) => l.replace(/\r$/, ''))
+  let firstH1 = -1
+  let firstH2 = -1
+  for (let i = 0; i < lines.length; i++) {
+    if (FENCE_OPEN_RE.test(lines[i])) break
+    if (firstH1 < 0 && H1_RE.test(lines[i])) { firstH1 = i; break }
+    if (firstH2 < 0 && H2_RE.test(lines[i])) firstH2 = i
+  }
+  const normalEnd = firstH1 >= 0 ? firstH1 : (firstH2 >= 0 ? firstH2 : lines.length)
+  if (firstH1 >= 0 || firstH2 < 0 || !ORIGINAL_WORDS_H2_RE.test(lines[firstH2])) return normalEnd
+  for (let i = 0; i < firstH2; i++) {
+    if (lines[i].trim() !== '' && !HEADER_COMMENT_ANY_RE.test(lines[i])) return normalEnd
+  }
+  let sawDshFormat = false
+  let i = firstH2 + 1
+  while (i < lines.length) {
+    const l = lines[i]
+    if (l.trim() === '' || SOURCE_ENTRY_RE.test(l) || QUOTE_ENTRY_RE.test(l)) { i++; continue }
+    if (HEADER_COMMENT_ANY_RE.test(l)) {
+      if (DSH_FORMAT_LINE_RE.test(l)) sawDshFormat = true
+      i++
+      continue
+    }
+    break
+  }
+  return sawDshFormat ? i : normalEnd
+}
+
 function headerEnd(text: string): number {
-  const lines = text.split('\n')
-  for (let i = 0; i < lines.length; i++) if (H1_RE.test(lines[i])) return i
-  for (let i = 0; i < lines.length; i++) if (H2_RE.test(lines[i])) return i
-  return lines.length
+  return headerEndIndex(text)
 }
 
 /** 文件头之后的第一行：第一个可见标题（一级优先，其次二级）的下一行；都没有就是第 0 行。

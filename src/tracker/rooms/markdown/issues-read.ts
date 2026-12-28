@@ -4,7 +4,7 @@
 // 本文件的职责是「按 effort 范围列出/读取」，每张票与每张地图都带上 effortId；
 // 父子关系只在同一 effort 内成立（子票 parentKey='00' 指的是**本 effort 的地图**）。
 import { parseMd } from './parse.js'
-import { readTextFile, listDir, statFile, exists } from './read.js'
+import { readTextFile, listDir, statFile, exists, mtimeIsoOfStat } from './read.js'
 import { mdPath, issuesDir } from './path.js'
 import { failAs, failFromError, kindFromError, rawFromError, rawTextOf } from './error-fail.js'
 import { ERROR_KIND } from '../../contract/vocabulary.js'
@@ -110,11 +110,7 @@ export async function enumerateIssueRows(ctx: OpContext, repo: RepoWithPath, fil
       noteBadFormat(txt)
       const extra: { createdAt?: string; updatedAt?: string } = {}
       if (withTime) {
-        const st = await statFile(ctx, mapPath)
-        let mtime = ''
-        // stat 回 unknown（各实现字段不一），同 issues-locate.ts 的取法：只为过类型，求值顺序不变。
-        const s = st as Record<string, unknown> | null
-        if (s && s.mtime) { try { mtime = new Date(s.mtime as string | number | Date).toISOString() } catch {} }
+        const mtime = mtimeIsoOfStat(await statFile(ctx, mapPath))
         extra.createdAt = mtime
         extra.updatedAt = mtime
       }
@@ -204,7 +200,9 @@ export async function enumerateIssueRows(ctx: OpContext, repo: RepoWithPath, fil
   // 二、夹具形态兜底（repo.refId 直接当仓库根、没有 .scratch）：仅在没点目录、且全局一个都没找到时走。
   // #1486：点了 feature/effort 就只认那个目录；再退回 refId 会把另一个目录的票当成本次范围（跨目录串票）。
   if (rows.length === 0 && scope === undefined) {
-    await pushMapRow(mdPath(repo, 'map', undefined, ctx), scope || '', true)
+    // 兜底形态先确认 map.md 真的存在，避免空工作区或非 Markdown 目录每次探测都误报 list:map-read-fail。
+    const fallbackMap = mdPath(repo, 'map', undefined, ctx)
+    if (await exists(ctx, fallbackMap)) await pushMapRow(fallbackMap, scope || '', true)
     await collectTicketsIn(issuesDir(repo, ctx), scope || '', '00', true, 'plain')
     // 第三种夹具形态：repo.path 直接当仓库根（地图与 issues/ 都在它下面）。
     // 这里的「地图读不动就连票也不列」是既有行为（整段共用一个 try），照旧不动。
@@ -402,10 +400,7 @@ export async function getIssue(ctx: OpContext, repo: RepoWithPath, key: string, 
       if(sp.ok){
         try{
           const txt=await readTextFile(ctx,sp.path)
-          const st=await statFile(ctx,sp.path)
-          let mtime=''
-          const s=st as Record<string, unknown> | null
-          if(s&&s.mtime){try{mtime=new Date(s.mtime as string | number | Date).toISOString()}catch{}}
+          const mtime=mtimeIsoOfStat(await statFile(ctx,sp.path))
           const iss=parseMd(txt,{key:norm,parentKey:null,isMap:false,effortId:sp.effortId,createdAt:mtime,updatedAt:mtime,url:sp.path,kind:'spec'})
           try { if (!isSupportedDshFormat(txt)) emitReadDegraded(ctx,'get','get:bad-format',Date.now()-t0) } catch {}
           applyLabelColors(iss, colorMap)
@@ -421,11 +416,7 @@ export async function getIssue(ctx: OpContext, repo: RepoWithPath, key: string, 
     if(r.ok){
       try{
         const txt=await readTextFile(ctx,r.path)
-        const st=await statFile(ctx,r.path)
-        let mtime=''
-        // stat 回 unknown（各实现字段不一），同本文件 pushMapRow 的取法：只为过类型，求值顺序不变。
-        const s=st as Record<string, unknown> | null
-        if(s&&s.mtime){try{mtime=new Date(s.mtime as string | number | Date).toISOString()}catch{}}
+        const mtime=mtimeIsoOfStat(await statFile(ctx,r.path))
         const iss=parseMd(txt,{key:norm,parentKey:null,isMap:true,effortId:r.effortId,createdAt:mtime,updatedAt:mtime,url:r.path})
         try { if (!isSupportedDshFormat(txt)) emitReadDegraded(ctx,'get','get:bad-format',Date.now()-t0) } catch {}
         applyLabelColors(iss, colorMap)

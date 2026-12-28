@@ -444,6 +444,21 @@ export function createDeckIssuePatch(deps?: DeckIssuePatchDeps) {
       // 一旦经过连接、fetch 或 PTC 会话的 JSON 边界，同一张票就连正文带评论整份进上下文两遍。
       // 三格与 data.ticket 出自同一次写后回读，所以「readBack 说改成什么了」和「data.ticket 里是什么」始终一致。
       const readBackRecord = (readBack || {}) as Record<string, unknown>
+      // 关闭带 parentKey 的子票且成功后，轻量检查父容器是否仍为 open 且其余子票已全闭，若是则追加收口提醒（绝不阻断写回执）。
+      const pKey = readBackRecord.parentKey == null ? '' : String(readBackRecord.parentKey).trim()
+      if (wants.state && a.close === true && pKey && pKey !== key && items.some((i) => i.step === 'close' && i.status === 'ok') && typeof t.get === 'function' && typeof t.list === 'function' && !sc.outOfBudget()) {
+        try {
+          const pRepo = (!scope.effortId && readBackRecord.effortId) ? { ...repo, effortId: String(readBackRecord.effortId) } : repo
+          const pRes = await t.get(pRepo, pKey, {}, opCtx)
+          const pData = (pRes && pRes.ok === true && pRes.data && typeof pRes.data === 'object') ? pRes.data as Record<string, unknown> : null
+          const pType = pData ? String(pData.type || '').toLowerCase() : ''
+          if (pData && String(pData.state || '').toLowerCase() === 'open' && (pType === 'map' || pType === 'spec') && !sc.outOfBudget()) {
+            const kRes = await t.list(pRepo, { parentKey: pKey, state: 'open' }, opCtx)
+            const openLeft = !(kRes && kRes.ok === true && kRes.truncated !== true) || (Array.isArray(kRes.data) ? kRes.data : []).some((x) => { const r = (x || {}) as Record<string, unknown>; return String(r.key || '') !== key && String(r.parentKey ?? '').trim() === pKey && String(r.state || '').toLowerCase() !== 'closed' })
+            if (!openLeft) notes.push('容器 #' + pKey + '（' + (pType === 'spec' ? '规格' : '地图') + '）下的子票已经全部关闭，但它目前仍是 open：收口时顺手调用 deck_issue_patch（key: "' + pKey + '", close: true' + (pType === 'spec' ? ', comment: "逐张核对结论"' : '') + (scope.effortId ? ', ' + scope.scene + ': "' + scope.effortId + '"' : '') + '）关闭它。')
+          }
+        } catch {}
+      }
       const readBackDigest = readBack ? { key: String(readBackRecord.key ?? key), state: readBackRecord.state == null ? null : String(readBackRecord.state), updatedAt: readBackRecord.updatedAt ?? null } : null
       const status = statusOfItems(items)
       if (status !== DECK_STATUS.OK) notes.push('有的步骤没成，逐条原因在上面：别把没成的那一步当成已经改好。')

@@ -41,8 +41,8 @@ const SECTION_HEADING = '## ' + ORIGINAL_WORDS_TITLE
 const SOURCE_LINE_RE = /^\s*出处\s*[:：]\s*(.*)$/
 /** 引用块的一行：`>` 后面最多去掉一个空格才是原话本身（写侧正是加了一个空格）。 */
 const QUOTE_LINE_RE = /^\s*>(.*)$/
-/** 文件头注释行：写正文最前时跳过它们（幂等锚、类型标记、父票与建票时间）。 */
-const FILE_HEADER_COMMENT_RE = /^[ \t]*<!--[ \t]*(DSH-IDEMPOTENCY-KEY|DSH-ISSUE-KIND|parentKey|created)[ \t]*:/
+/** 文件头注释行：写正文最前时跳过全部文件头隐藏注释（DSH-*、parentKey、created），免得原话区把它们挤到下方。 */
+const FILE_HEADER_COMMENT_RE = /^[ \t]*<!--[ \t]*(DSH-[A-Z0-9-]+|parentKey|created)[ \t]*:/i
 
 /** 一条维护者原话：原话正文与出处。 */
 export interface OriginalWordsEntry {
