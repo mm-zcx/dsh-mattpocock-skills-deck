@@ -36,11 +36,15 @@ export interface PlanStore<T = PlanCursorState> {
   remove(planId: unknown): Promise<void>;
 }
 
-/** 落盘本事由调用方给：本文件零导入，不碰 node:fs。读不到文件时 readText 抛错或回空都按“没有”处理。 */
+/** 落盘本事由调用方给：本文件零导入，不碰 node:fs。读不到文件时 readText 抛错或回空都按“没有”处理。
+ *  listDir / stat / rm 为可选清理能力：缺席时常规读写与 remove 截空行为不受影响。 */
 export interface PlanStoreIo {
   readText?(path: string): Promise<unknown> | unknown;
   writeText?(path: string, text: string): Promise<unknown> | unknown;
   mkdir?(path: string): Promise<unknown> | unknown;
+  listDir?(path: string): Promise<unknown> | unknown;
+  stat?(path: string): Promise<unknown> | unknown;
+  rm?(path: string): Promise<unknown> | unknown;
 }
 
 /** 落盘形态的入参：io 缺席或不成形就退化成内存形态，dir 缺席同理。 */
@@ -94,11 +98,15 @@ export function planCursorDir(cwd: unknown, join?: unknown): string {
 }
 
 /**
- * 落盘形态。io：{ readText(path), writeText(path, text), mkdir(path) }，
+ * 落盘形态。io：{ readText(path), writeText(path, text), mkdir(path), listDir?, stat?, rm? }，
  * 读不到文件时 readText 应抛错或回空（都按“没有”处理）；缺任一即退化成内存形态。
  * dir：目录；workspaceKey：工作区键（隔离文件名）；now：取时间；ttlMs：过期毫秒数。
  * 读到坏 JSON 按没有处理（锚权威兜底）；写失败吞掉（内存里那份还在）。
- * 删游标用「写空文件」而不是删文件：跨平台的删文件在部分环境会抛，而空内容读回来就是“没有”。
+ * 删游标用「写空文件」而不是删文件：跨平台的删文件在部分环境会抛，而空内容读回来就是“没有”，
+ * 且门禁 `tests/verify-1150-plan-store-durable.ts` 明确断言完成后目录里留 1 份空占位文件。
+ * 实证（微枢 `.dsh-mattskillsdeck-cache/deck-plans/`）：累积的 19 份历史 JSON 全部为 0 字节完成占位文件，
+ * 并非未清理的脏游标；幂等权威始终在票正文里的 `idempotencyKey` 锚，不依赖历史空文件。
+ * 如调用方确需定期回收已过期且已完成的占位文件，可显式注入 listDir/rm 并调用 `pruneExpiredPlanCursors`。
  */
 export function createFilePlanStore<T = PlanCursorState>(opt?: PlanStoreOpts): PlanStore<T> {
   const o = opt || {}
@@ -149,6 +157,99 @@ export function createFilePlanStore<T = PlanCursorState>(opt?: PlanStoreOpts): P
       } catch (e) {}
     },
   }
+}
+
+/** 清理过期游标文件与超龄 0 字节完成占位文件的入参：只有显式提供 listDir 与 rm 才会真正删盘。 */
+export interface PrunePlanCursorOpts {
+  io?: PlanStoreIo;
+  dir?: unknown;
+  /** 可选：只清理某一个工作区键前缀的游标文件；不传则扫描目录下全部 `deck-plan-*.json`。 */
+  workspaceKey?: unknown;
+  now?: () => number;
+  /** 过期毫秒数：缺席 7 天（与 load 判定一致）。 */
+  ttlMs?: unknown;
+  /** 已完成 0 字节占位文件的保留毫秒数：缺席与 ttlMs 相同（避免刚完成即被删掉破坏观测）。 */
+  emptyTtlMs?: unknown;
+}
+
+function statMtimeMs(st: unknown): number {
+  if (!st || typeof st !== 'object') return 0
+  const rec = st as { mtimeMs?: unknown; mtime?: unknown }
+  if (typeof rec.mtimeMs === 'number' && isFinite(rec.mtimeMs) && rec.mtimeMs > 0) return rec.mtimeMs
+  if (rec.mtime instanceof Date) {
+    const t = rec.mtime.getTime()
+    return isFinite(t) && t > 0 ? t : 0
+  }
+  return 0
+}
+
+/**
+ * 安全回收已完成且超龄的 0 字节占位文件，以及已过期（updatedAt > 0 且超龄）的历史游标 JSON。
+ *
+ * 保守边界：
+ *   1. 未提供 `listDir`、`readText`、`rm` 时直接跳过，绝不抛错；
+ *   2. 缺少 `updatedAt` 的非空老游标视为不过期，绝不误删；
+ *   3. 仍在 TTL 窗口内的游标与 0 字节占位文件一律保留，不影响正在续跑或刚完成对账的计划。
+ */
+export async function pruneExpiredPlanCursors(opt?: PrunePlanCursorOpts): Promise<{ removed: string[]; kept: number }> {
+  const o = opt || {}
+  const io = o.io || {}
+  const dir = String(o.dir || '')
+  if (!dir || typeof io.listDir !== 'function' || typeof io.readText !== 'function' || typeof io.rm !== 'function') {
+    return { removed: [], kept: 0 }
+  }
+  const nowFn = typeof o.now === 'function' ? o.now : Date.now
+  const nowMs = nowFn()
+  const ttl = num(o.ttlMs, PLAN_CURSOR_TTL_MS)
+  const emptyTtl = num(o.emptyTtlMs, ttl)
+  const prefix = o.workspaceKey !== undefined && o.workspaceKey !== null && String(o.workspaceKey) !== ''
+    ? 'deck-plan-' + safeName(o.workspaceKey) + '-'
+    : 'deck-plan-'
+  let entries: unknown = null
+  try { entries = await io.listDir(dir) } catch (e) { return { removed: [], kept: 0 } }
+  if (!Array.isArray(entries)) return { removed: [], kept: 0 }
+  const removed: string[] = []
+  let kept = 0
+  for (const item of entries) {
+    const name = typeof item === 'string' ? item : (item && typeof item === 'object' ? String((item as { name?: unknown }).name || '') : '')
+    if (!name || !name.startsWith(prefix) || !name.endsWith('.json')) continue
+    const fullPath = dir + '/' + name
+    let text: unknown = null
+    try { text = await io.readText(fullPath) } catch (e) { kept += 1; continue }
+    const raw = text === null || text === undefined ? '' : String(text)
+    let shouldDelete = false
+    if (raw === '') {
+      // 0 字节占位文件只有确认修改时间超龄（有 stat 且 mtime > 0）才回收，避免盲删。
+      if (typeof io.stat === 'function') {
+        try {
+          const mt = statMtimeMs(await io.stat(fullPath))
+          if (mt > 0 && (nowMs - mt) > emptyTtl) shouldDelete = true
+        } catch (e) {}
+      }
+    } else {
+      try {
+        const parsed = JSON.parse(raw) as PlanCursorState | null
+        const at = (parsed && typeof parsed === 'object') ? num(parsed.updatedAt, 0) : 0
+        if (at > 0 && (nowMs - at) > ttl) shouldDelete = true
+      } catch (e) {
+        // 坏 JSON 只在确认文件修改时间超龄时回收，避免并发写了一半被误删。
+        if (typeof io.stat === 'function') {
+          try {
+            const mt = statMtimeMs(await io.stat(fullPath))
+            if (mt > 0 && (nowMs - mt) > ttl) shouldDelete = true
+          } catch (e2) {}
+        }
+      }
+    }
+    if (!shouldDelete) { kept += 1; continue }
+    try {
+      await io.rm(fullPath)
+      removed.push(name)
+    } catch (e) {
+      kept += 1
+    }
+  }
+  return { removed, kept }
 }
 
 /** 短指纹（工作区隔离文件名用，不记原始路径，脱敏口径与日志一致）。 */

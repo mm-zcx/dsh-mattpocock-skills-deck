@@ -21,7 +21,7 @@ import type { ErrorKind } from '../../contract/identity.js'
 import type { BackendContext, OpContext } from '../../contract/contexts.js'
 import type { RepositoryRef } from '../../contract/entities.js'
 import type { PreflightResult } from '../../contract/results.js'
-import { fail, HINT_UNRECOGNIZED } from '../../kernel/preflight.js'
+import { fail, HINT_UNRECOGNIZED, preflightCacheKey, runPreflightCoalesced } from '../../kernel/preflight.js'
 import { classifyGlabError } from './errors.js'
 // 仓库标识的取法与优先级只在 model/repo-identity.ts 一处（#1910）。
 import { repoRefId } from './model/repo-identity.js'
@@ -65,6 +65,32 @@ function loginProbeKind(kind: ErrorKind): ErrorKind {
  * @param opCtx 本次调用的上下文（平台与执行器从这里取）
  */
 export async function glabPreflight(
+  handle: PreflightHandle | null | undefined,
+  opCtx: PreflightCtx | null | undefined,
+): Promise<PreflightResult> {
+  const ctx = (opCtx || handle) as PreflightCtx | null | undefined
+  const cwd =
+    (handle && typeof handle.cwd === 'string' ? (handle.cwd as string) : undefined) ||
+    (ctx && typeof ctx.cwd === 'string' ? (ctx.cwd as string) : undefined) ||
+    undefined
+  const hbag = (handle || {}) as Record<string, unknown>
+  const repoBag = asBag(hbag['repository'])
+  const refHint = String(
+    hbag['refId'] || (repoBag && repoBag['refId']) || repoRefId(handle as { refId?: unknown; name?: unknown }) || '',
+  )
+  const force = Boolean(hbag['force'] || ((opCtx as Record<string, unknown> | null | undefined)?.['force']))
+  const scope = ctx && ctx.platform && typeof ctx.platform === 'object' ? ctx.platform : null
+  if (cwd && scope) {
+    return runPreflightCoalesced(
+      preflightCacheKey('gitlab', cwd, refHint),
+      () => runGlabPreflightInner(handle, opCtx),
+      { force, scope, layer: 'room' },
+    )
+  }
+  return runGlabPreflightInner(handle, opCtx)
+}
+
+async function runGlabPreflightInner(
   handle: PreflightHandle | null | undefined,
   opCtx: PreflightCtx | null | undefined,
 ): Promise<PreflightResult> {

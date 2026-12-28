@@ -153,7 +153,7 @@ export function createDetectChain(deps: DetectChainDeps) {
   // 交什么：只交出归一的 { backendId }，不递整份判定结论——它带的 multiHit / pending 会让会话入口
   //   按「有歧义」处理，开不出会话。
   // 什么时候不交：backendId 为空说明判定层没有结论、调用方也没给后端，维持原样，绝不凭默认后端伪造会话。
-  const createChainEnvProbe = (probeCwd: string, backendId: string | null | undefined) => {
+  const createChainEnvProbe = (probeCwd: string, backendId: string | null | undefined, forceProbe?: boolean) => {
     const selectedBackendId = (typeof backendId === 'string' && backendId) ? backendId : ''
     const rawOpenSession = openSession
     const envOpenSession = (selectedBackendId && typeof rawOpenSession === 'function')
@@ -165,7 +165,7 @@ export function createDetectChain(deps: DetectChainDeps) {
       : rawOpenSession
     // 探针自己那格 backendId 只用来决定「问哪个房间要仓库身份」，沿用原来的 github 兜底；后端为空时
     // 链上不建后端链、探针不会被问，所以这里不会凭空开出一个 github 会话。
-    return probeChainEnv({ getRepoKey: getRepoKey, openSession: envOpenSession }, probeCwd, { backendId: backendId || 'github' })
+    return probeChainEnv({ getRepoKey: getRepoKey, openSession: envOpenSession }, probeCwd, { backendId: backendId || 'github', force: !!forceProbe })
   }
 
   // #1566：仓库身份证据的读法与两条谓词共用的话术在 chain-env-map.ts 的 createRepoIdentityEvidence
@@ -350,7 +350,7 @@ export function createDetectChain(deps: DetectChainDeps) {
         // #1444：这次求值的环境预检探针（一次求值只开一次会话、只问一次 preflight；见 createChainEnvProbe）。
         //   登录态与仓库可达两行、以及修复合约里的当前登录用户名，全都从这一份里取。
         // #1187：放在这里而不是更前——后端的结论上面才定下来，GitLab 需要它才能问对仓库身份。
-        const envProbe = createChainEnvProbe(cwd, backendId)
+        const envProbe = createChainEnvProbe(cwd, backendId, force)
         const genMod = await import('../../../host/tracker/generic.js')
         const predMod = await import('../../../host/tracker/predicateCore.js') // V1 #461：predicateRegistry.js 已拆为两块
         // #1475 预算对齐：这次求值的外层等待 = 60 秒（config/timeouts.yaml 的 predicateTimeoutMs），

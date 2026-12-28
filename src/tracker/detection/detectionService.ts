@@ -16,7 +16,7 @@ import { detectExplicit } from './explicitDetector.js'
 import { resolveSelection } from './selection-precedence.js'
 import { canonicalWorkspaceKey } from '../../host/workspaceKey.js'
 import { ERROR_KIND } from '../contract/vocabulary.js'
-import { fail } from '../kernel/preflight.js'
+import { fail, preflightCacheKey, runPreflightCoalesced } from '../kernel/preflight.js'
 // 判定链上游用的是契约里的形状，本文件跟着用同一份：跨层传的东西自己再抄一份，迟早会与契约对不上。
 import type { RepoHandle } from '../contract/contexts.js'
 import type { RepositoryRef } from '../contract/entities.js'
@@ -402,7 +402,10 @@ export function createDetectionService({ registry, getPlatform, getFs, getTimers
           if (opts.signal) opCtx2.signal = opts.signal
           // preflight 可能经 ghClient 走 subprocess，需传 platform
           opCtx2.platform = platform
-          preflight = await tracker.preflight(repoHandle, opCtx2)
+          // 同一工作区 + 同一后端（+ 同一 refId）的并发/连续预检经共享内核短时合并；layer='caller' 与房间层隔离以防重入死锁。
+          const pfKey = preflightCacheKey(selection.backendId, cwd, repoHandle && repoHandle.refId)
+          const pfCtx = force ? Object.assign({}, opCtx2, { force: true }) : opCtx2
+          preflight = await runPreflightCoalesced(pfKey, () => tracker.preflight!(repoHandle, pfCtx), { force, scope: platform, layer: 'caller' })
         }
       } catch (e) {
         // 正常路径是「预检失败也返回不抛」，走到这里说明它意外抛了。

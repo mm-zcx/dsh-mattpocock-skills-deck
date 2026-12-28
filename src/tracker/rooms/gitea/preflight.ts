@@ -10,7 +10,7 @@ import type { ErrorKind } from '../../contract/identity.js'
 import type { BackendContext, OpContext } from '../../contract/contexts.js'
 import type { RepositoryRef } from '../../contract/entities.js'
 import type { PreflightResult } from '../../contract/results.js'
-import { fail, HINT_UNRECOGNIZED } from '../../kernel/preflight.js'
+import { fail, HINT_UNRECOGNIZED, preflightCacheKey, runPreflightCoalesced } from '../../kernel/preflight.js'
 import { classifyGiteaError } from './errors.js'
 import { repoRefId } from './model/repo-identity.js'
 import { looksLikeRepoPath } from './repo/identity.js'
@@ -52,6 +52,35 @@ function loginProbeKind(kind: ErrorKind): ErrorKind {
  *   3. 若传入合法 `owner/repo` 坐标，则请求 `GET /repos/{owner}/{repo}` 核对仓库可达性。
  */
 export async function teaPreflight(
+  handle: PreflightHandle | null | undefined,
+  opCtx: PreflightCtx | null | undefined,
+): Promise<PreflightResult> {
+  const ctx = (opCtx || handle) as PreflightCtx | null | undefined
+  const cwd =
+    (handle && typeof handle.cwd === 'string' ? (handle.cwd as string) : undefined) ||
+    (ctx && typeof ctx.cwd === 'string' ? (ctx.cwd as string) : undefined) ||
+    undefined
+  const hbag = (handle || {}) as Record<string, unknown>
+  const repoBag = asBag(hbag['repository'])
+  const refHint = String(
+    (typeof hbag['refId'] === 'string' && hbag['refId']) ||
+    (repoBag && typeof repoBag['refId'] === 'string' && repoBag['refId']) ||
+    repoRefId(handle as { refId?: unknown; name?: unknown }) ||
+    '',
+  )
+  const force = Boolean(hbag['force'] || ((opCtx as Record<string, unknown> | null | undefined)?.['force']))
+  const scope = ctx && ctx.platform && typeof ctx.platform === 'object' ? ctx.platform : null
+  if (cwd && scope) {
+    return runPreflightCoalesced(
+      preflightCacheKey('gitea', cwd, refHint),
+      () => runTeaPreflightInner(handle, opCtx),
+      { force, scope, layer: 'room' },
+    )
+  }
+  return runTeaPreflightInner(handle, opCtx)
+}
+
+async function runTeaPreflightInner(
   handle: PreflightHandle | null | undefined,
   opCtx: PreflightCtx | null | undefined,
 ): Promise<PreflightResult> {

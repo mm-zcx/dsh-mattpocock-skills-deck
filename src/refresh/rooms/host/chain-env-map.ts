@@ -25,6 +25,8 @@
 // 能由宿主自己从本地 git 配置读出来，GitLab 这类后端只有房间知道怎么认（本地 git 配置 →
 // `glab repo view` 兜底），所以必须经会话问它；不声明这一条，GitLab 的「仓库可达」那一行
 // 就永远没有 refId 可核对，只能显示一句「暂时确认不了」。
+import { preflightCacheKey, runPreflightCoalesced } from '../../../tracker/kernel/preflight.js'
+
 type ChainReadError = { kind?: string; message?: string; raw?: string }
 /** 房间 preflight 的入参（RepoHandle 的子集：本文件只给得出目录、仓库 refId 与后端 id）。 */
 type ChainRepoHandle = { cwd?: string; refId?: string; backend?: string }
@@ -300,8 +302,8 @@ export function teaAuthVerdict(pr: ChainEnvProbeReply, zh: boolean): ChainPredic
 }
 
 // ── 一次求值只问一次环境的那只探针（#1444）────────────────────────────────────────
-/** 探针可选设置：这次求值问哪个后端的环境（缺省 github，老调用方的行为不变）。 */
-type ChainEnvProbeOptions = { backendId?: string }
+/** 探针可选设置：这次求值问哪个后端的环境（缺省 github，老调用方的行为不变）；force=true 时跳过短缓存重探。 */
+type ChainEnvProbeOptions = { backendId?: string; force?: boolean }
 
 /**
  * #1444：一次求值的环境预检探针（登录态、仓库可达、当前登录用户名三件事都收在这里）。
@@ -320,6 +322,7 @@ type ChainEnvProbeOptions = { backendId?: string }
 export function probeChainEnv(deps: ChainEnvProbeDeps, probeCwd: string, opts?: ChainEnvProbeOptions): ChainEnvProbe {
   const { getRepoKey, openSession } = deps
   const backend = (opts && typeof opts.backendId === 'string' && opts.backendId) ? opts.backendId : 'github'
+  const forceProbe = !!(opts && opts.force === true)
   let opened: Promise<OpenSessionReply> | null = null
   let preflight: Promise<ChainEnvProbeReply> | null = null
   let viewer: Promise<{ ok: boolean; login?: string }> | null = null
@@ -389,7 +392,13 @@ export function probeChainEnv(deps: ChainEnvProbeDeps, probeCwd: string, opts?: 
       const handle: ChainRepoHandle = { cwd: probeCwd, backend: backend }
       if (refId) handle.refId = refId
       // 第二格是这一次的操作上下文（见 opCtxOf 的注释）：只给 { cwd } 会让房间找不到命令行工具。
-      const r = await callSession(function (session, ctx) { return session.preflight(handle, opCtxOf(ctx, probeCwd)) })
+      // 同一工作区 + 同一后端（+ 同一 refId）的并发/连续预检经共享内核短时合并；layer='caller' 与房间层隔离以防重入死锁。
+      const pfKey = preflightCacheKey(backend, probeCwd, refId)
+      const r = await callSession(function (session, ctx) {
+        const scope = (ctx && typeof ctx === 'object' ? (ctx as { platform?: object | null }).platform : null) || null
+        const callCtx = forceProbe ? Object.assign({}, opCtxOf(ctx, probeCwd), { force: true }) : opCtxOf(ctx, probeCwd)
+        return runPreflightCoalesced(pfKey, function () { return session.preflight(handle, callCtx) }, { force: forceProbe, scope, layer: 'caller' })
+      })
       if (!r.ok) return { stage: 'none', message: r.reason, refId: refId }
       const res = r.value
       if (res && res.ok === true) return { stage: 'pass', refId: refId }

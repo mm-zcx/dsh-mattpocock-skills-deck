@@ -125,3 +125,160 @@ export function fail(kind: ErrorKind, message: string, raw: unknown, stage?: Tra
 }
 
 export const PREFLIGHT = Object.freeze({ version: 1 })
+
+/** 预检短时并发合并与成功结果短缓存的默认有效期（10 秒）：足够合并 1 秒内的连续重复探测，又不会长期捂住新登录或网络变化。 */
+export const DEFAULT_PREFLIGHT_COALESCE_TTL_MS = 10_000
+/** 内存缓存最大工作区桶数：超过时先剔过期条目，仍超再删最旧项，防止长期驻留进程缓慢涨内存。 */
+const MAX_PREFLIGHT_CACHE_ENTRIES = 64
+
+type PreflightLikeResult = { ok?: boolean } | null | undefined
+type CoalesceEntry = { value: PreflightLikeResult; at: number }
+type InFlightEntry = Promise<PreflightLikeResult>
+type CoalesceBucket = {
+  passCache: Map<string, CoalesceEntry>
+  inFlight: Map<string, InFlightEntry>
+}
+
+const defaultBucket: CoalesceBucket = {
+  passCache: new Map<string, CoalesceEntry>(),
+  inFlight: new Map<string, InFlightEntry>(),
+}
+const scopedBuckets = new WeakMap<object, CoalesceBucket>()
+
+function bucketFor(scope?: object | null): CoalesceBucket {
+  if (!scope || typeof scope !== 'object') return defaultBucket
+  let bucket = scopedBuckets.get(scope)
+  if (!bucket) {
+    bucket = {
+      passCache: new Map<string, CoalesceEntry>(),
+      inFlight: new Map<string, InFlightEntry>(),
+    }
+    scopedBuckets.set(scope, bucket)
+  }
+  return bucket
+}
+
+/** 预检合并选项：强制重查时跳过缓存与旧的在途任务；测试可注入假时钟与短 TTL；scope 用于按平台实例隔离缓存。 */
+export interface PreflightCoalesceOpts {
+  /** 为 true 时跳过短缓存并直接发起新一轮探测（成功后仍刷新短缓存，供后续普通探测复用）。 */
+  force?: boolean
+  /** 成功结果的短缓存有效期（毫秒），缺省 10 秒。传 0 或负数表示只做并发合并、不做跨次缓存。 */
+  ttlMs?: number
+  /** 时钟旁路（毫秒），缺省 Date.now；仅测试或需要统一时钟的调用方传入。 */
+  now?: () => number
+  /** 可选隔离作用域（如宿主单例 `opCtx.platform`）：同一宿主内的多次调用共享一桶，独立测试夹具天然隔离。 */
+  scope?: object | null
+  /** 分层标识（caller / room）：外层调用方与内层房间入口使用不同键前缀，杜绝同一 Promise 自我等待死锁。 */
+  layer?: 'caller' | 'room'
+}
+
+/**
+ * 计算同一后端 + 同一工作区目录（+ 可选仓库标识 `refId`）的预检合并键。
+ *
+ * Windows 非 UNC 盘符路径（例如 `D:\Code\Repo` 与 `d:/code/repo`）统一斜杠并折叠小写，
+ * 避免同一个工作区因盘符大小写或斜杠方向不同算出两个桶、白跑两轮 `preflight`；
+ * UNC 路径（`//server/share/...`）与 POSIX 路径保持原有大小写语义；
+ * `refId` 不为空时一并拼入键中，防止同一目录切换不同远端仓库时串缓存。
+ */
+export function preflightCacheKey(backendId: unknown, cwd: unknown, refId?: unknown): string {
+  const b = String(backendId || '').trim().toLowerCase()
+  const ref = String(refId || '').trim().toLowerCase()
+  let raw = String(cwd || '').trim().replace(/\\/g, '/')
+  if (!raw) return b + '|' + (ref ? '|' + ref : '')
+  const isUnc = raw.startsWith('//')
+  if (isUnc) {
+    raw = '//' + raw.slice(2).replace(/^\/+/, '').replace(/\/+/g, '/')
+  } else {
+    raw = raw.replace(/\/+/g, '/')
+  }
+  while (raw.length > 1 && raw.endsWith('/')) {
+    if (raw === '//') break
+    raw = raw.slice(0, -1)
+  }
+  if (!isUnc && /^[A-Za-z]:(?:\/|$)/.test(raw)) raw = raw.toLowerCase()
+  return b + '|' + raw + (ref ? '|' + ref : '')
+}
+
+function storePreflightPass(bucket: CoalesceBucket, key: string, value: PreflightLikeResult, nowMs: number, ttlMs: number): void {
+  if (ttlMs <= 0) return
+  if (bucket.passCache.size >= MAX_PREFLIGHT_CACHE_ENTRIES && !bucket.passCache.has(key)) {
+    for (const [k, entry] of bucket.passCache.entries()) {
+      if (nowMs - entry.at >= ttlMs) bucket.passCache.delete(k)
+    }
+    if (bucket.passCache.size >= MAX_PREFLIGHT_CACHE_ENTRIES) {
+      const oldest = bucket.passCache.keys().next().value
+      if (oldest !== undefined) bucket.passCache.delete(oldest)
+    }
+  }
+  // 先删再写，保持 Map 迭代序接近最近写入顺序。
+  bucket.passCache.delete(key)
+  bucket.passCache.set(key, { value, at: nowMs })
+}
+
+/**
+ * 合并同一工作区 + 同一后端（+ 同一 `refId`）的短时并发与连续 `preflight` 探测（single-flight + 短 TTL 成功缓存）。
+ *
+ * 约定与反例：
+ *   1. 只缓存 `ok === true` 的通过结果；失败结果与抛错永不入缓存，确保瞬时网络抖动或刚装好 CLI 后立刻可重探。
+ *   2. `force: true` 会绕过缓存且不搭上旧的非强制在途请求；但它完成后若通过，仍会更新短缓存。
+ *   3. 不同后端、不同工作区或不同 `refId` 的键完全隔离，不串味。
+ */
+export function runPreflightCoalesced<T extends PreflightLikeResult>(
+  key: string,
+  fn: () => Promise<T>,
+  opts?: PreflightCoalesceOpts,
+): Promise<T> {
+  const o = opts || {}
+  const force = o.force === true
+  const nowFn = typeof o.now === 'function' ? o.now : Date.now
+  const ttlMs = typeof o.ttlMs === 'number' && Number.isFinite(o.ttlMs) ? o.ttlMs : DEFAULT_PREFLIGHT_COALESCE_TTL_MS
+  const rawKey = String(key || '')
+  if (!rawKey) return Promise.resolve().then(fn)
+  const cacheKey = o.layer ? o.layer + ':' + rawKey : rawKey
+  const bucket = bucketFor(o.scope)
+
+  if (!force) {
+    if (ttlMs > 0) {
+      const hit = bucket.passCache.get(cacheKey)
+      if (hit) {
+        if (nowFn() - hit.at < ttlMs) return Promise.resolve(hit.value as T)
+        bucket.passCache.delete(cacheKey)
+      }
+    }
+    const existing = bucket.inFlight.get(cacheKey)
+    if (existing) return existing as Promise<T>
+  }
+
+  const pending: Promise<T> = Promise.resolve()
+    .then(fn)
+    .then((result) => {
+      if (result && result.ok === true) storePreflightPass(bucket, cacheKey, result, nowFn(), ttlMs)
+      return result
+    })
+  if (!force) {
+    bucket.inFlight.set(cacheKey, pending)
+    pending.finally(() => {
+      if (bucket.inFlight.get(cacheKey) === pending) bucket.inFlight.delete(cacheKey)
+    })
+  }
+  return pending
+}
+
+/** 清理预检短缓存与在途占位（不传 key 时清空全部）；供显式刷新或测试隔离使用。 */
+export function clearPreflightCoalesceCache(key?: string, scope?: object | null): void {
+  const bucket = bucketFor(scope)
+  if (key === undefined) {
+    bucket.passCache.clear()
+    bucket.inFlight.clear()
+    return
+  }
+  const cacheKey = String(key || '')
+  bucket.passCache.delete(cacheKey)
+  bucket.inFlight.delete(cacheKey)
+}
+
+/** 只读观测当前预检合并表的槽位数，供测试与排障核对是否命中复用。 */
+export function getPreflightCoalesceStats(scope?: object | null): { inFlight: number; cached: number } {
+  const bucket = bucketFor(scope)
+  return { inFlight: bucket.inFlight.size, cached: bucket.passCache.size }
+}

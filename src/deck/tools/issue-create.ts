@@ -15,7 +15,8 @@
 //
 // 返回值就是**写后的真状态**（契约 create 回的那张票），AI 不必再读一次确认。
 import { createDeckShell, DECK_STATUS, REFUSAL_REASONS } from '../shell/call-shell.js'
-import { applyMdScope, mdScopeNote } from './md-scope.js'
+import { applyMdScope, formatMdLocateHint, mdScopeNote, normalizeDeckTicketKey } from './md-scope.js'
+import { knownWritePermissions } from '../../shared/tracker/backendWritePermissions.js'
 import { sessionContextOfAsync } from '../shell/session-workdir.js'
 import { callDeckSession, openDeckSession } from './tracker-session.js'
 import { applyBlockEdges, classifyEdgeLanding, edgeVerdict, unsupportedEvidence, edgeEvidence, failureFields } from '../shell/edge-landing.js'
@@ -135,6 +136,7 @@ export function createDeckIssueCreate(deps?: DeckIssueCreateDeps) {
 
     const pick = await openDeckSession({ deps: d, exec: exec, session: s, estimate: est, tool: 'deck_issue_create', kind: 'write' })
     if (!pick.ok) return shell.unsupported('deck_issue_create', pick.reason, pick.text, { workspace: { root: s.cwd, key: s.workspaceKey }, cost: { estimated: est } })
+    const isLocalMd = knownWritePermissions(pick.backendId) !== null
     const repo = shell.repoOf(pick, s)
     const scope = applyMdScope(repo, a)
     if (!scope.ok) return shell.unsupported('deck_issue_create', REFUSAL_REASONS.BAD_ARGS, scope.message, { cost: { estimated: est } })
@@ -191,7 +193,8 @@ export function createDeckIssueCreate(deps?: DeckIssueCreateDeps) {
       // 断言只为让编译器安静，运行时一个字节都不动 —— 真为空时下面那句照样抛 TypeError 走 backend-threw。
       const t = sc.tracker!
       const opCtx = sc.opCtx
-      const rel = (a.parentKey === undefined || a.parentKey === null || a.parentKey === '') ? null : String(a.parentKey)
+      const rawParent = (a.parentKey === undefined || a.parentKey === null || a.parentKey === '') ? null : String(a.parentKey)
+      const rel = rawParent ? (normalizeDeckTicketKey(rawParent, isLocalMd) || null) : null
       // 回执的 notes 要能装「父票只核了存在性」这类降级说明，所以在建票之前就立起来。
       const notes: string[] = []
       // #1403：父票先核一遍再建票。位置表只说「该不该有父票」，父票到底是不是对的容器要读盘才知道：
@@ -214,7 +217,8 @@ export function createDeckIssueCreate(deps?: DeckIssueCreateDeps) {
         if (parentTimeout) return refuse('父票 ' + rel + ' 没读回来（超时：' + String(parentTimeout).slice(0, 160) + '）：这张票没建。先按票号核对父票，再续。', parentCheck, { kind: 'timeout' })
         if (!parentRead || parentRead.ok !== true) {
           const why = String((parentRead && parentRead.error && parentRead.error.message) || '后端没给出原因').slice(0, 200)
-          return refuse('父票 ' + rel + ' 读不到（后端原话：' + why + '）：这张票没建。父票必须已经存在。', parentCheck, parentRead)
+          const hint = formatMdLocateHint({ key: rel, error: parentRead, effortId: scope.effortId, scene: scope.scene, isLocalMarkdown: isLocalMd })
+          return refuse('父票 ' + rel + ' 读不到（后端原话：' + why + '）：这张票没建。父票必须已经存在。' + (hint ? ' ' + hint : ''), parentCheck, parentRead)
         }
         const parentData = (parentRead.data || {}) as Record<string, unknown>
         const declaredType = (typeof parentData.type === 'string') ? String(parentData.type) : ''

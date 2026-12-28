@@ -8,7 +8,8 @@
 // 并发之后只等较长的那一条，发出去的请求数一条不少。
 import { createDeckShell, DECK_STATUS, REFUSAL_REASONS } from '../shell/call-shell.js'
 import { evidenceFields, failureOf, reasonForFailure, reasonForResult } from '../shell/receipt-reason.js'
-import { MD_SCOPE_LOCATE, applyMdScope, mdScopeNote } from './md-scope.js'
+import { MD_SCOPE_LOCATE, applyMdScope, formatMdLocateHint, mdScopeNote, normalizeDeckTicketKey } from './md-scope.js'
+import { knownWritePermissions } from '../../shared/tracker/backendWritePermissions.js'
 import { sessionContextOfAsync } from '../shell/session-workdir.js'
 import { callDeckSession, openDeckSession } from './tracker-session.js'
 import { EDGE_LANDING, relationsOf } from '../shell/edge-landing.js'
@@ -230,16 +231,18 @@ export function createDeckIssueGet(deps?: DeckIssueGetDeps) {
     // 预算起算点：入口前耗时（会话归一、选后端、探沙箱）也要算进预算（#1195）。
     const toolEntryAt = (typeof d.now === 'function') ? d.now() : Date.now()
     const a: Record<string, unknown> = args || {}
-    const key = String(a.key === undefined || a.key === null ? '' : a.key).trim()
+    const rawKey = String(a.key === undefined || a.key === null ? '' : a.key).trim()
     const est = shell.estimateFor('deck_issue_get', a)
     const s = await sessionContextOfAsync(exec, { canonicalKey: d.canonicalKey, workspaceKeyOf: d.workspaceKeyOf })
     // 会话没解析出来时回的是「为什么」那一支。编译器分不出两支（ok 在会话壳里是运行时布尔，
     // 那一层还没标类型，见 #1040），所以这里按形状取 reason —— 取到的值与老写法逐字相同。
     if (!s.ok) return shell.unsupported('deck_issue_get', (s as { reason: string }).reason, s.text, { cost: { estimated: est } })
-    if (!key) return shell.unsupported('deck_issue_get', REFUSAL_REASONS.BAD_ARGS, '要读哪一张票：把票号写在 key 里（例如 713）。', { cost: { estimated: est } })
+    if (!rawKey) return shell.unsupported('deck_issue_get', REFUSAL_REASONS.BAD_ARGS, '要读哪一张票：把票号写在 key 里（例如 713）。', { cost: { estimated: est } })
 
     const pick = await openDeckSession({ deps: d, exec: exec, session: s, estimate: est, tool: 'deck_issue_get', kind: 'read' })
     if (!pick.ok) return shell.unsupported('deck_issue_get', pick.reason, pick.text, { workspace: { root: s.cwd, key: s.workspaceKey }, cost: { estimated: est } })
+    const isLocalMd = knownWritePermissions(pick.backendId) !== null
+    const key = normalizeDeckTicketKey(rawKey, isLocalMd)
     const repo = shell.repoOf(pick, s)
     const scope = applyMdScope(repo, a)
     if (!scope.ok) return shell.unsupported('deck_issue_get', REFUSAL_REASONS.BAD_ARGS, scope.message, { cost: { estimated: est } })
@@ -352,11 +355,12 @@ export function createDeckIssueGet(deps?: DeckIssueGetDeps) {
         // #1799：reason 不再手写「后端做不到」，改由统一映射从后端原档位（以及房间标的失败阶段）推出来；
         // 失败证据也一并留下：code 是映射后的下一步，kind/stage 是后端原值。
         const ev = failureOf(got, 'read')
+        const hint = formatMdLocateHint({ key, error: got, effortId: scope.effortId, scene: scope.scene, isLocalMarkdown: isLocalMd })
         return {
           value: {
             status: DECK_STATUS.UNSUPPORTED,
             reason: ev.code,
-            text: '这张票没读回来（后端原话：' + msg + '）。' + nextStepText(ev.code),
+            text: '这张票没读回来（后端原话：' + msg + '）。' + (hint || nextStepText(ev.code)),
             data: { key: key, backendId: pick.backendId, error: Object.assign({ message: msg }, evidenceFields(ev)) },
           },
           claimed: claimedOf(),

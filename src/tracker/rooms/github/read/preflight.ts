@@ -16,7 +16,7 @@
 import { ERROR_KIND } from '../../../contract/vocabulary.js'
 import type { OpContext, RepoHandle } from '../../../contract/contexts.js';
 import type { PreflightResult } from '../../../contract/results.js';
-import { rawText } from '../../../kernel/preflight.js'
+import { preflightCacheKey, rawText, runPreflightCoalesced } from '../../../kernel/preflight.js'
 import { ghClient } from '../transport/client.js'
 import type { GhExecResult } from '../transport/client.js'
 import { ghFailureMessage, ghVerdictOf } from '../support/errors.js'
@@ -135,12 +135,22 @@ async function crosscheckGhAuth(c: ReturnType<typeof ghClient>, cwd: string | un
  */
 export async function ghPreflight(handle: RepoHandle, ctx: OpContext): Promise<PreflightResult> {
   const cwd = (handle && handle.cwd) || (ctx && ctx.cwd) || undefined
-  // 2026-10-14 收口改法（#1052 的收尾）：这里原先写 Object.assign({}, ctx || {}, cwd ? { cwd } : {})，
-  // 推出来的类型只有 { cwd: string } | { cwd?: undefined } —— OpContext 的成员一个不剩，
-  // 于是每一处把它当 OpContext / ClassifyCtx 传下去的地方都报 TS2345（探针门禁里从 4 条涨到 16 条）。
-  // 写成带类型标注的对象展开后形状由标注钉住；运行时仍是同一份浅拷贝（自有的可枚举属性逐个搬过去），
-  // ctx 若是 null/undefined，展开与原来的 ctx || {} 等价（都得到没有自有属性的空对象）。
   const opCtx: OpContext = { ...ctx, ...(cwd ? { cwd } : {}) }
+  const refHint = parseRepoRef(handle, opCtx) || ''
+  const force = Boolean(((handle as unknown as { force?: unknown } | null)?.force) || ((ctx as unknown as { force?: unknown } | null)?.force))
+  const scope = opCtx.platform && typeof opCtx.platform === 'object' ? opCtx.platform : null
+  // 同一宿主平台实例下，对同一工作区 + 同一 refId 的并发与短时连续 preflight 做合并；不同 refId 或独立测试平台互不串味。
+  if (cwd && scope) {
+    return runPreflightCoalesced(
+      preflightCacheKey('github', cwd, refHint),
+      () => runGhPreflightInner(handle, opCtx, cwd),
+      { force, scope, layer: 'room' },
+    )
+  }
+  return runGhPreflightInner(handle, opCtx, cwd)
+}
+
+async function runGhPreflightInner(handle: RepoHandle, opCtx: OpContext, cwd: string | undefined): Promise<PreflightResult> {
 
   // 这一笔的起点：三项门禁的每一行日志都要带「从探测入口到这里花了多久」。
   const t0 = Date.now()

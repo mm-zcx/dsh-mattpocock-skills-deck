@@ -7,7 +7,8 @@
 // parseMapBody 解析，同样是单源。
 import { createDeckShell, DECK_STATUS, REFUSAL_REASONS } from '../shell/call-shell.js'
 import { evidenceFields, failureOf } from '../shell/receipt-reason.js'
-import { MD_SCOPE_LOCATE, applyMdScope, mdScopeNote } from './md-scope.js'
+import { MD_SCOPE_LOCATE, applyMdScope, formatMdLocateHint, mdScopeNote, normalizeDeckTicketKey } from './md-scope.js'
+import { knownWritePermissions } from '../../shared/tracker/backendWritePermissions.js'
 import { sessionContextOfAsync } from '../shell/session-workdir.js'
 import { callDeckSession, openDeckSession } from './tracker-session.js'
 import { childrenOf } from '../shell/edge-landing.js'
@@ -147,16 +148,18 @@ export function createDeckMapSnapshot(deps?: DeckMapSnapshotDeps) {
     // 预算起算点：入口前耗时（会话归一、选后端、探沙箱）也要算进预算（#1195）。
     const toolEntryAt = (typeof d.now === 'function') ? d.now() : Date.now()
     const a: Record<string, unknown> = args || {}
-    const key = String(a.key === undefined || a.key === null ? '' : a.key).trim()
+    const rawKey = String(a.key === undefined || a.key === null ? '' : a.key).trim()
     const est = shell.estimateFor('deck_map_snapshot', a)
     const s = await sessionContextOfAsync(exec, { canonicalKey: d.canonicalKey, workspaceKeyOf: d.workspaceKeyOf })
     // 会话没解析出来时回的是「为什么」那一支。编译器分不出两支（ok 在会话壳里是运行时布尔，
     // 那一层还没标类型，见 #1040），所以这里按形状取 reason —— 取到的值与老写法逐字相同。
     if (!s.ok) return shell.unsupported('deck_map_snapshot', (s as { reason: string }).reason, s.text, { cost: { estimated: est } })
-    if (!key) return shell.unsupported('deck_map_snapshot', REFUSAL_REASONS.BAD_ARGS, '要看哪一张地图：把地图那张票的票号写在 key 里。', { cost: { estimated: est } })
+    if (!rawKey) return shell.unsupported('deck_map_snapshot', REFUSAL_REASONS.BAD_ARGS, '要看哪一张地图：把地图那张票的票号写在 key 里。', { cost: { estimated: est } })
 
     const pick = await openDeckSession({ deps: d, exec: exec, session: s, estimate: est, tool: 'deck_map_snapshot', kind: 'read' })
     if (!pick.ok) return shell.unsupported('deck_map_snapshot', pick.reason, pick.text, { workspace: { root: s.cwd, key: s.workspaceKey }, cost: { estimated: est } })
+    const isLocalMd = knownWritePermissions(pick.backendId) !== null
+    const key = normalizeDeckTicketKey(rawKey, isLocalMd)
     const repo = shell.repoOf(pick, s)
     const scope = applyMdScope(repo, a)
     if (!scope.ok) return shell.unsupported('deck_map_snapshot', REFUSAL_REASONS.BAD_ARGS, scope.message, { cost: { estimated: est } })
@@ -178,11 +181,12 @@ export function createDeckMapSnapshot(deps?: DeckMapSnapshotDeps) {
         const msg = String((gotMap && gotMap.error && gotMap.error.message) || '后端没给出原因').slice(0, 300)
         // #1799：reason 走统一映射（读地图也是读后端），失败证据留后端原档位与映射后的码。
         const ev = failureOf(gotMap, 'read')
+        const hint = formatMdLocateHint({ key, error: gotMap, effortId: scope.effortId, scene: scope.scene, isLocalMarkdown: isLocalMd })
         return {
           value: {
             status: DECK_STATUS.UNSUPPORTED,
             reason: ev.code,
-            text: '这张地图没读回来（后端原话：' + msg + '）。' + nextStepText(ev.code),
+            text: '这张地图没读回来（后端原话：' + msg + '）。' + (hint || nextStepText(ev.code)),
             data: { key: key, error: Object.assign({ message: msg }, evidenceFields(ev)) },
           },
           claimed: { requests: 1, points: 3 },

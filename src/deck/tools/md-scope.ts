@@ -100,3 +100,115 @@ export function mdScopeNote(scene: string, effortId: string): string {
   const word = scene === 'effort' ? 'effort（探索地图目录）' : (scene === 'feature' ? 'feature（规格体系目录）' : '工作单元目录')
   return '这次带了 ' + word + '「' + effortId.slice(0, 60) + '」：本地后端只在那一个 `.scratch/` 目录里找，远端后端忽略它。'
 }
+
+/**
+ * 归一化工具入参里的票号或父票号：去掉首尾空白与前导 `#`。
+ *
+ * 只有本地 Markdown 后端会把纯数字归一为至少两位（例如 `"1"` / `"#1"` → `"01"`，`"0"` / `"#00"` → `"00"`），
+ * 与 `resolveIssueFile` 的目录内编号口径对齐；远端后端保持原数字（如 `"#713"` → `"713"`）。
+ * 含 `/` 的退化身份键（例如 `"目录/01-文件名"` 或 `"目录/无编号票"`）只去空白与前导 `#`，绝不破坏原串。
+ */
+export function normalizeDeckTicketKey(raw: unknown, isLocalMarkdown: boolean): string {
+  const trimmed = String(raw === undefined || raw === null ? '' : raw).trim()
+  if (!trimmed) return ''
+  const stripped = trimmed.replace(/^#/, '').trim()
+  if (!stripped) return ''
+  if (isLocalMarkdown && /^\d+$/.test(stripped)) return stripped.padStart(2, '0')
+  return stripped
+}
+
+/** 计算两个短字符串的 Levenshtein 编辑距离，用于把传错的目录名排在候选清单前面。 */
+function editDistance(a: string, b: string): number {
+  const m = a.length
+  const n = b.length
+  if (m === 0) return n
+  if (n === 0) return m
+  let prev: number[] = Array.from({ length: n + 1 }, (_, j) => j)
+  for (let i = 1; i <= m; i += 1) {
+    const curr: number[] = [i]
+    for (let j = 1; j <= n; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost)
+    }
+    prev = curr
+  }
+  return prev[n]
+}
+
+/** 按「子串包含 → 共同前缀 → 编辑距离」给候选目录排序，最多回前 8 个。 */
+function rankCandidateDirs(dirs: string[], want: string): string[] {
+  const q = want.toLowerCase()
+  const scored = dirs.map((d) => {
+    const dl = d.toLowerCase()
+    let score = 100
+    if (dl.includes(q) || q.includes(dl)) score = 0
+    else {
+      let prefix = 0
+      while (prefix < dl.length && prefix < q.length && dl[prefix] === q[prefix]) prefix += 1
+      const dist = editDistance(dl, q)
+      score = dist * 2 - prefix
+    }
+    return { dir: d, score }
+  })
+  scored.sort((x, y) => x.score - y.score || x.dir.localeCompare(y.dir))
+  return scored.slice(0, 8).map((x) => x.dir)
+}
+
+/**
+ * 在本地 Markdown 多工作单元下，从后端失败回包的 `error.raw` 零额外请求生成中文纠偏指引。
+ *
+ * 为什么不另发一次 `list`：存量门禁（`verify-1610-parallel-read.ts`）钉死 `deck_issue_get` 失败时
+ * 请求记账为 2 条 6 点；而 `resolveIssueFile` / `resolveMapFile` / `conflict` 已经在 `error.raw`
+ * 里带回了工作单元目录列表，直接解析即可给出精准候选目录、无需多花一次后端调用。
+ */
+export function formatMdLocateHint(opts: {
+  key: string
+  error: unknown
+  effortId: string
+  scene: string
+  isLocalMarkdown: boolean
+}): string {
+  if (!opts.isLocalMarkdown) return ''
+  const outer = (opts.error && typeof opts.error === 'object') ? opts.error as { error?: unknown; kind?: unknown; raw?: unknown } : {}
+  const inner = (outer.error && typeof outer.error === 'object') ? outer.error as { kind?: unknown; raw?: unknown } : outer
+  const kind = String(inner.kind || '')
+  if (kind !== 'not-found' && kind !== 'conflict') return ''
+  const rawStr = typeof inner.raw === 'string' ? inner.raw : ''
+  if (!rawStr) return ''
+  let parsed: unknown = null
+  try { parsed = JSON.parse(rawStr) } catch { return '' }
+
+  // 多工作单元同号冲突：raw 是命中数组，直接列出冲突目录名让调用方二选一。
+  if (kind === 'conflict' && Array.isArray(parsed)) {
+    const dirs: string[] = []
+    for (const hit of parsed) {
+      if (!hit || typeof hit !== 'object') continue
+      const eff = String((hit as { effortId?: unknown }).effortId || '').trim() || '（根目录）'
+      if (!dirs.includes(eff)) dirs.push(eff)
+    }
+    if (!dirs.length) return ''
+    return '本地 Markdown 纠偏：编号 ' + opts.key + ' 同时存在于多个目录（' + dirs.slice(0, 8).join('、') + '）。请补传 effort 或 feature 指定其中一个，或先调 deck_issue_list 核对。'
+  }
+
+  if (kind !== 'not-found' || !parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return ''
+  const rawEfforts = (parsed as { efforts?: unknown }).efforts
+  const dirs: string[] = []
+  if (Array.isArray(rawEfforts)) {
+    for (const item of rawEfforts) {
+      const name = String(item || '').replace(/\(legacy\)$/, '').trim()
+      if (name && !dirs.includes(name)) dirs.push(name)
+    }
+  }
+  const paramName = opts.scene === 'feature' ? 'feature' : 'effort'
+  const want = String(opts.effortId || '').trim()
+  if (want) {
+    if (dirs.length && !dirs.includes(want)) {
+      const ranked = rankCandidateDirs(dirs, want)
+      return '本地 Markdown 纠偏：未找到工作单元目录「' + want + '」，最相近的目录有：' + ranked.join('、') + (dirs.length > ranked.length ? ' 等 ' + dirs.length + ' 个' : '') + '。请改正 ' + paramName + ' 参数（或去掉它全仓查找），再重读或先调 deck_issue_list。'
+    }
+    return '本地 Markdown 纠偏：目录「' + want + '」里没有票 ' + opts.key + '。请先调 deck_issue_list（带 ' + paramName + '="' + want + '"）确认实际票号（重复编号或无编号票需传「目录/编号-文件名」）。'
+  }
+  if (!dirs.length) return ''
+  const sample = dirs.slice(0, 8).join('、') + (dirs.length > 8 ? ' 等 ' + dirs.length + ' 个' : '')
+  return '本地 Markdown 纠偏：当前工作区有多个工作单元目录（' + sample + '）。若目标在某个目录下，请补传 effort（探索地图）或 feature（规格体系），或先调 deck_issue_list 确认实际票号（重复编号或无编号票需传「目录/编号-文件名」）。'
+}
