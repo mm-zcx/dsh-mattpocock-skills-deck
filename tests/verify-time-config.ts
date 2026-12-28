@@ -254,6 +254,7 @@ const PERMANENT: PermanentRow[] = [
   { file: 'src/web/inline/status-bar/index.tsx', snippet: "window.setTimeout(() => setFeedback((cur) => (cur === msg ? '' : cur)), 2600)", reason: 'MCP App 状态条 toast 提示自动收起展示时长（2600ms），属样式/展示类常量' },
   { file: 'src/web/shell/AppShell.tsx', snippet: "globalThis.setTimeout(() => {\n      setToast((cur) => (cur === message ? '' : cur))\n    }, 2600)", reason: '原生 Web Shell toast 提示自动收起展示时长（2600ms），属样式/展示类常量' },
   { file: 'src/web/shell/sidecar-host.ts', snippet: 'WORKSPACE_INIT_TIMEOUT_MS = 900', reason: 'Web Shell 初始化读取工作区列表的窄握手超时兜底（900ms）' },
+  { file: 'src/tracker/kernel/preflight.ts', snippet: 'DEFAULT_PREFLIGHT_COALESCE_TTL_MS = 10_000', reason: '同一工作区与后端并发预检（preflight）通过结果的进程内短防抖 TTL（10s），非业务可调旋钮' },
 ]
 
 // ---------------------------------------------------------------------------
@@ -418,6 +419,10 @@ const EXEMPTS: ExemptRow[] = [
   { file: 'src/workspace-snapshot/runtime/rebuild-lock.ts', name: 'acquiredAtMs', reason: '拿锁时刻（起止计算用），不是可调参数' },
   { file: 'src/workspace-snapshot/runtime/rebuild-lock.ts', name: 'deadline', reason: '算出来的等待截止时刻（拿锁时刻加等待上限），不是可调参数' },
   { file: 'src/refresh/rooms/host/snapshot-library-behind.ts', name: 'nowMs', reason: '置位时取的当前时刻（Date.now()），不是可调参数' },
+  { file: 'src/tracker/kernel/preflight.ts', name: 'DEFAULT_PREFLIGHT_COALESCE_TTL_MS', reason: '预检短防抖 TTL 默认值（见 PERMANENT 表）' },
+  { file: 'src/tracker/kernel/preflight.ts', name: 'ttlMs', reason: '函数内局部变量，接调用方传入或 DEFAULT_PREFLIGHT_COALESCE_TTL_MS，不是新参数' },
+  { file: 'src/deck/shell/plan-cursor.ts', name: 'nowMs', reason: '读钟时刻（nowFn() 返回值），用于判断是否超过游标保留期，不是可调参数' },
+  { file: 'src/deck/shell/plan-cursor.ts', name: 'emptyTtl', reason: '函数内局部变量，接调用方传入或已登记的 PLAN_CURSOR_TTL_MS，不是新参数' },
   { file: 'src/refresh/rooms/host/snapshot-library-behind.ts', name: 'sinceMs', reason: '落后起始时刻，用来回答「落后了多久」，不是可调参数' },
   { file: 'src/refresh/rooms/host/write-retry.ts', name: 'SNAPSHOT_WRITE_RETRY_DELAYS_MS', reason: '由两个中央时间常量组成的重试延迟数组，不是第二份数字' },
   { file: 'src/workspace-snapshot/runtime/ingest-apply.ts', name: 'receiptMs', reason: '回执写入时刻（由 nowMs 决定），不是可调参数' },

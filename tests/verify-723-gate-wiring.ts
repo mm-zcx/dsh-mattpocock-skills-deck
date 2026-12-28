@@ -210,6 +210,7 @@ async function main() {
     const weC = writeEventsMod.createWriteEvents({
       fetch: async (step: any, meta: any) => { fetchedC.push({ step: step, meta: meta }); return { requests: 0, points: 0 } },
       canonicalKey: async (x: any) => String(x),
+      hash8: A1.w.hash8,
     })
     const allowKey = await weC.allowRoot(WS1)
     const outC = await weC.handle({ id: 'sess-c', header: { cwd: WS1 } }, 'tools/result', 'pwsh', JSON.stringify({ command: CMD }), true)

@@ -54,7 +54,7 @@ import { createWriteEventFetch } from './write-event-fetch.js'
 import { installResyncWiring } from './snapshot-resync.js' // #1935：写回执失败后的重同步接在写事件取数那一格上（延迟与转交住该文件，本文件贴行数上限）
 // #724：闸那一侧的工作区钥匙（短散列）只有一份实现，住在共享层（宿主层文件之间不许互引，而链求值那侧也要用
 // 同一把钥匙）。本文件把它转出来，「活跃集合、写事件白名单、九个 deck_* 工具、行级增量、检查链记账」五处同源。
-import { hash8, workspaceKeyOf } from '../../contract/workspace-keys.js'
+import { workspaceKeyOf } from '../../contract/workspace-keys.js'
 export { workspaceKeyOf } from '../../contract/workspace-keys.js'
 
 // ---------------------------------------------------------------------------
@@ -147,7 +147,7 @@ export function createRefreshWiring(deps: any): any {
       return port({ op: op, backendId: backendId, budget: normalizeBudgetDeclaration(budgetModel.budgetModelOf(backendId)), result: { ok: true, usage: { requests: requests, points: points } } })
     }
   }
-  const gate: any = d.gate || createGate({ ledger: ledger, logCtx: logCtx, budgetModelOf: budgetModel.budgetModelOf, accountFor: accountFor, onDecision: quotaLog.onDecision })
+  const gate: any = d.gate || createGate({ ledger: ledger, logCtx: logCtx, hash8: workspaceKeyOf, budgetModelOf: budgetModel.budgetModelOf, accountFor: accountFor, onDecision: quotaLog.onDecision })
 
   // #758 剩余额度读数接线：动手前先保一次读数（差就经会话读一次，不差不打）；失败只影响这一次调用。
   // #1443 改道：不再经闸打免费的 gh 直调，读数走 Tracker 会话的 readBudget（房间自己读 gh，读预算本身不花额度）。
@@ -283,7 +283,7 @@ export function createRefreshWiring(deps: any): any {
   // 回值按 #1444 裁决恒为 0 条、0 点——那是一行「这一笔花了多少」的记账位，真实用量归 #1446，不在这里编数字。
   let writeFetch: any = null
   function writeFetchOf(): any {
-    if (!writeFetch) writeFetch = createWriteEventFetch({ patchOf: patchOf, hash8: hash8, canonicalKey: d.canonicalKey })
+    if (!writeFetch) writeFetch = createWriteEventFetch({ patchOf: patchOf, hash8: workspaceKeyOf, canonicalKey: d.canonicalKey })
     return writeFetch
   }
   async function fetchForWriteEvent(step: any, meta: any): Promise<any> { return writeFetchOf().fetch(step, meta) }
@@ -298,14 +298,14 @@ export function createRefreshWiring(deps: any): any {
   function onFirstUser(_sid: any): void {}
   function isNamingTracked(_sid: any): Promise<any> { return Promise.resolve(false) }
   const writeEvents: any = d.writeEvents || createWriteEvents({
-    fetch: fetchForWriteEvent, canonicalKey: d.canonicalKey, logCtx: logCtx,
+    fetch: fetchForWriteEvent, canonicalKey: d.canonicalKey, logCtx: logCtx, hash8: workspaceKeyOf,
     onFirstAssistant: onFirstAssistant,
     onFirstUser: onFirstUser,
     isNamingTracked: isNamingTracked,
   })
 
   // c：视野模型。wf.focus 上报「我在看谁」之后，活跃集合就在这里，b 的白名单跟着它走。
-  const attention: any = d.attention || createAttention({ canonicalKey: d.canonicalKey, logCtx: logCtx })
+  const attention: any = d.attention || createAttention({ canonicalKey: d.canonicalKey, logCtx: logCtx, hash8: workspaceKeyOf })
 
   /** #1263：会话标题快照（与下面 titleFactOf 同一条取法：sessions 加 sessionTitle；取不到回空串）。 */
   function sessionTitleSnapshotOf(sid: any): string {
@@ -475,7 +475,7 @@ export function createRefreshWiring(deps: any): any {
     budgetState: budgetState,
     writeEvents: writeEvents,
     attention: attention,
-    hash8: hash8,
+    hash8: workspaceKeyOf,
     // #1082：面板「跨会话在办表」的挂载口（wf.snapshot 与 wf.refresh 两条路共用同一个函数；#1271 起唯一的读数口）。
     workRouteTableReadout: attachWorkRouteTable,
     workRouteTableField: WORK_ROUTE_TABLE_FIELD,
