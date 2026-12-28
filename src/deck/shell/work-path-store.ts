@@ -35,8 +35,10 @@ export type { WorkPathLedger, WorkPathNoteInput, WorkPathNoteResult, WorkPathRel
 
 /** 建存储的依赖：全部可选，给什么用什么（测试一律用假零件，生产由宿主接线给真实现）。 */
 export interface WorkPathStoreDeps {
-  /** 用户主目录：文件落在 <home>/.dsh/mattskillsdeck/work-path/<根散列>.json。 */
+  /** 用户主目录：默认与旧版存档位置为 <home>/.dsh/mattskillsdeck/work-path/<根散列>.json。 */
   homeDir?: string;
+  /** 显式存档目录（生产由宿主注入 ${PLUGIN_DATA}/cache/work-path）；缺省时回落旧版路径保持存量单测兼容。 */
+  workPathDir?: string;
   now?: () => number;
   /** 读整份文件：文件不存在时回 null（不是报错）；读不出来（抛错）时存储按空账继续并记日志。 */
   readFile?: (path: string) => Promise<string | null> | string | null;
@@ -51,10 +53,18 @@ export interface WorkPathStoreDeps {
 }
 
 interface ReadResult { text: string | null; failed: boolean; }
+interface ReadWithLegacyResult extends ReadResult { fromLegacy: boolean; path: string; }
+
+function normalizeSlashDir(dir: string): string {
+  return dir.replace(/\\/g, '/').replace(/\/+$/, '');
+}
 
 export function createWorkPathStore(deps?: WorkPathStoreDeps) {
   const d = deps || {};
   const homeDir = typeof d.homeDir === 'string' ? d.homeDir : '';
+  const workPathDir = typeof d.workPathDir === 'string' && d.workPathDir.trim() !== ''
+    ? normalizeSlashDir(d.workPathDir.trim())
+    : '';
   const now = typeof d.now === 'function' ? d.now : Date.now;
   const readFile = typeof d.readFile === 'function' ? d.readFile : function () { return null; };
   const writeFile = typeof d.writeFile === 'function' ? d.writeFile : function () { /* 无写能力：交给调用方报错 */ };
@@ -69,9 +79,17 @@ export function createWorkPathStore(deps?: WorkPathStoreDeps) {
     try { return String(chainRootHash(rootKey)); } catch { return ''; }
   }
 
-  /** 这份账该落在哪个文件（按工作区根散列命名，不由调用方拼）。 */
-  function filePathFor(rootKey: string): string {
+  /** 旧版 DSH 存档路径（仅在显式配置 workPathDir 且新路径 ENOENT 时用于读时平滑回落迁移）。 */
+  function legacyFilePathFor(rootKey: string): string {
+    if (homeDir === '') return '';
     return homeDir + '/.dsh/mattskillsdeck/work-path/' + hashOf(rootKey) + '.json';
+  }
+
+  /** 这份账该落在哪个文件（显式传 workPathDir 时落新目录，缺省沿用旧目录，按工作区根散列命名）。 */
+  function filePathFor(rootKey: string): string {
+    const h = hashOf(rootKey);
+    if (workPathDir !== '') return workPathDir + '/' + h + '.json';
+    return homeDir + '/.dsh/mattskillsdeck/work-path/' + h + '.json';
   }
 
   function dirOf(filePath: string): string {
@@ -117,6 +135,27 @@ export function createWorkPathStore(deps?: WorkPathStoreDeps) {
   }
 
   /**
+   * 读新路径；仅当显式启用 workPathDir 且新路径返回 null（ENOENT）时，
+   * 才尝试回落读取旧版 <home>/.dsh/mattskillsdeck/work-path/<散列>.json。
+   * 新路径发生真实读失败时绝不掩盖错误回落旧文件，后续首次写入始终落回新路径。
+   */
+  async function safeReadWithLegacy(rootKey: string): Promise<ReadWithLegacyResult> {
+    const file = filePathFor(rootKey);
+    const primary = await safeRead(file);
+    if (primary.text !== null || primary.failed) {
+      return { text: primary.text, failed: primary.failed, fromLegacy: false, path: file };
+    }
+    const legacy = workPathDir !== '' ? legacyFilePathFor(rootKey) : '';
+    if (legacy !== '' && normalizeSlashDir(legacy) !== normalizeSlashDir(file)) {
+      const fallback = await safeRead(legacy);
+      if (fallback.text !== null || fallback.failed) {
+        return { text: fallback.text, failed: fallback.failed, fromLegacy: true, path: legacy };
+      }
+    }
+    return { text: null, failed: false, fromLegacy: false, path: file };
+  }
+
+  /**
    * 写临时文件再改名覆盖；没注入改名能力时退化成直接写正式文件（老测试的假零件仍是这个形状）。
    * 临时文件名带上会话散列、时钟与一小段随机：同一会话连发两次上报时两趟写不会共用同一个临时文件、
    * 互相覆盖或读到对方半截内容。改名是原子的，正式文件要么是旧的整份、要么是新的整份。
@@ -151,8 +190,8 @@ export function createWorkPathStore(deps?: WorkPathStoreDeps) {
       const file = filePathFor(rootKey);
       const warnings: string[] = [];
 
-      // 一、读旧文件。读不出来或形状不认识都当空账，但要在日志与回执备注里如实说明。
-      const raw = await safeRead(file);
+      // 一、读旧文件（新路径 ENOENT 时自动兼容读取旧 DSH 路径）。读不出来或形状不认识都当空账，但要在日志与回执备注里如实说明。
+      const raw = await safeReadWithLegacy(rootKey);
       let ledger: RootLedger = emptyLedger();
       let readOk = true;
       let readWhy = '';
@@ -175,7 +214,8 @@ export function createWorkPathStore(deps?: WorkPathStoreDeps) {
           return { ok: false, reason: 'rename-unavailable' };
         }
         try {
-          await rename(file, legacyPathFor(file, ledger.backend));
+          // 若是从旧目录回落读出的账，改名留档留在旧目录同级，避免跨盘 rename 失败或找不到新路径文件。
+          await rename(raw.path, legacyPathFor(raw.path, ledger.backend));
         } catch {
           emitWrite('persist', false, action, countAll(ledger), sidHash, rootHash, 'rename-failed', '');
           return { ok: false, reason: 'rename-failed' };
@@ -262,8 +302,8 @@ export function createWorkPathStore(deps?: WorkPathStoreDeps) {
       const at = now();
       const file = filePathFor(rootKey);
 
-      // 一、读旧文件。读不出来与形状不认识都直接失败：这次不写盘，绝不拿空账去盖。
-      const raw = await safeRead(file);
+      // 一、读旧文件（新路径 ENOENT 时自动兼容读取旧 DSH 路径）。读不出来与形状不认识都直接失败：这次不写盘，绝不拿空账去盖。
+      const raw = await safeReadWithLegacy(rootKey);
       if (raw.failed) {
         emitWrite('release', false, 'release', 0, sidHash, rootHash, 'read-failed', '');
         return { ok: false, reason: 'read-failed' };
@@ -340,7 +380,7 @@ export function createWorkPathStore(deps?: WorkPathStoreDeps) {
       if (rootKey === '') return { ledger: null, failed: false };
       rootHash = hashOf(rootKey);
       sidHash = chainSessionShardId(sessionId);
-      const raw = await safeRead(filePathFor(rootKey));
+      const raw = await safeReadWithLegacy(rootKey);
       if (raw.text === null) {
         if (raw.failed) emitRead(false, sidHash, rootHash, 'read-failed', '');
         return { ledger: null, failed: raw.failed };

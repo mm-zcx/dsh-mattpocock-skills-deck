@@ -636,11 +636,12 @@ export function createThinMcpServer(options: ThinMcpServerOptions = {}): ThinMcp
         const toolArgs = { ...rawArgs }
         delete toolArgs.cwd
 
+        const sessionId = (await workspaces.resolveSessionId(cwd)) || 'antigravity-session'
         const res = await ipcClient.execDeckTool({
           tool: name as DeckToolName,
           args: toolArgs,
           cwd,
-          sessionId: 'antigravity-session',
+          sessionId,
         })
         if (isSidecarUnreachablePayload(res)) {
           return formatUnreachableToolResult(res)

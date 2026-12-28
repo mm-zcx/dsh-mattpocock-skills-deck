@@ -52,6 +52,22 @@ export interface ThinWorkspaceResolver {
   setMcpRoots(roots: ReadonlyArray<{ uri: string; name?: string }>): void
   getMcpRoots(): readonly string[]
   resolveCwd(explicitCwd?: unknown, opts?: { conversationId?: string }): Promise<string>
+  resolveSessionId(cwd?: string, opts?: { conversationId?: string }): Promise<string>
+}
+
+function readEnvValue(env: EnvLookup | null | undefined, key: string): string {
+  if (!env) return ''
+  if (typeof (env as { get?: unknown }).get === 'function') {
+    const val = (env as { get(name: string): string | undefined | null }).get(key)
+    return typeof val === 'string' ? val.trim() : ''
+  }
+  const raw = (env as Record<string, string | undefined>)[key]
+  return typeof raw === 'string' ? raw.trim() : ''
+}
+
+function isInternalBrainDir(dirPath: string): boolean {
+  const normalized = String(dirPath || '').replace(/\\/g, '/').toLowerCase()
+  return /(?:^|\/)\.gemini\/antigravity\/brain(?:\/|$)/.test(normalized)
 }
 
 function normalizePath(raw: string): string {
@@ -109,14 +125,15 @@ export function createThinWorkspaceResolver(
       homeDir: options.homeDir ?? os.homedir(),
     })
 
+  const env = options.env ?? process.env
   const hostWorkspacePath = explicitHookPath || resolveHostWorkspaceFilePath(resolvedDataDir)
 
   let mcpRoots: string[] = []
   let cachedHookState: HookWorkspaceFile | null = null
   let cachedMtimeMs = -1
 
-  const readHookWorkspace = async (conversationId?: string): Promise<string> => {
-    if (!hostWorkspacePath) return ''
+  const loadHookState = async (): Promise<HookWorkspaceFile | null> => {
+    if (!hostWorkspacePath) return null
     try {
       const st = await fsp.stat(hostWorkspacePath)
       if (st.mtimeMs !== cachedMtimeMs || !cachedHookState) {
@@ -131,30 +148,48 @@ export function createThinWorkspaceResolver(
     } catch {
       cachedHookState = null
       cachedMtimeMs = -1
-      return ''
+      return null
     }
+    return cachedHookState
+  }
 
-    const state = cachedHookState
+  const entryMatchesCwd = (entry: HookWorkspaceConversationEntry | undefined, targetCwd: string): boolean => {
+    if (!entry || !targetCwd) return false
+    if (typeof entry.cwd === 'string' && !isInternalBrainDir(entry.cwd) && samePath(entry.cwd, targetCwd)) {
+      return true
+    }
+    if (Array.isArray(entry.workspacePaths)) {
+      for (const candidate of entry.workspacePaths) {
+        if (typeof candidate === 'string' && !isInternalBrainDir(candidate) && samePath(candidate, targetCwd)) {
+          return true
+        }
+      }
+    }
+    return false
+  }
+
+  const readHookWorkspace = async (conversationId?: string): Promise<string> => {
+    const state = await loadHookState()
     if (!state) return ''
 
     if (conversationId && state.byConversation && typeof state.byConversation === 'object') {
       const entry = state.byConversation[conversationId]
       if (entry && typeof entry.cwd === 'string') {
         const convDir = normalizePath(entry.cwd)
-        if (convDir && isExistingDir(convDir)) return convDir
+        if (convDir && !isInternalBrainDir(convDir) && isExistingDir(convDir)) return convDir
       }
     }
 
     if (typeof state.cwd === 'string') {
       const primary = normalizePath(state.cwd)
-      if (primary && isExistingDir(primary)) return primary
+      if (primary && !isInternalBrainDir(primary) && isExistingDir(primary)) return primary
     }
 
     if (Array.isArray(state.workspacePaths)) {
       for (const candidate of state.workspacePaths) {
         if (typeof candidate !== 'string') continue
         const norm = normalizePath(candidate)
-        if (norm && isExistingDir(norm)) return norm
+        if (norm && !isInternalBrainDir(norm) && isExistingDir(norm)) return norm
       }
     }
 
@@ -192,9 +227,50 @@ export function createThinWorkspaceResolver(
       }
 
       // 3. Antigravity hooks 同步写入的 ${PLUGIN_DATA}/host-workspace.json
-      const hookCwd = await readHookWorkspace(opts?.conversationId)
+      const envConvId = opts?.conversationId?.trim() || readEnvValue(env, 'ANTIGRAVITY_CONVERSATION_ID')
+      const hookCwd = await readHookWorkspace(envConvId || undefined)
       if (hookCwd) return hookCwd
 
+      return ''
+    },
+
+    /**
+     * 解析当前工具调用所属的真实对话 ID（sessionId）。
+     * 优先使用显式参数或环境变量 ANTIGRAVITY_CONVERSATION_ID；
+     * 否则从 host-workspace.json 的 byConversation 中挑选匹配当前 cwd 的最新条目；
+     * 仅在未指定 cwd 或顶层 cwd 与目标一致时才回落到顶层 conversationId，防止跨项目串桶。
+     */
+    async resolveSessionId(cwd?: string, opts?: { conversationId?: string }): Promise<string> {
+      const explicitConvId = opts?.conversationId?.trim() || ''
+      if (explicitConvId) return explicitConvId
+
+      const envConvId = readEnvValue(env, 'ANTIGRAVITY_CONVERSATION_ID')
+      if (envConvId) return envConvId
+
+      const state = await loadHookState()
+      if (!state) return ''
+
+      const targetCwd = typeof cwd === 'string' && cwd.trim() ? normalizePath(cwd) : ''
+      if (targetCwd && state.byConversation && typeof state.byConversation === 'object') {
+        let bestId = ''
+        let bestUpdatedAt = -1
+        for (const [convId, entry] of Object.entries(state.byConversation)) {
+          const cleanId = convId.trim()
+          if (!cleanId || !entry || typeof entry !== 'object') continue
+          if (!entryMatchesCwd(entry, targetCwd)) continue
+          const ts = Number(entry.updatedAt || 0)
+          if (ts > bestUpdatedAt || (ts === bestUpdatedAt && !bestId)) {
+            bestUpdatedAt = ts
+            bestId = cleanId
+          }
+        }
+        if (bestId) return bestId
+      }
+
+      const topConvId = typeof state.conversationId === 'string' ? state.conversationId.trim() : ''
+      if (!topConvId) return ''
+      if (!targetCwd) return topConvId
+      if (entryMatchesCwd(state, targetCwd)) return topConvId
       return ''
     },
   }

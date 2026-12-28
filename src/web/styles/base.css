@@ -30,7 +30,7 @@ body {
 }
 
 /* 全站统一键盘焦点环 */
-#root :is(button, a, input, select, textarea, [tabindex]):focus-visible {
+#root :is(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
   outline: 2px solid var(--ms-ring);
   outline-offset: 1px;
 }

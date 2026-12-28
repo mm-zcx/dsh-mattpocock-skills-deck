@@ -23,6 +23,8 @@ import {
 
 export interface WorkRouteBindingIo {
   homeDir?: string;
+  /** 显式存档目录（生产由宿主注入 ${PLUGIN_DATA}/cache/work-path）；缺省时回落旧版路径保持存量单测兼容。 */
+  workPathDir?: string;
   now?: () => number;
   readFile?: (path: string) => Promise<string | null> | string | null;
   writeFile?: (path: string, text: string) => Promise<void> | void;

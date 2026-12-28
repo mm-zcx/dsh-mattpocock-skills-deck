@@ -21,14 +21,19 @@
 //     now       取时间（门禁注入固定时钟；生产是 Date.now）
 //     回包不是 ok:true 时原样返回 —— 失败快照不许挂一份看起来成功的读数。
 import { createWorkRouteBindings } from '../../../deck/shell/work-path-bindings.js'
+import { resolvePluginCacheDir } from '../../../shared/plugin-data-dir.js'
 
 /** 快照回包上这个字段的名字；界面（client/views/shared/workRouteTable.ts）读的是同一个名字。 */
 export const WORK_ROUTE_TABLE_FIELD = 'workRouteTable'
 
-/** 装配要的宿主出口：取平台层（家目录从它来）、宿主日志出口。 */
+/** 装配要的宿主出口：取平台层（家目录从它来）、持久化数据目录、宿主日志出口。 */
 export interface WorkRouteBindingsHostDeps {
   /** 取平台层对象；缺省（或取不到）时按没有家目录处理，读写会如实回「没落上」。 */
   getPlatform?: () => any
+  /** 插件持久化数据根目录（`${PLUGIN_DATA}`）：工作路线存档统一落在 `<dataDir>/cache/work-path`。 */
+  dataDir?: string
+  /** 可选直接指定工作路线存档目录（优先级高于 dataDir）。 */
+  workPathDir?: string
   /** 宿主日志出口（workRoute.write / workRoute.read 从这里出去）；缺了就不记。 */
   logCtx?: any
 }
@@ -46,10 +51,21 @@ export function createLazyWorkRouteBindings(deps?: WorkRouteBindingsHostDeps): (
         let platform: any = null
         try { platform = (typeof d.getPlatform === 'function') ? await d.getPlatform() : null } catch (eP) { platform = null }
         const fsPromises: any = await import('node:fs/promises')
+        const nodePath: any = await import('node:path')
         let workPathHome = ''
         try { if (platform && typeof platform.getHome === 'function') workPathHome = String(await platform.getHome() || '') } catch (eH) {}
+        let workPathDir = typeof d.workPathDir === 'string' ? d.workPathDir.trim() : ''
+        if (!workPathDir) {
+          const dataDir = typeof d.dataDir === 'string' ? d.dataDir.trim() : ''
+          const cacheDir = dataDir
+            ? resolvePluginCacheDir({ env: { PLUGIN_DATA: dataDir } })
+            : resolvePluginCacheDir({ homeDir: workPathHome })
+          if (cacheDir) workPathDir = nodePath.join(cacheDir, 'work-path')
+        }
         return createWorkRouteBindings({
-          homeDir: workPathHome, now: Date.now,
+          homeDir: workPathHome,
+          ...(workPathDir ? { workPathDir } : {}),
+          now: Date.now,
           // 只有「文件不存在」才当没有（回 null，第一次用的正常情况）；权限、占用、盘错等读失败要让
           // 存储看见 failed（否则会被当成空账静默重写，回执也不说明，workRoute.read 几乎永远不发）。
           readFile: function (pth: any): any { try { return Promise.resolve(fsPromises.readFile(String(pth), 'utf8')).then(function (t: any) { return t }, function (eR: any) { if (eR && eR.code === 'ENOENT') return null; throw eR }) } catch (eR: any) { return Promise.reject(eR) } },

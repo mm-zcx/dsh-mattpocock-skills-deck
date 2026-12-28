@@ -67,11 +67,21 @@ function readStdinSync() {
   }
 }
 
+/**
+ * 判断目录是否属于 Antigravity 内部 brain 会话产物/暂存目录，
+ * 避免将其误记为用户项目工作区并污染 host-workspace.json。
+ */
+function isInternalBrainDir(dirPath) {
+  const normalized = String(dirPath || '').replace(/\\/g, '/').toLowerCase()
+  return /(?:^|\/)\.gemini\/antigravity\/brain(?:\/|$)/.test(normalized)
+}
+
 function normalizeDir(raw) {
   const s = String(raw || '').trim()
   if (!s) return ''
   try {
     const resolved = path.resolve(s)
+    if (isInternalBrainDir(resolved)) return ''
     if (fs.statSync(resolved).isDirectory()) return resolved
   } catch {}
   return ''
@@ -155,10 +165,28 @@ function main() {
     try {
       const existing = JSON.parse(fs.readFileSync(statePath, 'utf8'))
       if (existing && typeof existing.byConversation === 'object' && existing.byConversation !== null && !Array.isArray(existing.byConversation)) {
-        prevByConv = existing.byConversation
+        // 清理历史版本已误写入的 Antigravity 内部 brain/ 目录条目
+        for (const [cid, entry] of Object.entries(existing.byConversation)) {
+          if (!entry || typeof entry !== 'object') continue
+          const cleanPaths = Array.isArray(entry.workspacePaths)
+            ? entry.workspacePaths.filter((p) => typeof p === 'string' && !isInternalBrainDir(p))
+            : undefined
+          const rawCwd = typeof entry.cwd === 'string' ? entry.cwd : ''
+          const nextCwd = rawCwd && !isInternalBrainDir(rawCwd) ? rawCwd : (cleanPaths && cleanPaths[0] ? cleanPaths[0] : '')
+          if (!nextCwd) continue
+          prevByConv[cid] = {
+            ...entry,
+            cwd: nextCwd,
+            ...(cleanPaths ? { workspacePaths: cleanPaths } : {}),
+          }
+        }
       }
       if (existing && typeof existing.byWorkspace === 'object' && existing.byWorkspace !== null && !Array.isArray(existing.byWorkspace)) {
-        prevByWorkspace = existing.byWorkspace
+        for (const [wsKey, entry] of Object.entries(existing.byWorkspace)) {
+          if (isInternalBrainDir(wsKey)) continue
+          if (entry && typeof entry === 'object' && typeof entry.cwd === 'string' && isInternalBrainDir(entry.cwd)) continue
+          prevByWorkspace[wsKey] = entry
+        }
       }
     } catch {}
 

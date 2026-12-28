@@ -916,6 +916,7 @@ export async function createSidecarAssembly(options: CreateSidecarAssemblyOption
   // 14. 10 个 deck_* 工具静态组装与执行入口（无 HostCtx / 无全局槽）
   const workRouteBindingsGetter = createLazyWorkRouteBindings({
     getPlatform: platformChannel.getPlatform,
+    dataDir: ports.env.dataDir,
     logCtx,
   })
   const builtTools = createDeckToolsForHost({

@@ -52,7 +52,7 @@ function SvgIcon({ kind, spin }: { kind: string; spin?: boolean }) {
   const cls = `ag-sb-ico${spin ? ' ag-sb-spin' : ''}`
   if (kind === 'compass') {
     return (
-      <svg className={cls} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
+      <svg className={cls} aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
         <circle cx="8" cy="8" r="6.2" />
         <polygon points="10.8,5.2 9.1,9.1 5.2,10.8 6.9,6.9" fill="currentColor" stroke="none" />
       </svg>
@@ -60,7 +60,7 @@ function SvgIcon({ kind, spin }: { kind: string; spin?: boolean }) {
   }
   if (kind === 'target') {
     return (
-      <svg className={cls} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
+      <svg className={cls} aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
         <circle cx="8" cy="8" r="5.5" />
         <circle cx="8" cy="8" r="2" fill="currentColor" stroke="none" />
       </svg>
@@ -68,7 +68,7 @@ function SvgIcon({ kind, spin }: { kind: string; spin?: boolean }) {
   }
   if (kind === 'alert') {
     return (
-      <svg className={cls} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
+      <svg className={cls} aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
         <path d="M8 2.2L14 13H2L8 2.2Z" />
         <line x1="8" y1="6.2" x2="8" y2="9.6" />
         <circle cx="8" cy="11.4" r="0.7" fill="currentColor" stroke="none" />
@@ -77,7 +77,7 @@ function SvgIcon({ kind, spin }: { kind: string; spin?: boolean }) {
   }
   if (kind === 'search') {
     return (
-      <svg className={cls} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
+      <svg className={cls} aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
         <circle cx="7" cy="7" r="4.3" />
         <line x1="10.4" y1="10.4" x2="13.8" y2="13.8" strokeLinecap="round" />
       </svg>
@@ -85,7 +85,7 @@ function SvgIcon({ kind, spin }: { kind: string; spin?: boolean }) {
   }
   if (kind === 'note') {
     return (
-      <svg className={cls} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
+      <svg className={cls} aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
         <rect x="3" y="2.2" width="10" height="11.6" rx="1.6" />
         <line x1="5.5" y1="5.6" x2="10.5" y2="5.6" />
         <line x1="5.5" y1="8.4" x2="10.5" y2="8.4" />
@@ -95,7 +95,7 @@ function SvgIcon({ kind, spin }: { kind: string; spin?: boolean }) {
   }
   if (kind === 'handoff') {
     return (
-      <svg className={cls} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <svg className={cls} aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
         <path d="M2.5 5.5H12.5M10 3L12.5 5.5L10 8" />
         <path d="M13.5 10.5H3.5M6 8L3.5 10.5L6 13" />
       </svg>
@@ -103,14 +103,14 @@ function SvgIcon({ kind, spin }: { kind: string; spin?: boolean }) {
   }
   if (kind === 'check') {
     return (
-      <svg className={cls} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <svg className={cls} aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
         <circle cx="8" cy="8" r="6" />
         <path d="M5.3 8.2L7.1 10L10.9 6.2" />
       </svg>
     )
   }
   return (
-    <svg className={cls} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+    <svg className={cls} aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
       <path d="M13.2 8A5.2 5.2 0 1 1 11.7 4.3" />
       <polyline points="11.8,2.2 12.1,4.6 9.6,4.9" strokeLinejoin="round" />
     </svg>
@@ -351,6 +351,7 @@ function StatusBarView({ app }: { app: App }) {
           </button>
           <button
             className="ag-sb-plus"
+            aria-label="发起新需求探索"
             onClick={() =>
               void deliverPrompt(
                 `/wayfinder\n请结合当前项目${cwdHint}开启一张新的需求探索地图，先向我了解需求目标与边界。`,
@@ -381,6 +382,7 @@ function StatusBarView({ app }: { app: App }) {
           </button>
           <button
             className="ag-sb-plus"
+            aria-label="快速记录新缺陷单"
             onClick={() =>
               void deliverPrompt(
                 `请帮我在当前项目${cwdHint}记录一张新的缺陷工单（bug + needs-triage），先问我复现现象、预期行为和影响范围，确认后用 deck_issue_create 建票。`,
@@ -456,6 +458,7 @@ function StatusBarView({ app }: { app: App }) {
         <span className="ag-sb-meta">
           <button
             className="ag-sb-chip ag-sb-muted"
+            aria-label={data.updatedAt ? `强制刷新实时计数（最近快照：${data.updatedAt}）` : '强制刷新实时计数'}
             disabled={refreshing}
             onClick={() => void handleRefresh()}
             title={data.updatedAt ? `最近快照：${data.updatedAt}，点击强制刷新` : '强制刷新实时计数'}

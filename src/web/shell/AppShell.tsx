@@ -258,7 +258,11 @@ export function AppShell({
   const counts = summarizeWorkspaceCounts(activeBucket)
   const paneBarPos = view.prefs.paneBarPos
   const activeCanon = canonicalizeWorkspaceCwd(activeCwd)
-  const hasActiveInList = view.workspaces.some((w) => canonicalizeWorkspaceCwd(w.cwd) === activeCanon)
+  const matchingActiveWorkspace = activeCanon
+    ? view.workspaces.find((w) => canonicalizeWorkspaceCwd(w.cwd) === activeCanon)
+    : undefined
+  const hasActiveInList = Boolean(matchingActiveWorkspace)
+  const selectedWorkspaceValue = matchingActiveWorkspace ? matchingActiveWorkspace.cwd : activeCwd
 
   const featureProps: FeatureTabProps = {
     store,
@@ -301,7 +305,7 @@ export function AppShell({
         <select
           className="ms-ws-select"
           aria-label={locale === 'zh' ? '工作区' : 'Workspace'}
-          value={activeCwd}
+          value={selectedWorkspaceValue}
           onChange={(e) => void sync.switchWorkspace(e.target.value)}
         >
           {view.workspaces.length === 0 && !activeCwd && (
