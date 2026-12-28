@@ -86,14 +86,35 @@ function hashFnv(text: string): string {
 }
 
 /**
+ * 仅对 Windows 非 UNC 盘符路径（含 \\?\X:\ 与 \\.\X:\ 前缀）统一斜杠方向、去尾斜杠并小写折叠。
+ * UNC 共享（\\server\share、//wsl.localhost/...）、POSIX 绝对路径与非路径短键一律保持原样，
+ * 避免破坏区分大小写的卷或既有散列金标准。
+ */
+function normalizeChainRootInput(raw: string): string {
+  const text = raw.trim()
+  if (!text) return ''
+  const isExtendedDrive = /^\\\\[?.][\\/][A-Za-z]:/.test(text) || /^\/\/[?.][\\/][A-Za-z]:/.test(text)
+  const isDrive = /^[A-Za-z]:[\\/]/.test(text) || /^[A-Za-z]:$/.test(text)
+  if (!isDrive && !isExtendedDrive) return text
+  let out = text.replace(/\//g, '\\')
+  const isRoot = /^[A-Za-z]:\\$/.test(out) || /^\\\\[?.]\\[A-Za-z]:\\$/.test(out)
+  if (!isRoot) {
+    while (out.length > 3 && out.endsWith('\\') && !/^\\\\[?.]\\[A-Za-z]:\\$/.test(out)) {
+      out = out.slice(0, -1)
+    }
+  }
+  return out.toLowerCase()
+}
+
+/**
  * 工作区根的短指纹：16 位十六进制，前 8 位与日志里的 rootHash（H_CWD 那套短散列）逐字相同。
  * 为什么是 16 位而不是 8 位：链键要拿它当分桶，两个不同的根撞进同一格是静默串台；多跑一路累加不要钱。
  *
- * 输入必须已经是归一化过的根（大小写、尾斜杠、联接点都由 src/host/workspaceKey.js 按 canonicalKey
- * 的口径处理好了）——本文件不碰文件系统，也没有平台的路径概念。
+ * 调用方应先经 canonicalKey 归一；这里再对 Windows 非 UNC 盘符路径做一次幂等的小写折叠与斜杠归一，
+ * 防止绕过归一入口直接传入大写盘符（如 D:\...）时落进另一份存档文件。
  */
 export function chainRootHash(rootKey: unknown): string {
-  const text = rootKey === null || rootKey === undefined ? '' : String(rootKey)
+  const text = rootKey === null || rootKey === undefined ? '' : normalizeChainRootInput(String(rootKey))
   if (!text) return ''
   return hashDjb2(text) + hashFnv(text)
 }

@@ -16,6 +16,7 @@ import type {
   SnapshotBackend,
   WorkspaceSnapshotHandle,
 } from '../../../workspace-snapshot/contract/types.js'
+import { SNAPSHOT_WRITE_RETRY_FIRST_MS } from '../../../shared/time-config/src/values.js'
 
 declare const process: { pid: number } | undefined
 
@@ -57,6 +58,14 @@ export interface SnapshotLibraryKey {
 interface HandleEntry {
   handle: WorkspaceSnapshotHandle
   key: string
+  /** 若缓存的是本地磁盘上的只读降级句柄，记录上次尝试升级为可写的时刻；非只读或网络盘为 null。 */
+  readonlySince: number | null
+}
+
+/** 可选的取句柄参数：允许写前强制尝试升级本地只读句柄，或由测试注入当前时刻。 */
+export interface HandleOfOptions {
+  preferWritable?: boolean
+  at?: number
 }
 
 const handles = new Map<string, HandleEntry>()
@@ -72,46 +81,97 @@ export function setSnapshotLogSink(sink: SnapshotLogSink | null): void {
 }
 
 /**
+ * 仅对 Windows 非 UNC 盘符路径（含 \\?\X:\ 与 \\.\X:\ 前缀）统一斜杠方向、去尾斜杠并折叠小写，
+ * 确保同一工作区的不同盘符大小写命中同一缓存句柄与落后态键；UNC 与 POSIX 保持原样。
+ */
+function normalizeCachePart(raw: string): string {
+  const text = String(raw || '').trim()
+  if (!text) return ''
+  const isExtendedDrive = /^\\\\[?.][\\/][A-Za-z]:/.test(text) || /^\/\/[?.][\\/][A-Za-z]:/.test(text)
+  const isDrive = /^[A-Za-z]:[\\/]/.test(text) || /^[A-Za-z]:$/.test(text)
+  if (!isDrive && !isExtendedDrive) return text
+  let out = text.replace(/\//g, '\\')
+  const isRoot = /^[A-Za-z]:\\$/.test(out) || /^\\\\[?.]\\[A-Za-z]:\\$/.test(out)
+  if (!isRoot) {
+    while (out.length > 3 && out.endsWith('\\') && !/^\\\\[?.]\\[A-Za-z]:\\$/.test(out)) {
+      out = out.slice(0, -1)
+    }
+  }
+  return out.toLowerCase()
+}
+
+/**
  * 库身份三格 → 缓存键。导出给 snapshot-library-behind.ts 用：落后状态必须与句柄缓存认同一把钥匙，
  * 两边各拼一份迟早会漂成「句柄说这个库、状态记那个库」。
  */
 export function cacheKeyOf(input: SnapshotLibraryKey): string {
-  return [input.workspaceRoot, input.backend, input.repoIdentity].join('\u0000')
+  return [normalizeCachePart(input.workspaceRoot), input.backend, normalizeCachePart(input.repoIdentity)].join('\u0000')
 }
 
 export function supportedBackend(backend: string): backend is SnapshotBackend {
   return backend === 'github' || backend === 'gitlab' || backend === 'gitea' || backend === 'markdown'
 }
 
-/** 拿一个可用的句柄；开不出来回 null（首屏不许因为库不可用而空，调用方会回落在线路径）。 */
-export async function handleOf(input: SnapshotLibraryKey): Promise<WorkspaceSnapshotHandle | null> {
-  if (!input.workspaceRoot || !supportedBackend(input.backend)) return null
-  const key = cacheKeyOf(input)
-  const hit = handles.get(key)
-  if (hit) {
-    // Map 的插入顺序当 LRU：每次命中挪到队尾。
-    handles.delete(key)
-    handles.set(key, hit)
-    return hit.handle
-  }
-  let opened: { handle: WorkspaceSnapshotHandle }
+/** 调用底层开库实现，供首次开库与本地只读句柄升级复用。 */
+async function openLibraryHandle(input: SnapshotLibraryKey): Promise<WorkspaceSnapshotHandle | null> {
   try {
     leaseSeq += 1
     const pid = (typeof process !== 'undefined' && process) ? process.pid : 0
-    opened = await openSnapshot({
+    const opened = await openSnapshot({
       workspaceRoot: input.workspaceRoot,
-      backend: input.backend,
+      backend: input.backend as SnapshotBackend,
       repoIdentity: input.repoIdentity,
       // 写者标识只在网络盘路径上被写进 meta 的租约（本地路径根本不写租约，这一格不参与判断）。
       // 前缀用 rw-：旧代码的标识形如 refresh-… / snapshot:…，排查网络盘租约冲突时一眼能分出
       // 「这是读写锁版本写下的」还是「旧版本留下的」。改前缀只影响日志与排查，不影响判断。
       leaseOwner: 'rw-' + pid + '-' + leaseSeq,
+      // 必须实时读取当前时钟，不能捕获开库那一刻的时间戳，否则后续写入的 last_queried_ms 会冻结。
       now: () => Date.now(),
       ...(logSink ? { logEvent: logSink as any } : null),
     })
-  } catch (e) {
+    return opened.handle
+  } catch {
     return null
   }
+}
+
+/** 判断缓存条目是否属于可尝试冷却升级的本地磁盘只读句柄（网络盘只读由租约控制，不在此自动升级）。 */
+function isUpgradeableLocalReadonly(entry: HandleEntry): boolean {
+  return entry.handle.mode === 'readonly' && entry.handle.storageKind === 'local'
+}
+
+/** 拿一个可用的句柄；开不出来回 null（首屏不许因为库不可用而空，调用方会回落在线路径）。 */
+export async function handleOf(input: SnapshotLibraryKey, options?: HandleOfOptions): Promise<WorkspaceSnapshotHandle | null> {
+  if (!input.workspaceRoot || !supportedBackend(input.backend)) return null
+  const key = cacheKeyOf(input)
+  const at = (options && typeof options.at === 'number' && Number.isFinite(options.at)) ? options.at : Date.now()
+  const hit = handles.get(key)
+  if (hit) {
+    // Map 的插入顺序当 LRU：每次命中挪到队尾。
+    handles.delete(key)
+    handles.set(key, hit)
+    if (isUpgradeableLocalReadonly(hit)) {
+      if (hit.readonlySince === null) hit.readonlySince = at
+      const elapsed = at - hit.readonlySince >= SNAPSHOT_WRITE_RETRY_FIRST_MS
+      if (options?.preferWritable === true || elapsed) {
+        // 先开新句柄、确认已可写再关旧句柄，避免升级失败时把仍可读的缓存句柄弄丢。
+        const upgraded = await openLibraryHandle(input)
+        if (upgraded && upgraded.mode === 'writable') {
+          try { hit.handle.close() } catch { /* 幂等关闭 */ }
+          hit.handle = upgraded
+          hit.readonlySince = null
+        } else {
+          if (upgraded) {
+            try { upgraded.close() } catch { /* 仍为只读，丢弃本次探测句柄 */ }
+          }
+          hit.readonlySince = at
+        }
+      }
+    }
+    return hit.handle
+  }
+  const openedHandle = await openLibraryHandle(input)
+  if (!openedHandle) return null
   while (handles.size >= MAX_HANDLES) {
     const oldestKey = handles.keys().next().value as string | undefined
     if (oldestKey === undefined) break
@@ -119,8 +179,9 @@ export async function handleOf(input: SnapshotLibraryKey): Promise<WorkspaceSnap
     handles.delete(oldestKey)
     try { if (oldest) oldest.handle.close() } catch (e) { /* 关不掉也不影响新句柄 */ }
   }
-  handles.set(key, { handle: opened.handle, key })
-  return opened.handle
+  const readonlySince = openedHandle.mode === 'readonly' && openedHandle.storageKind === 'local' ? at : null
+  handles.set(key, { handle: openedHandle, key, readonlySince })
+  return openedHandle
 }
 
 /** 测试与进程收尾用：关掉所有缓存句柄；之后再用会重新开库。 */

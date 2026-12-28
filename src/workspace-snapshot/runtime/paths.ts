@@ -20,21 +20,45 @@ export const WORKSPACE_ROOT_MAX_DEPTH = 64
 export const SNAPSHOT_CACHE_DIR = '.dsh-mattskillsdeck-cache'
 
 /**
+ * 把 Windows 非 UNC 盘符路径（含 \\?\X:\ 与 \\.\X:\ 前缀）统一斜杠方向、去尾斜杠并折叠小写。
+ *
+ * 为什么只折叠盘符路径：UNC（\\server\share、//wsl.localhost/...）背后可能是区分大小写的
+ * WSL 卷，POSIX 路径大小写敏感，远端仓库标识（如 acme/widgets）也不该被改写；把这些保留原样，
+ * 同时确保 D:\Code\Foo 与 d:/Code/Foo 在身份校验、缓存键与默认库路径上始终指向同一份快照库。
+ */
+export function normalizeSnapshotPathKey(raw: string): string {
+  const text = String(raw || '').trim()
+  if (!text) return ''
+  const isExtendedDrive = /^\\\\[?.][\\/][A-Za-z]:/.test(text) || /^\/\/[?.][\\/][A-Za-z]:/.test(text)
+  const isDrive = /^[A-Za-z]:[\\/]/.test(text) || /^[A-Za-z]:$/.test(text)
+  if (!isDrive && !isExtendedDrive) return text
+  let out = text.replace(/\//g, '\\')
+  const isRoot = /^[A-Za-z]:\\$/.test(out) || /^\\\\[?.]\\[A-Za-z]:\\$/.test(out)
+  if (!isRoot) {
+    while (out.length > 3 && out.endsWith('\\') && !/^\\\\[?.]\\[A-Za-z]:\\$/.test(out)) {
+      out = out.slice(0, -1)
+    }
+  }
+  return out.toLowerCase()
+}
+
+/**
  * 把任意目录归一到工作区根。传相对路径时按进程当前目录展开；不解析符号链接——
  * 同一路径字符串在不同机器上是否指向同一处，由使用者保证。
+ * Windows 非 UNC 盘符路径会在返回前统一折叠小写与斜杠方向，避免盘符大小写触发误重建。
  */
 export function resolveSnapshotWorkspaceRoot(startDir: string): string {
   let current = resolve(startDir)
   for (let depth = 0; depth < WORKSPACE_ROOT_MAX_DEPTH; depth += 1) {
-    if (existsSync(join(current, WORKSPACE_MARKER_REL))) return current
+    if (existsSync(join(current, WORKSPACE_MARKER_REL))) return normalizeSnapshotPathKey(current)
     const parent = dirname(current)
     if (parent === current) break
     current = parent
   }
-  return resolve(startDir)
+  return normalizeSnapshotPathKey(resolve(startDir))
 }
 
 /** 默认库路径：<工作区根>/.dsh-mattskillsdeck-cache/snapshot/<backend>.sqlite。 */
 export function defaultSnapshotDbPath(workspaceRoot: string, backend: SnapshotBackend): string {
-  return join(resolve(workspaceRoot), SNAPSHOT_CACHE_DIR, 'snapshot', `${backend}.sqlite`)
+  return join(normalizeSnapshotPathKey(resolve(workspaceRoot)), SNAPSHOT_CACHE_DIR, 'snapshot', `${backend}.sqlite`)
 }

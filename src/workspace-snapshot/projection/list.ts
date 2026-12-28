@@ -88,10 +88,10 @@ export function readListProjection(
   }
   const limit = normalizeLimit(query?.limit)
 
-  // 墓碑行不进列表：库里留着行（审计与恢复要它），但它已被确认不存在（#1886）。
+  // 墓碑行与存量全空脏行（type 与 state 同为 NULL）不进列表：库里留着行（审计与恢复要它），但不投影成残缺票。
   const where = state === 'all'
-    ? 'WHERE t.issue_id IS NULL'
-    : 'WHERE i.state = ? AND t.issue_id IS NULL'
+    ? 'WHERE t.issue_id IS NULL AND (i.type IS NOT NULL OR i.state IS NOT NULL)'
+    : 'WHERE i.state = ? AND t.issue_id IS NULL AND (i.type IS NOT NULL OR i.state IS NOT NULL)'
   const sql = `
     SELECT ${LIST_ROW_COLUMNS}
       FROM issue i
@@ -228,7 +228,7 @@ export function readContainerProjection(
          FROM issue i
          JOIN issue_group g ON g.issue_id = i.issue_id AND g.group_name = 'row'
          LEFT JOIN issue_tombstone t ON t.issue_id = i.issue_id
-        WHERE i.effort_id = ? AND i.key = ? AND t.issue_id IS NULL`,
+        WHERE i.effort_id = ? AND i.key = ? AND t.issue_id IS NULL AND (i.type IS NOT NULL OR i.state IS NOT NULL)`,
     ).get(effortId, key) as ListRow | undefined
     if (!containerRow) return { mergeVersion, generatedAtMs: nowMs, container: null, issues: [] }
     const container = projectListRows(db, [containerRow])[0] ?? null
@@ -241,6 +241,7 @@ export function readContainerProjection(
          LEFT JOIN issue_tombstone t ON t.issue_id = i.issue_id
         WHERE i.issue_id IN (SELECT e.subject_id FROM issue_edge e WHERE e.kind = 'parent' AND e.object_id = ?)
           AND t.issue_id IS NULL
+          AND (i.type IS NOT NULL OR i.state IS NOT NULL)
         ORDER BY i.state ASC, i.updated_at_ms DESC, i.key ASC`,
     ).all(Number(containerRow.issue_id)) as ListRow[]
     reportReadStep(onReadStep, 'container-after-rows')

@@ -35,10 +35,24 @@ export function hash8(text: unknown): string {
 }
 
 /**
+ * 仅对 Windows 非 UNC 盘符路径（含 \\?\X:\ 与 \\.\X:\ 前缀）统一斜杠方向与小写折叠。
+ * 为什么不碰 UNC、POSIX 与尾斜杠：
+ *   - UNC（\\server\share、//wsl.localhost/...）背后可能是区分大小写的 WSL 卷，必须保留原样大小写；
+ *   - POSIX 路径大小写敏感，不能折叠；
+ *   - 不去尾斜杠是为了保留「未归一的原始写法与已归一的规范根不是同一把钥匙」的反证契约。
+ */
+function foldWindowsDrivePath(raw: string): string {
+  const isExtendedDrive = /^\\\\[?.][\\/][A-Za-z]:/.test(raw) || /^\/\/[?.][\\/][A-Za-z]:/.test(raw)
+  const isDrive = /^[A-Za-z]:[\\/]/.test(raw) || /^[A-Za-z]:$/.test(raw)
+  if (!isDrive && !isExtendedDrive) return raw
+  return raw.replace(/\//g, '\\').toLowerCase()
+}
+
+/**
  * 工作区根 → 闸里那一格的钥匙。
  * @param {string} root 已经洗过的工作区根（canonicalKey 的产物）
  * @returns {string} 8 位十六进制小写短散列
  */
 export function workspaceKeyOf(root: unknown): string {
-  return hash8(String(root || ''))
+  return hash8(foldWindowsDrivePath(String(root || '')))
 }

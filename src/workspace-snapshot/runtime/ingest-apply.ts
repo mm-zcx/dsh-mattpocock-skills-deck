@@ -64,6 +64,20 @@ export interface AppliedIssueWrite {
 }
 
 /**
+ * 判断一次 row 组写入是不是空壳脏行（type / state / title 全为 NULL 或 undefined）。
+ * 注意：complete + value === null 是「确认不存在」的墓碑删除语义，不是空壳写入，这里返回 false。
+ * 同目录共存 map.md 与 spec.md（均 key='00'）等异常解析结果可能产出全空 row，
+ * 拒绝它可避免写入脏空壳行或把已存在的合法容器行覆盖成全 NULL。
+ */
+export function isEmptyRowShellWrite(row: IssueWrite['groups']['row']): boolean {
+  if (!row || row.completeness === 'unknown' || row.value === null || row.value === undefined) return false
+  const value = row.value
+  return (value.type === undefined || value.type === null)
+    && (value.state === undefined || value.state === null)
+    && (value.title === undefined || value.title === null)
+}
+
+/**
  * 落一张票表达的所有组。row 组 complete+null 是「确认不存在」：写墓碑、行留着，不再处理同批的其它组
  * （规格 I7：删除只走墓碑，不物理删行；票重新出现时由普通写入清墓碑）。
  *
@@ -90,7 +104,7 @@ export function applyIssueWrite(
 
   const { row, body, labels, assignees, parents, blockedBy, subIssues, mergeInfo, comments, review, commentReceipt } = write.groups
   let receiptPosition: number | null = null
-  if (row !== undefined && open('row')) {
+  if (row !== undefined && open('row') && !isEmptyRowShellWrite(row)) {
     const decision = decideRowMerge(null, row)
     if (decision.kind === 'remove') {
       const existingId = findIssueId(db, write.effortId, write.key)

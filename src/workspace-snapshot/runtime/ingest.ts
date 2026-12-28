@@ -29,7 +29,7 @@ import { decideRowMerge, normalizeRowTimeMs, shouldApplyRowTime } from '../merge
 import { isGroupStale, normalizeStartMergeVersion } from '../merge/version-gate.js'
 import { readMergeVersion } from '../persistence/schema.js'
 import { applySyncBookkeepingRow, readSyncBookkeepingRow } from '../persistence/sync-bookkeeping.js'
-import { applyIssueWrite, type IngestGroupName } from './ingest-apply.js'
+import { applyIssueWrite, isEmptyRowShellWrite, type IngestGroupName } from './ingest-apply.js'
 
 /** 写入批次的来路：读结果（默认，要过回执优先窗口）或写回执（自己就是回执，不受窗口约束）。 */
 export type IngestBatchKind = 'read' | 'receipt'
@@ -144,6 +144,15 @@ export function ingestWrites(
       if (!isGroupStale(startMergeVersion, entry.state.writtenVersion)) continue
       skippedGroups += 1
       blockGroup(entry.item)
+    }
+    // 拒绝全 NULL 空壳 row 组（如异常解析或 map.md / spec.md 同键碰撞产出的残缺行），
+    // 不写脏行也不推进 merge_version，更不覆盖已存在的合法行。
+    for (const entry of states) {
+      if (entry.item.group !== 'row' || isBlocked(blocked, entry.item)) continue
+      if (isEmptyRowShellWrite(entry.item.write.groups.row)) {
+        skippedGroups += 1
+        blockGroup(entry.item)
+      }
     }
     if (!isReceipt) {
       // 回执优先窗口：读结果里那些「回执表达过、且还在窗口内」的组跳过不写（按组判，不整条挡）。

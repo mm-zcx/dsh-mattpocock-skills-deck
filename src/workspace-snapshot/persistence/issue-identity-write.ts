@@ -34,3 +34,21 @@ export function ensureIssueId(
   ).run(effortId, key, nowMs, nowMs)
   return Number(result.lastInsertRowid)
 }
+
+/**
+ * 清理彻底失联的空壳骨架行：只在 type / state / title 全为 NULL、没有任何组记录、
+ * 没有任何墓碑、且没有任何入边或出边时才删掉，避免误删正当引用骨架或真实票行。
+ */
+export function cleanupOrphanSkeleton(db: DatabaseSync, issueId: number): boolean {
+  const result = db.prepare(
+    `DELETE FROM issue
+      WHERE issue_id = ?
+        AND type IS NULL
+        AND state IS NULL
+        AND title IS NULL
+        AND NOT EXISTS (SELECT 1 FROM issue_group g WHERE g.issue_id = issue.issue_id)
+        AND NOT EXISTS (SELECT 1 FROM issue_tombstone t WHERE t.issue_id = issue.issue_id)
+        AND NOT EXISTS (SELECT 1 FROM issue_edge e WHERE e.subject_id = issue.issue_id OR e.object_id = issue.issue_id)`,
+  ).run(issueId)
+  return Number(result.changes) > 0
+}

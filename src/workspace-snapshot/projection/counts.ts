@@ -60,6 +60,7 @@ const COUNTS_SQL = `
           JOIN issue_group g ON g.issue_id = i.issue_id AND g.group_name = 'row'
           LEFT JOIN issue_tombstone tb ON tb.issue_id = i.issue_id
          WHERE tb.issue_id IS NULL
+           AND (i.type IS NOT NULL OR i.state IS NOT NULL)
            AND COALESCE(i.is_pull_request, 0) = 0
       ) s
 `

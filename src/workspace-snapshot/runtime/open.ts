@@ -60,7 +60,7 @@ import {
   openWritableDatabase as openSchemaWritable,
   rebuildWritableDatabase,
 } from './open-schema.js'
-import { isRebuildBusyError } from './rebuild-lock.js'
+import { isRebuildBusyError, retryWhileFileBusy } from './rebuild-lock.js'
 import { createReadPorts } from './read-ports.js'
 import { createWritePorts, LEGACY_WRITER_MESSAGE } from './write-ports.js'
 import {
@@ -74,7 +74,7 @@ import {
 } from './lease.js'
 import { detectStorageKindDetailed } from './storage-kind.js'
 import { logSnapshot, shortHash } from './log.js'
-import { defaultSnapshotDbPath, resolveSnapshotWorkspaceRoot } from './paths.js'
+import { defaultSnapshotDbPath, normalizeSnapshotPathKey, resolveSnapshotWorkspaceRoot } from './paths.js'
 
 /** 允许的后端；运行时再挡一道，防止 JS 调用方传进不认识的字符串。 */
 const SNAPSHOT_BACKENDS = new Set(['github', 'gitlab', 'gitea', 'markdown'])
@@ -112,7 +112,7 @@ export function openWorkspaceSnapshot(
     : defaultSnapshotDbPath(root, options.backend)
   const identity: SnapshotIdentity = {
     backend: options.backend,
-    repoIdentity: options.repoIdentity,
+    repoIdentity: normalizeSnapshotPathKey(options.repoIdentity),
     workspaceRoot: root,
   }
   // 写者标识只有网络盘那一路用得上；本地路径不写租约，这一格不参与任何判断。
@@ -128,7 +128,7 @@ export function openWorkspaceSnapshot(
   const storageKind: SnapshotStorageKind = detection.kind
 
   const existsBefore = existsSync(dbPath)
-  const opened = openForWriting(dbPath, identity, now, diagnostics, logEvent)
+  const opened = openForWriting(dbPath, identity, now, diagnostics, logEvent, storageKind)
   let db = opened.db
   let journalMode = opened.journalMode
   let mode: SnapshotMode = 'writable'
@@ -376,9 +376,13 @@ function openForWriting(
   now: () => number,
   diagnostics: SnapshotDiagnostic[],
   logEvent: import('../contract/types.js').SnapshotLogEvent | undefined,
+  storageKind: SnapshotStorageKind,
 ): OpenedForWriting {
   try {
-    const opened = openSchemaWritable(dbPath, identity, now(), diagnostics, logEvent)
+    // 本地磁盘遇到 Windows 瞬时文件竞争（EPERM / EBUSY / SQLITE_BUSY / unable to open database file）先短退避重试。
+    const opened = storageKind === 'local'
+      ? retryWhileFileBusy(() => openSchemaWritable(dbPath, identity, now(), diagnostics, logEvent))
+      : openSchemaWritable(dbPath, identity, now(), diagnostics, logEvent)
     return {
       db: opened.db,
       journalMode: opened.journalMode,
@@ -402,9 +406,11 @@ function openForWriting(
 /** 这个错误是不是「文件系统/权限真的写不了」，而不是短暂的锁竞争或迁移失败。 */
 function isReadOnlyEnvironmentError(error: unknown): boolean {
   const code = String((error as { code?: unknown } | null | undefined)?.code || '')
-  if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') return true
+  // EPERM 与 unable to open database file 在 Windows 上常是杀毒/索引/并发句柄引起的瞬时竞争，
+  // 不能误判为永久只读环境；只把确认不可写的文件系统权限错误与 SQLITE_READONLY 降级为只读。
+  if (code === 'EACCES' || code === 'EROFS' || code === 'SQLITE_READONLY') return true
   const message = String((error as { message?: unknown } | null | undefined)?.message || error || '')
-  return /readonly|read-only|unable to open database file|attempt to write a readonly database/i.test(message)
+  return /SQLITE_READONLY|attempt to write a readonly database|\breadonly\b|\bread-only\b/i.test(message)
 }
 
 /** 以只读连接打开并确认它能用；任何一步失败都回 null（调用方抛原来的错误）。 */

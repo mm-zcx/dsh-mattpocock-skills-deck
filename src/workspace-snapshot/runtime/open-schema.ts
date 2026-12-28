@@ -38,12 +38,16 @@ import {
 } from '../persistence/schema.js'
 import { migrateSchema } from '../persistence/migrate.js'
 import { logSnapshot, shortHash } from './log.js'
+import { existsSync } from './node-builtins.js'
 import {
   acquireRebuildLock,
+  isTransientFileBusyError,
   RebuildBusyError,
+  rebuildLockDirOf,
   retryWhileFileBusy,
   type RebuildLockHandle,
 } from './rebuild-lock.js'
+import { normalizeSnapshotPathKey } from './paths.js'
 
 export interface OpenedWritable {
   db: DatabaseSync
@@ -127,7 +131,7 @@ function rebuildUnderLock(
 ): OpenedWritable {
   const lock = requireRebuildLock(dbPath, logEvent)
   try {
-    const again = inspectWritableDatabase(dbPath, identity, nowMs)
+    const again = inspectWritableDatabase(dbPath, identity, nowMs, true)
     if (again.ok) {
       // 等锁期间别人已经重建好了：直接用新库，一个文件都不删。
       logSnapshot(logEvent, 'info', 'workspaceSnapshot.corrupt', {
@@ -252,6 +256,7 @@ function inspectWritableDatabase(
   dbPath: string,
   identity: SnapshotIdentity,
   nowMs: number,
+  holdsRebuildLock = false,
 ): Inspection {
   const db = openDatabase(dbPath, false)
   let journalMode = 'unknown'
@@ -259,18 +264,27 @@ function inspectWritableDatabase(
     quickCheckDatabase(db)
   } catch (error) {
     closeDatabase(db)
+    // 瞬时锁竞争不是库损坏：直接抛给上层短退避重试，避免误把健康库备份并重建。
+    if (isTransientFileBusyError(error)) throw error
     return { ok: false, need: { reason: 'corrupt', detail: describeError(error) || '', stage: 'quick-check' } }
   }
 
   journalMode = applyWriterPragmas(db)
   const version = readSchemaVersion(db)
   if (version === 0) {
+    // 另一个进程正持重建锁时（例如刚备份走坏库、还没建出新库），不要无锁抢先建空库：
+    // 否则对方紧接着删库重建会把本进程刚写进去的数据一起删掉。交由 rebuildUnderLock 等锁后复检。
+    if (!holdsRebuildLock && existsSync(rebuildLockDirOf(dbPath))) {
+      closeDatabase(db)
+      return { ok: false, need: { reason: 'initialize-conflict', detail: '等待重建锁期间发现未初始化空库', stage: 'initialize' } }
+    }
     try {
       initializeSchema(db, identity, nowMs)
       return { ok: true, opened: { db, journalMode } }
     } catch (error) {
       // 预先存在的非快照库（有别的表、user_version=0）：建表撞名。删掉重建。
       closeDatabase(db)
+      if (isTransientFileBusyError(error)) throw error
       return { ok: false, need: { reason: 'initialize-conflict', detail: describeError(error) || '', stage: 'initialize' } }
     }
   }
@@ -282,6 +296,7 @@ function inspectWritableDatabase(
       migrateSchema(db, version, SNAPSHOT_SCHEMA_VERSION)
     } catch (error) {
       closeDatabase(db)
+      if (isTransientFileBusyError(error)) throw error
       return {
         ok: false,
         need: { reason: 'schema-reset', detail: '迁移失败（从版本 ' + version + '）：' + describeError(error), stage: 'schema' },
@@ -315,11 +330,11 @@ function inspectWritableDatabase(
   return { ok: true, opened: { db, journalMode } }
 }
 
-/** 身份三格（后端、仓库、工作区根）必须全部相同，否则串数据。 */
+/** 身份三格（后端、仓库、工作区根）必须全部相同；Windows 非 UNC 盘符路径比对前统一折叠，兼容存量库大小写差异。 */
 function identityMatches(meta: SnapshotMetaIdentity, identity: SnapshotIdentity): boolean {
   return meta.backend === identity.backend
-    && meta.repoIdentity === identity.repoIdentity
-    && meta.workspaceRoot === identity.workspaceRoot
+    && normalizeSnapshotPathKey(meta.repoIdentity) === normalizeSnapshotPathKey(identity.repoIdentity)
+    && normalizeSnapshotPathKey(meta.workspaceRoot) === normalizeSnapshotPathKey(identity.workspaceRoot)
 }
 
 /**
@@ -358,7 +373,7 @@ function createEmptyDatabase(
     return { db, journalMode }
   } catch (error) {
     closeDatabase(db)
-    const again = inspectWritableDatabase(dbPath, identity, nowMs)
+    const again = inspectWritableDatabase(dbPath, identity, nowMs, true)
     if (again.ok) return again.opened
     throw error
   }

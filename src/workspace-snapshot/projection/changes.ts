@@ -94,7 +94,7 @@ function readChangeSetRows(
       FROM issue i
       JOIN issue_group g ON g.issue_id = i.issue_id AND g.group_name = 'row'
       LEFT JOIN issue_tombstone t ON t.issue_id = i.issue_id
-     WHERE i.last_change_version > ? AND t.issue_id IS NULL
+     WHERE i.last_change_version > ? AND t.issue_id IS NULL AND (i.type IS NOT NULL OR i.state IS NOT NULL)
      ORDER BY i.effort_id ASC, i.key ASC
      LIMIT ?`).all(since, probeLimit) as ListRow[]
   const tombstoneRows = db.prepare(`

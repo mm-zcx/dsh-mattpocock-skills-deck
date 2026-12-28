@@ -199,12 +199,13 @@ async function hasWorkspaceRecord(fsSvc: any, dir: any): Promise<boolean> {
  * 两条路都不会死循环：字面路径每层都在变短，另有 64 层上限兜底；差别只在「经 junction 打开的子目录
  * 能不能看见真实上级的记录」——服务没有真实路径能力时看不见（这是宿主文件服务的能力缺口，不是判定口径变化）。
  */
-async function realStartKey(fsSvc: any, key: any): Promise<string> {
+async function realStartKey(fsSvc: any, key: any, platform?: any): Promise<string> {
   try {
     if (fsSvc && typeof fsSvc.realpath === 'function') {
       const real: any = await fsSvc.realpath(String(key))
       const s: string = (typeof real === 'string') ? real : (real && typeof real.path === 'string' ? real.path : '')
-      if (s) return s
+      // realpath 在 Windows 上常返回大写盘符（如 D:\...），必须重新走同一套归一避免重新分桶。
+      if (s) return normalizeWorkspacePath(s, platform)
     }
   } catch (e) {}
   return String(key)
@@ -240,7 +241,7 @@ export async function resolveWorkspaceRoot(selectedKey: any, deps?: any): Promis
     } else {
       try {
         // 有真实路径能力就先把起点换过去（junction / 软链），再沿真实目录往上找。
-        const startKey: string = await realStartKey(fsSvc, key)
+        const startKey: string = await realStartKey(fsSvc, key, platform)
         // 逐层向上：第一层带工作区记录就停在这里；一路到顶都没有，工作区根就是所选目录自己。
         // 层数上限只是兜底（真有环也不至于转不出来）。每层只问一条固定路径（workspace.yaml）。
         let cursor: any = startKey

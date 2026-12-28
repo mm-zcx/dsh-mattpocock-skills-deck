@@ -359,10 +359,27 @@ export function withRebuildLock<T>(
 }
 
 /**
- * 重试一次「可能被别的进程短暂占着」的文件操作：删库文件三件套、把坏库改名备份。
- * 为什么重试：Windows 上别人打开着同一个文件时，删除与改名都会以 EPERM 失败；而那些
- * 打开着它的进程（另一个窗口的快速自检、等待中的进程）几毫秒内就会松手，拿锁期间
- * 重试一小会儿比让整个开库失败更划算。上界之外照实抛，让调用方回落在线路径。
+ * 判断错误是不是 Windows/SQLite 的瞬时文件竞争或锁冲突（适合短退避重试，不应判成损坏或永久只读）。
+ * 排除重建锁自身错误与确认不可写的错误（EROFS / EACCES / SQLITE_READONLY），避免对真失败白等。
+ */
+export function isTransientFileBusyError(error: unknown): boolean {
+  if (isRebuildBusyError(error) || error instanceof RebuildLockLostError) return false
+  const rec = error as { code?: unknown; errcode?: unknown; message?: unknown } | null | undefined
+  const code = String(rec?.code || '')
+  if (code === 'EROFS' || code === 'EACCES' || code === 'SQLITE_READONLY' || code === 'rebuild-lock-lost') return false
+  if (code === 'EPERM' || code === 'EBUSY' || code === 'SQLITE_BUSY' || code === 'SQLITE_LOCKED') return true
+  const errcode = typeof rec?.errcode === 'number' ? rec.errcode : NaN
+  if (errcode === 5 || errcode === 6) return true
+  const message = String(rec?.message || error || '')
+  if (/SQLITE_READONLY|attempt to write a readonly database/i.test(message)) return false
+  return /database is locked|SQLITE_BUSY|SQLITE_LOCKED|unable to open database file/i.test(message)
+}
+
+/**
+ * 重试一次「可能被别的进程短暂占着」的文件操作：删库文件三件套、把坏库改名备份、本地打开写连接。
+ * 为什么重试：Windows 上别人打开着同一个文件时，删除、改名与开库都会以 EPERM/EBUSY 或
+ * unable to open database file 失败；这些短暂句柄几毫秒内就会松手，重试一小会儿比让整个开库
+ * 失败或退成只读更划算。上界之外照实抛，让调用方回落在线路径。
  */
 export function retryWhileFileBusy<T>(action: () => T): T {
   let attempt = 0
@@ -370,9 +387,7 @@ export function retryWhileFileBusy<T>(action: () => T): T {
     try {
       return action()
     } catch (error) {
-      const code = errorCodeOf(error)
-      const busy = code === 'EPERM' || code === 'EBUSY'
-      if (!busy || attempt >= FILE_BUSY_RETRY_ATTEMPTS) throw error
+      if (!isTransientFileBusyError(error) || attempt >= FILE_BUSY_RETRY_ATTEMPTS) throw error
       attempt += 1
       sleepSync(SNAPSHOT_REBUILD_LOCK_RETRY_MS)
     }

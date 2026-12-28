@@ -9,7 +9,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { GroupWrite } from '../contract/types.js'
 import { decideCollectionMerge } from '../merge/collection.js'
-import { ensureIssueId } from './issue-identity-write.js'
+import { cleanupOrphanSkeleton, ensureIssueId } from './issue-identity-write.js'
 
 /** 边表 kind 列的两个取值；改这里就同时要改 schema 的 CHECK 约束。 */
 export type EdgeKind = 'parent' | 'blocks'
@@ -26,17 +26,27 @@ export function applyIssueEdges(
   const existing = readEdgeKeys(db, subjectId, kind)
   const decision = decideCollectionMerge(existing, write, (key) => key)
   if (decision.kind === 'keep') return
+  const removedObjectIds: number[] = []
   if (decision.kind === 'replace') {
+    const oldRows = db.prepare('SELECT object_id FROM issue_edge WHERE subject_id = ? AND kind = ?')
+      .all(subjectId, kind) as Array<{ object_id: number }>
+    for (const row of oldRows) removedObjectIds.push(Number(row.object_id))
     db.prepare('DELETE FROM issue_edge WHERE subject_id = ? AND kind = ?').run(subjectId, kind)
   }
   const insert = db.prepare(
     'INSERT OR IGNORE INTO issue_edge (subject_id, object_id, kind) VALUES (?, ?, ?)',
   )
+  const keptObjectIds = new Set<number>()
   for (const key of decision.items) {
     if (typeof key !== 'string' || key.length === 0) continue
     const objectId = ensureIssueId(db, effortId, key, nowMs)
     if (objectId === subjectId) continue
     insert.run(subjectId, objectId, kind)
+    keptObjectIds.add(objectId)
+  }
+  // 边替换后清理不再被任何边、组或墓碑引用的全 NULL 骨架行，防止残留脏空壳。
+  for (const oldId of removedObjectIds) {
+    if (!keptObjectIds.has(oldId)) cleanupOrphanSkeleton(db, oldId)
   }
 }
 
