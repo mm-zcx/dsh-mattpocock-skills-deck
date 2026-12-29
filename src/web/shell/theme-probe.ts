@@ -57,11 +57,17 @@ export function parseCssColorToRgb(raw: string): RgbTuple | null {
   const fnMatch = s.match(/^(rgba?|color)\((.+)\)$/i)
   if (fnMatch) {
     const fnName = fnMatch[1].toLowerCase()
-    const body = fnMatch[2]
-    const nums = (body.match(/[-+]?\d*\.?\d+/g) || []).map(Number)
-    if (nums.length >= 3) {
-      const scale = fnName === 'color' ? 255 : 1
-      const [r, g, b] = nums.slice(0, 3).map((v) => Math.max(0, Math.min(255, v * scale)))
+    const rawBody = fnMatch[2].trim()
+    // color(<colorspace> r g b) 先跳过色彩空间名（如 display-p3），避免把 p3 里的数字误读为红色通道
+    const body = fnName === 'color' ? rawBody.replace(/^[a-z0-9-]+\s+/i, '') : rawBody
+    const numMatches = body.match(/[-+]?\d*\.?\d+%?/g) || []
+    if (numMatches.length >= 3) {
+      const [r, g, b] = numMatches.slice(0, 3).map((token) => {
+        const isPercent = token.endsWith('%')
+        const value = Number(isPercent ? token.slice(0, -1) : token)
+        const scaled = isPercent ? (value / 100) * 255 : (fnName === 'color' ? value * 255 : value)
+        return Math.max(0, Math.min(255, scaled))
+      })
       if ([r, g, b].every((n) => Number.isFinite(n))) {
         return { r, g, b }
       }
@@ -164,7 +170,7 @@ export function startThemeProbe(options: ThemeProbeOptions = {}): ThemeProbeHand
       if (root.getAttribute('data-theme') !== next) {
         root.setAttribute('data-theme', next)
       }
-      if (root.dataset) {
+      if (root.dataset && root.dataset.theme !== next) {
         root.dataset.theme = next
       }
     }

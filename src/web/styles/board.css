@@ -217,6 +217,8 @@
 }
 
 .ms-board-card-title-btn {
+  min-width: 0;
+  max-width: 100%;
   border: none;
   background: transparent;
   color: var(--ms-card-fg);
@@ -472,11 +474,4 @@
 .ms-comment-shortcut-hint {
   font-size: var(--ms-text-xs);
   color: var(--ms-muted-fg);
-}
-
-.ms-comment-form-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--ms-space-4);
-  margin-left: auto;
 }

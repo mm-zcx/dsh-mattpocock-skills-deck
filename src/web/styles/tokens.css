@@ -28,7 +28,7 @@
   --ms-secondary-fg: var(--secondary-foreground, var(--color-text-secondary, #334155));
   --ms-muted-fg: var(--muted-foreground, var(--color-text-secondary, #59636e));
   --ms-accent-fg: var(--accent-foreground, var(--color-text-primary, #0f172a));
-  --ms-placeholder: var(--placeholder, #768390);
+  --ms-placeholder: var(--placeholder, #646f7a);
   --ms-code-fg: var(--code-foreground, var(--color-text-primary, #1f2328));
 
   /* ── 边框与交互主色（Primary 在亮/暗双模下白字对比度均为 5.17:1） ──── */
@@ -138,7 +138,7 @@
   --ms-secondary-fg: var(--secondary-foreground, var(--color-text-secondary, #cbd5e1));
   --ms-muted-fg: var(--muted-foreground, var(--color-text-secondary, #a1a1aa));
   --ms-accent-fg: var(--accent-foreground, var(--color-text-primary, #f8fafc));
-  --ms-placeholder: var(--placeholder, #71717a);
+  --ms-placeholder: var(--placeholder, #8b8e98);
   --ms-code-fg: var(--code-foreground, var(--color-text-primary, #e6edf3));
 
   /* ── 边框、交互主色与阴影 ────────────────────────────────────────────── */
@@ -212,7 +212,6 @@
   line-height: 1.45;
 }
 
-#root .ms-pixel-font,
 #root .ms-pixel-num {
   font-family: var(--ms-font-mono);
   font-variant-numeric: tabular-nums;

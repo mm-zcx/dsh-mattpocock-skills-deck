@@ -230,18 +230,32 @@
 }
 
 .ms-checks-passed-group {
+  min-width: 0;
+  max-width: 100%;
   border: 1px solid var(--ms-border);
   border-radius: var(--ms-radius-sm);
   background: var(--ms-bg);
   padding: var(--ms-space-6) var(--ms-space-8);
 }
 
+/* 覆盖 CheckStepCard 错误原文折叠与已通过分组的 summary 光标及键盘焦点环 */
+.ms-check-step details > summary,
+.ms-checks-passed-group > summary {
+  cursor: pointer;
+  user-select: none;
+  border-radius: var(--ms-radius-xs);
+}
+
+.ms-check-step details > summary:focus-visible,
+.ms-checks-passed-group > summary:focus-visible {
+  outline: 2px solid var(--ms-ring);
+  outline-offset: 2px;
+}
+
 .ms-checks-passed-summary {
   font-size: var(--ms-text-sm);
   font-weight: 600;
   color: var(--ms-success-fg);
-  cursor: pointer;
-  user-select: none;
   line-height: 1.4;
 }
 

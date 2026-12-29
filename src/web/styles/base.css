@@ -715,8 +715,7 @@ body {
 /* ── 通用空态、加载、错误卡片 ────────────────────────────────────────── */
 .ms-empty-state,
 .ms-loading,
-.ms-error-card,
-.ms-transition-card {
+.ms-error-card {
   padding: var(--ms-space-12);
   border-radius: var(--ms-radius-md);
   border: 1px solid var(--ms-card-border);
@@ -1065,7 +1064,10 @@ body {
 
 .ms-comment-form-actions {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
+  gap: var(--ms-space-4);
+  margin-left: auto;
 }
 
 /* ── 跨页签通用 SafeMarkdown 排版（工单详情 / 评论 / 技能阅读器共享） ── */
