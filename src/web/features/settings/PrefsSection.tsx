@@ -17,13 +17,16 @@ import {
   type SharedPrefsSnapshot,
 } from '../../inline/shared-prefs.js'
 import type { TranslateFn } from '../../shell/i18n.js'
+import type { PrefsFeedbackState } from './useSettingsController.js'
 
 export interface PrefsSectionProps {
   readonly locale: LocaleCode
   readonly tr: TranslateFn
   readonly prefs: SharedPrefsSnapshot
-  readonly busyKey: string | null
+  readonly busyKey?: string | null
+  readonly busyKeys?: ReadonlyArray<string>
   readonly refreshing: boolean
+  readonly feedback?: PrefsFeedbackState | null
   readonly onUpdatePref: (key: string, value: string) => Promise<void>
   readonly onRefreshPrefs: () => Promise<void>
 }
@@ -32,38 +35,50 @@ export function PrefsSection({
   locale,
   tr,
   prefs,
-  busyKey,
+  busyKey = null,
+  busyKeys = [],
   refreshing,
+  feedback = null,
   onUpdatePref,
   onRefreshPrefs,
 }: PrefsSectionProps) {
   const isZh = locale === 'zh'
+  const isKeyBusy = (key: string) => busyKey === key || busyKeys.includes(key)
+  const anyBusy = busyKey !== null || busyKeys.length > 0
 
   const renderSegment = <T extends string>(
     groupLabel: string,
     prefKey: string,
     currentVal: T,
     options: ReadonlyArray<{ readonly value: T; readonly label: string; readonly testId: string }>,
-  ) => (
-    <div className="ms-segmented-group ms-pref-segment" role="group" aria-label={groupLabel}>
-      {options.map((opt) => {
-        const active = currentVal === opt.value
-        return (
-          <button
-            key={opt.value}
-            type="button"
-            className={`ms-seg-btn ${active ? 'is-active' : ''}`}
-            data-testid={opt.testId}
-            aria-pressed={active}
-            disabled={busyKey === prefKey}
-            onClick={() => void onUpdatePref(prefKey, opt.value)}
-          >
-            {opt.label}
-          </button>
-        )
-      })}
-    </div>
-  )
+  ) => {
+    const keyBusy = isKeyBusy(prefKey)
+    return (
+      <div
+        className="ms-segmented-group ms-pref-segment"
+        role="group"
+        aria-label={groupLabel}
+        aria-busy={keyBusy}
+      >
+        {options.map((opt) => {
+          const active = currentVal === opt.value
+          return (
+            <button
+              key={opt.value}
+              type="button"
+              className={`ms-seg-btn ${active ? 'is-active' : ''}`}
+              data-testid={opt.testId}
+              aria-pressed={active}
+              disabled={keyBusy}
+              onClick={() => void onUpdatePref(prefKey, opt.value)}
+            >
+              {opt.label}
+            </button>
+          )
+        })}
+      </div>
+    )
+  }
 
   return (
     <section
@@ -77,7 +92,8 @@ export function PrefsSection({
           type="button"
           className="ms-btn"
           data-testid="prefs-refresh-btn"
-          disabled={refreshing || busyKey !== null}
+          aria-busy={refreshing}
+          disabled={refreshing || anyBusy}
           onClick={() => void onRefreshPrefs()}
         >
           {refreshing ? tr('cfg.prefsSyncing') : tr('cfg.prefsReload')}
@@ -85,6 +101,15 @@ export function PrefsSection({
       </div>
 
       <p className="ms-muted-text ms-settings-desc">{tr('cfg.prefsDesc')}</p>
+
+      <div
+        className={feedback ? `ms-settings-feedback is-${feedback.tone}` : 'ms-sr-only'}
+        role={feedback?.tone === 'danger' ? 'alert' : 'status'}
+        aria-live={feedback?.tone === 'danger' ? 'assertive' : 'polite'}
+        data-testid="prefs-feedback"
+      >
+        {feedback?.message ?? ''}
+      </div>
 
       <div className="ms-pref-row">
         <div className="ms-pref-row-head">

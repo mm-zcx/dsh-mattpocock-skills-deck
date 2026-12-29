@@ -10,6 +10,8 @@
   flex-direction: column;
   gap: var(--ms-space-10);
   min-width: 0;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 /* ── 环境检查：页头分组与错误提示 ────────────────────────────────────── */
@@ -277,6 +279,7 @@
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
+  scroll-margin-inline: var(--ms-space-8);
   transition: color 120ms ease, border-color 120ms ease;
 }
 
@@ -313,11 +316,50 @@
 .ms-settings-hd-trailing {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--ms-space-6);
+  min-width: 0;
 }
 
 .ms-settings-chips {
   margin-top: var(--ms-space-0);
+}
+
+.ms-settings-feedback {
+  padding: var(--ms-space-6) var(--ms-space-8);
+  border-radius: var(--ms-radius-sm);
+  border: 1px solid var(--ms-border);
+  background: var(--ms-muted);
+  color: var(--ms-fg);
+  font-size: var(--ms-text-xs);
+  line-height: 1.45;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.ms-settings-feedback.is-success {
+  border-color: var(--ms-success-border);
+  background: var(--ms-success-bg);
+  color: var(--ms-success-fg);
+}
+
+.ms-settings-feedback.is-warning {
+  border-color: var(--ms-warning-border);
+  background: var(--ms-warning-bg);
+  color: var(--ms-warning-fg);
+}
+
+.ms-settings-feedback.is-danger {
+  border-color: var(--ms-danger-border);
+  background: var(--ms-danger-bg);
+  color: var(--ms-danger-fg);
+}
+
+.ms-settings-feedback.is-info {
+  border-color: var(--ms-info-border);
+  background: var(--ms-info-bg);
+  color: var(--ms-info-fg);
 }
 
 .ms-btn.is-danger {
@@ -390,6 +432,13 @@
 
 .ms-local-ws-meta {
   color: var(--ms-muted-fg);
+  word-break: break-word;
+}
+
+.ms-local-ws-overflow {
+  font-size: var(--ms-text-xs);
+  color: var(--ms-muted-fg);
+  line-height: 1.4;
 }
 
 .ms-settings-pre {
@@ -446,6 +495,42 @@
   flex-direction: column;
   gap: var(--ms-space-2);
   min-width: 0;
+}
+
+.ms-tpl-card-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ms-space-4);
+  min-width: 0;
+}
+
+.ms-tpl-confirm {
+  margin-top: var(--ms-space-2);
+  padding: var(--ms-space-8);
+  border-radius: var(--ms-radius-sm);
+  border: 1px solid var(--ms-danger-border);
+  background: var(--ms-danger-bg);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-6);
+  min-width: 0;
+}
+
+.ms-tpl-confirm-title {
+  font-size: var(--ms-text-sm);
+  font-weight: 600;
+  color: var(--ms-danger-fg);
+}
+
+.ms-tpl-confirm-desc {
+  font-size: var(--ms-text-xs);
+  color: var(--ms-secondary-fg);
+  line-height: 1.45;
+}
+
+.ms-tpl-confirm-actions {
+  margin-top: var(--ms-space-0);
 }
 
 .ms-tpl-title {
@@ -534,6 +619,8 @@
   font-size: var(--ms-text-xs);
   color: var(--ms-code-fg);
   word-break: break-all;
+  overflow-wrap: anywhere;
+  min-width: 0;
 }
 
 .ms-logs-confirm {
@@ -589,7 +676,7 @@
   font-size: var(--ms-text-xs);
 }
 
-/* ── 窄侧栏容器查询收紧（300px–380px 零溢出） ────────────────────────── */
+/* ── 窄侧栏容器查询收紧（280px–380px 零水平溢出） ───────────────────── */
 @container ms-shell (max-width: 380px) {
   .ms-subtab {
     padding: var(--ms-space-4) var(--ms-space-8);
@@ -601,6 +688,28 @@
   }
 
   .ms-tpl-card {
+    padding: var(--ms-space-6);
+  }
+}
+
+@container ms-shell (max-width: 360px) {
+  .ms-subtab {
+    padding: var(--ms-space-4) var(--ms-space-6);
+  }
+
+  .ms-settings-root .ms-btn,
+  .ms-pref-segment .ms-seg-btn {
+    max-width: 100%;
+    height: auto;
+    min-height: 24px;
+    padding-block: var(--ms-space-4);
+    white-space: normal;
+    text-align: center;
+  }
+
+  .ms-logs-box,
+  .ms-logs-confirm,
+  .ms-tpl-confirm {
     padding: var(--ms-space-6);
   }
 }

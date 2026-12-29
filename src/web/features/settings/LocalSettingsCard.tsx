@@ -54,6 +54,7 @@ export function LocalSettingsCard({
             type="button"
             className="ms-btn"
             data-testid="settings-refresh-btn"
+            aria-busy={loading}
             disabled={loading}
             onClick={() => void onRefresh()}
           >
@@ -70,7 +71,7 @@ export function LocalSettingsCard({
 
       <div className="ms-chip-row ms-settings-chips" data-testid="local-settings-summary">
         <span className={`ms-pixel-chip ${debugEnabled ? 'is-ready' : ''}`}>
-          {isZh ? '调试开关' : 'Debug'}: {debugEnabled ? 'ON' : 'OFF'}
+          {isZh ? '调试开关' : 'Debug'}: {debugEnabled ? (isZh ? '开' : 'On') : (isZh ? '关' : 'Off')}
         </span>
         <span className="ms-pixel-chip">
           {isZh ? '采样率' : 'Sample'}: {sampleRate}
@@ -85,14 +86,37 @@ export function LocalSettingsCard({
 
       {wsEntries.length > 0 && (
         <div className="ms-local-ws-list">
-          {wsEntries.slice(0, 4).map(([wsPath, wsCfg]) => (
-            <div key={wsPath} className="ms-local-ws-item">
-              <div className="ms-local-ws-path">{wsPath}</div>
-              <div className="ms-local-ws-meta">
-                bar={String(wsCfg?.statusBar ?? 'hide')} · tools={String(wsCfg?.deckTools ?? 'on')} · suggest={String(wsCfg?.suggest ?? 'on')}
+          {wsEntries.slice(0, 4).map(([wsPath, wsCfg]) => {
+            const statusBarVal = String(wsCfg?.statusBar ?? 'hide')
+            const deckToolsVal = String(wsCfg?.deckTools ?? 'on')
+            const suggestVal = String(wsCfg?.suggest ?? 'on')
+            const labelBar = isZh
+              ? (statusBarVal === 'show' ? '显示' : '隐藏')
+              : statusBarVal
+            const labelTools = isZh
+              ? (deckToolsVal === 'on' ? '开' : '关')
+              : deckToolsVal
+            const labelSuggest = isZh
+              ? (suggestVal === 'on' ? '开' : '关')
+              : suggestVal
+            return (
+              <div key={wsPath} className="ms-local-ws-item">
+                <div className="ms-local-ws-path">{wsPath}</div>
+                <div className="ms-local-ws-meta">
+                  {isZh
+                    ? `状态条：${labelBar} · 工具：${labelTools} · 建议：${labelSuggest}`
+                    : `Status bar: ${labelBar} · Tools: ${labelTools} · Suggest: ${labelSuggest}`}
+                </div>
               </div>
+            )
+          })}
+          {wsEntries.length > 4 && (
+            <div className="ms-local-ws-overflow">
+              {isZh
+                ? `其余 ${wsEntries.length - 4} 个工作区记录可在下方原始设置中查看。`
+                : `${wsEntries.length - 4} more workspace records available in raw settings below.`}
             </div>
-          ))}
+          )}
         </div>
       )}
 

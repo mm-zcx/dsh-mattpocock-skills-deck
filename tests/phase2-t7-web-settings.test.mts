@@ -941,9 +941,17 @@ describe('阶段二 #07 原生设置、动作模板、共享偏好与诊断日�
       '保存覆盖后 UI 应展示已覆盖状态',
     )
 
-    // 验证恢复默认后清除覆盖
+    // 验证恢复默认经过内联二次确认后清除覆盖
     await React.act(async () => {
       rootEl.querySelector('[data-testid="tpl-reset-tpl.diagnose"]')?.click()
+      await flushMicrotasks()
+    })
+    assert.ok(
+      rootEl.querySelector('[data-testid="tpl-reset-confirm-box-tpl.diagnose"]'),
+      '首次点击恢复默认应出现内联二次确认条',
+    )
+    await React.act(async () => {
+      rootEl.querySelector('[data-testid="tpl-reset-confirm-tpl.diagnose"]')?.click()
       await sleep(80)
       await flushMicrotasks(10)
     })
@@ -1007,9 +1015,13 @@ describe('阶段二 #07 原生设置、动作模板、共享偏好与诊断日�
     const fallbackInput = rootEl.querySelector('[data-testid="logs-export-fallback-input"]')
     assert.ok(fallbackInput, '剪贴板不可用时必须展示只读路径输入框作为兜底')
 
-    // 4. 打开日志目录 / 打开所在目录 -> 调用 /api/v1/logs.openDir
+    // 4. 打开日志目录 / 打开所在目录 -> 依次调用 /api/v1/logs.openDir（同帧连点由防重锁拦截）
     await React.act(async () => {
       rootEl.querySelector('[data-testid="logs-export-open-dir-btn"]')?.click()
+      await sleep(60)
+      await flushMicrotasks(10)
+    })
+    await React.act(async () => {
       rootEl.querySelector('[data-testid="logs-open-dir-btn"]')?.click()
       await sleep(60)
       await flushMicrotasks(10)

@@ -153,3 +153,38 @@ export async function copyTextSafely(text: string): Promise<CopyResult> {
   }
   return { copied: false, reason: 'fallback-needed' }
 }
+
+/** 按 WAI-ARIA Tabs 约定计算方向键与 Home/End 对应的目标子页签索引。 */
+export function resolveNextSubtabIndex(
+  currentIndex: number,
+  key: string,
+  total: number,
+): number | null {
+  if (total <= 0) return null
+  if (key === 'ArrowRight' || key === 'ArrowDown') return (currentIndex + 1) % total
+  if (key === 'ArrowLeft' || key === 'ArrowUp') return (currentIndex - 1 + total) % total
+  if (key === 'Home') return 0
+  if (key === 'End') return total - 1
+  return null
+}
+
+/** 判断按键事件是否为纯净的 Escape 取消动作（忽略输入法组词态与组合修饰键）。 */
+export function isCancelEscapeKey(event: {
+  readonly key: string
+  readonly isComposing?: boolean
+  readonly nativeEvent?: { readonly isComposing?: boolean }
+  readonly ctrlKey?: boolean
+  readonly metaKey?: boolean
+  readonly altKey?: boolean
+  readonly shiftKey?: boolean
+}): boolean {
+  if (event.key !== 'Escape') return false
+  if (event.isComposing || event.nativeEvent?.isComposing) return false
+  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false
+  return true
+}
+
+/** 判断模板草稿是否与打开编辑时的基线文案不同（用于控制「未保存」徽标）。 */
+export function isTemplateDraftDirty(draftText: string, baselineText: string): boolean {
+  return draftText !== baselineText
+}

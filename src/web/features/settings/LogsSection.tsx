@@ -2,8 +2,9 @@
  * src/web/features/settings/LogsSection.tsx —— 诊断日志全流程控制面
  *
  * 严格遵循沙箱约束：
- *   - 导出日志包完全由服务端落盘至 `${PLUGIN_DATA}/cache/logs/`，严禁使用 `<a download>`；
- *   - 清理历史日志采用内联二次确认条防误点，不依赖被禁用的 window.confirm。
+ *   - 导出日志包完全由本地缓存目录落盘，严禁使用 `<a download>`；
+ *   - 清理历史日志采用内联二次确认条防误点，默认聚焦「取消」，支持 Escape 取消并回焦触发按钮，严禁调用 window.confirm；
+ *   - 常驻 aria-live 反馈区域播报切换、导出、打开目录、复制与清理结果。
  */
 
 import * as React from 'react'
@@ -11,9 +12,14 @@ import * as React from 'react'
 import type { LogsExportData, LogsStatusData } from '../../../shared/api-contract/index.js'
 import type { LocaleCode } from '../../inline/shared-prefs.js'
 import type { TranslateFn } from '../../shell/i18n.js'
-import { formatBytes } from './settings-utils.js'
+import { formatBytes, isCancelEscapeKey } from './settings-utils.js'
 
 export type LogsBusyAction = 'status' | 'switch' | 'export' | 'openDir' | 'clear' | null
+
+export interface LogsFeedbackState {
+  readonly tone: 'success' | 'warning' | 'danger' | 'info'
+  readonly message: string
+}
 
 export interface LogsSectionProps {
   readonly locale: LocaleCode
@@ -21,9 +27,11 @@ export interface LogsSectionProps {
   readonly status: LogsStatusData | null
   readonly loading: boolean
   readonly error: string | null
+  readonly feedback?: LogsFeedbackState | null
   readonly exportResult: LogsExportData | null
   readonly copyFallbackVisible: boolean
   readonly busyAction: LogsBusyAction
+  readonly copyingPath?: boolean
   readonly onRefreshStatus: () => Promise<void>
   readonly onToggleSwitch: () => Promise<void>
   readonly onExportLogs: () => Promise<void>
@@ -38,9 +46,11 @@ export function LogsSection({
   status,
   loading,
   error,
+  feedback = null,
   exportResult,
   copyFallbackVisible,
   busyAction,
+  copyingPath = false,
   onRefreshStatus,
   onToggleSwitch,
   onExportLogs,
@@ -50,12 +60,42 @@ export function LogsSection({
 }: LogsSectionProps) {
   const isZh = locale === 'zh'
   const [confirmingClear, setConfirmingClear] = React.useState(false)
+  const clearBtnRef = React.useRef<HTMLButtonElement | null>(null)
+  const cancelBtnRef = React.useRef<HTMLButtonElement | null>(null)
+  const restoreFocusRef = React.useRef(false)
   const isBusy = busyAction !== null
   const enabled = Boolean(status?.enabled)
 
+  React.useEffect(() => {
+    if (confirmingClear) {
+      cancelBtnRef.current?.focus?.()
+    } else if (restoreFocusRef.current) {
+      restoreFocusRef.current = false
+      clearBtnRef.current?.focus?.()
+    }
+  }, [confirmingClear])
+
+  const cancelClearConfirm = (restoreFocus: boolean) => {
+    if (busyAction === 'clear') return
+    restoreFocusRef.current = restoreFocus
+    setConfirmingClear(false)
+  }
+
   const handleConfirmClear = async () => {
+    if (busyAction === 'clear') return
     const ok = await onClearLogs()
-    if (ok) setConfirmingClear(false)
+    if (ok) {
+      restoreFocusRef.current = false
+      setConfirmingClear(false)
+    }
+  }
+
+  const handleConfirmKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (isCancelEscapeKey(e)) {
+      e.preventDefault()
+      e.stopPropagation()
+      cancelClearConfirm(true)
+    }
   }
 
   return (
@@ -72,6 +112,7 @@ export function LogsSection({
           type="button"
           className="ms-btn"
           data-testid="logs-refresh-btn"
+          aria-busy={loading || busyAction === 'status'}
           disabled={loading || isBusy}
           onClick={() => void onRefreshStatus()}
         >
@@ -82,10 +123,19 @@ export function LogsSection({
       <p className="ms-muted-text ms-settings-desc">{tr('cfg.dbgDesc')}</p>
 
       {error && (
-        <div className="ms-muted-text ms-settings-error" role="alert">
+        <div className="ms-settings-feedback is-danger" role="alert" data-testid="logs-error">
           {error}
         </div>
       )}
+
+      <div
+        className={feedback ? `ms-settings-feedback is-${feedback.tone}` : 'ms-sr-only'}
+        role="status"
+        aria-live="polite"
+        data-testid="logs-feedback"
+      >
+        {feedback?.message ?? ''}
+      </div>
 
       <div className="ms-logs-box" data-testid="logs-status-card">
         <div className="ms-chip-row ms-settings-chips">
@@ -114,6 +164,7 @@ export function LogsSection({
           type="button"
           role="switch"
           aria-checked={enabled}
+          aria-busy={busyAction === 'switch'}
           className={`ms-btn ${enabled ? 'is-active' : ''}`}
           data-testid="logs-switch-btn"
           disabled={isBusy}
@@ -128,6 +179,7 @@ export function LogsSection({
           type="button"
           className="ms-btn is-primary"
           data-testid="logs-export-btn"
+          aria-busy={busyAction === 'export'}
           disabled={isBusy}
           onClick={() => void onExportLogs()}
         >
@@ -140,45 +192,63 @@ export function LogsSection({
           type="button"
           className="ms-btn"
           data-testid="logs-open-dir-btn"
+          aria-busy={busyAction === 'openDir'}
           disabled={isBusy}
           onClick={() => void onOpenDir()}
         >
-          {tr('cfg.dbgOpen')}
+          {busyAction === 'openDir' ? (isZh ? '打开中…' : 'Opening…') : tr('cfg.dbgOpen')}
         </button>
 
         <button
+          ref={clearBtnRef}
           type="button"
           className="ms-btn is-ghost"
           data-testid="logs-clear-btn"
+          aria-expanded={confirmingClear}
           disabled={isBusy}
-          onClick={() => setConfirmingClear((prev) => !prev)}
+          onClick={() => {
+            if (confirmingClear) cancelClearConfirm(false)
+            else setConfirmingClear(true)
+          }}
         >
           {isZh ? '清理历史日志' : 'Clear History Logs'}
         </button>
       </div>
 
       {confirmingClear && (
-        <div className="ms-logs-confirm" role="alertdialog" data-testid="logs-clear-confirm-box">
-          <div className="ms-logs-confirm-title">
+        <div
+          className="ms-logs-confirm"
+          role="alertdialog"
+          aria-labelledby="logs-clear-confirm-title"
+          aria-describedby="logs-clear-confirm-desc"
+          data-testid="logs-clear-confirm-box"
+          onKeyDown={handleConfirmKeyDown}
+        >
+          <div className="ms-logs-confirm-title" id="logs-clear-confirm-title">
             {isZh ? '确认清理历史诊断日志？' : 'Confirm clearing history logs?'}
           </div>
-          <div className="ms-logs-confirm-desc">{tr('cfg.dbgClearDesc')}</div>
+          <div className="ms-logs-confirm-desc" id="logs-clear-confirm-desc">
+            {tr('cfg.dbgClearDesc')}
+            {isZh ? ' 按 Esc 可取消。' : ' Press Esc to cancel.'}
+          </div>
           <div className="ms-action-row ms-logs-confirm-actions">
             <button
               type="button"
               className="ms-btn is-danger"
               data-testid="logs-clear-confirm-btn"
+              aria-busy={busyAction === 'clear'}
               disabled={busyAction === 'clear'}
               onClick={() => void handleConfirmClear()}
             >
               {busyAction === 'clear' ? (isZh ? '清理中…' : 'Clearing…') : tr('cfg.dbgConfirmClear')}
             </button>
             <button
+              ref={cancelBtnRef}
               type="button"
               className="ms-btn is-ghost"
               data-testid="logs-clear-cancel-btn"
               disabled={busyAction === 'clear'}
-              onClick={() => setConfirmingClear(false)}
+              onClick={() => cancelClearConfirm(true)}
             >
               {isZh ? '取消' : 'Cancel'}
             </button>
@@ -190,7 +260,7 @@ export function LogsSection({
         <div className="ms-logs-box" data-testid="logs-export-result">
           <div className="ms-pixel-card-hd">
             <span className="ms-pixel-badge is-ready">
-              {isZh ? '已落盘至服务端缓存目录' : 'Saved to Server Cache'}
+              {isZh ? '已保存到诊断日志缓存目录' : 'Saved to Log Cache Directory'}
             </span>
             <span className="ms-pixel-num" data-testid="logs-export-size">
               {formatBytes(exportResult.sizeBytes)} ({exportResult.sizeBytes} B)
@@ -206,24 +276,27 @@ export function LogsSection({
               type="button"
               className="ms-btn"
               data-testid="logs-export-open-dir-btn"
+              aria-busy={busyAction === 'openDir'}
               disabled={isBusy}
               onClick={() => void onOpenDir()}
             >
-              {isZh ? '打开所在目录' : 'Open Folder'}
+              {busyAction === 'openDir' ? (isZh ? '打开中…' : 'Opening…') : (isZh ? '打开所在目录' : 'Open Folder')}
             </button>
             <button
               type="button"
               className="ms-btn is-primary"
               data-testid="logs-export-copy-btn"
+              aria-busy={copyingPath}
+              disabled={copyingPath}
               onClick={() => void onCopyExportPath(exportResult.exportPath)}
             >
-              {tr('cfg.dbgCopy')}
+              {copyingPath ? (isZh ? '复制中…' : 'Copying…') : tr('cfg.dbgCopy')}
             </button>
           </div>
 
           {copyFallbackVisible && (
             <div className="ms-logs-fallback">
-              <span className="ms-logs-fallback-hint">
+              <span className="ms-logs-fallback-hint" role="status" aria-live="polite">
                 {isZh
                   ? '当前环境不支持直接写入剪贴板，请手动选中下方路径复制：'
                   : 'Clipboard write unavailable; please copy the path below manually:'}
