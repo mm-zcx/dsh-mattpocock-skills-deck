@@ -176,6 +176,7 @@ export function TicketComments({
           ref={textareaRef}
           className={`ms-textarea${commentError ? ' is-invalid' : ''}`}
           data-testid="detail-comment-input"
+          aria-label={locale === 'zh' ? '评论内容' : 'Comment'}
           aria-invalid={Boolean(commentError)}
           aria-describedby={commentError ? 'ms-detail-comment-error' : undefined}
           rows={3}

@@ -234,6 +234,7 @@ export function BoardFilters({
               className="ms-btn"
               data-testid="board-refresh-btn"
               disabled={refreshing}
+              aria-busy={refreshing || undefined}
               onClick={onRefresh}
               title={refreshTooltip}
             >
@@ -245,7 +246,12 @@ export function BoardFilters({
 
       {/* 第 2 行：单行横滑轨合并快捷筛选胶囊与标签筛选 */}
       <div className="ms-board-chip-rail">
-        <div className="ms-board-quick-group" data-testid="board-quick-filters">
+        <div
+          className="ms-board-quick-group"
+          role="group"
+          aria-label={locale === 'zh' ? '快捷筛选' : 'Quick filters'}
+          data-testid="board-quick-filters"
+        >
           {quickCapsules.map((cap) => {
             const active = draft.quickFilter === cap.id
             return (
@@ -267,7 +273,12 @@ export function BoardFilters({
         {availableLabels.length > 0 && (
           <>
             <span className="ms-board-rail-sep" aria-hidden="true" />
-            <div className="ms-board-label-group" data-testid="board-label-filters">
+            <div
+              className="ms-board-label-group"
+              role="group"
+              aria-label={locale === 'zh' ? '标签筛选' : 'Label filters'}
+              data-testid="board-label-filters"
+            >
               {visibleLabels.map((name) => {
                 const selected = draft.filterLabels.some((x) => x.toLowerCase() === name.toLowerCase())
                 const hex = colorByLabelLower[name.toLowerCase()]

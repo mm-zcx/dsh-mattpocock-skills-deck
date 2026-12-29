@@ -154,6 +154,7 @@ export function CheckStepCard({
               type="button"
               className="ms-btn is-ghost ms-check-step-btn"
               data-testid={`check-step-copy-raw-${step.id}`}
+              aria-label={isZh ? `复制「${step.title}」的错误原文` : `Copy raw error for ${step.title}`}
               disabled={isCopyingRaw}
               aria-busy={isCopyingRaw || undefined}
               onClick={() => onCopyRawError(step, safeDetail)}
@@ -184,6 +185,7 @@ export function CheckStepCard({
             type="button"
             className="ms-btn is-ghost ms-check-step-btn"
             data-testid={`check-step-recheck-${step.id}`}
+            aria-label={isZh ? `重检「${step.title}」` : `Re-check ${step.title}`}
             disabled={busyRecheck}
             aria-busy={isRecheckingThis || undefined}
             onClick={() => onRecheckStep(step)}
@@ -196,6 +198,7 @@ export function CheckStepCard({
             type="button"
             className="ms-btn is-ghost ms-check-step-btn"
             data-testid={`check-step-copy-${step.id}`}
+            aria-label={isZh ? `复制「${step.title}」的诊断信息` : `Copy diagnostic for ${step.title}`}
             disabled={isCopyingDiag}
             aria-busy={isCopyingDiag || undefined}
             onClick={() => onCopyStep(step)}
@@ -210,6 +213,7 @@ export function CheckStepCard({
             type="button"
             className="ms-btn is-primary ms-check-step-btn"
             data-testid={`check-step-fix-${step.id}`}
+            aria-label={isZh ? `修复「${step.title}」` : `Fix ${step.title}`}
             disabled={assisting}
             aria-busy={isFixingThis || undefined}
             onClick={() => onAssistStepFix(step)}

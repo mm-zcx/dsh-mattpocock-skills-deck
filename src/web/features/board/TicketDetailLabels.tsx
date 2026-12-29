@@ -102,7 +102,12 @@ export function TicketDetailLabels({
         </div>
       )}
 
-      <div className="ms-detail-triage-switcher" data-testid="detail-triage-switcher">
+      <div
+        className="ms-detail-triage-switcher"
+        role="group"
+        aria-label={locale === 'zh' ? '分诊状态切换' : 'Triage state'}
+        data-testid="detail-triage-switcher"
+      >
         {TRIAGE_STATE_LABELS.map((triageLabel) => {
           const active = labelLowers.includes(triageLabel)
           return (
@@ -111,6 +116,7 @@ export function TicketDetailLabels({
               type="button"
               className={`ms-btn ${active ? 'is-active' : 'is-ghost'}`}
               data-testid={`detail-triage-${triageLabel}`}
+              aria-pressed={active}
               disabled={patching || active}
               onClick={() => onApplyPatch(
                 { addLabels: [triageLabel] },
@@ -134,6 +140,7 @@ export function TicketDetailLabels({
           type="text"
           className="ms-path-input"
           data-testid="detail-add-label-input"
+          aria-label={tr('detail.addLabelPlaceholder')}
           value={newLabelInput}
           disabled={patching}
           onChange={(e) => setNewLabelInput(e.target.value)}

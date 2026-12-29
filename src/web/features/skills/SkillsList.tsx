@@ -333,6 +333,7 @@ export function SkillsList({
                     type="button"
                     className="ms-btn is-ghost"
                     data-testid={`skill-detail-btn-${item.name}`}
+                    aria-label={locale === 'zh' ? `查看技能 /${item.name} 详情` : `View /${item.name} details`}
                     onClick={(e) => onOpenDetail(item.name, { from: 'list', element: e.currentTarget })}
                   >
                     {tr('sd.detailBtn')}
@@ -341,6 +342,7 @@ export function SkillsList({
                     type="button"
                     className={`ms-btn is-primary${sentState === 'done' ? ' is-sent' : sentState === 'error' ? ' is-send-error' : ''}`}
                     data-testid={`skill-trigger-btn-${item.name}`}
+                    aria-label={locale === 'zh' ? `发送技能 /${item.name}` : `Send /${item.name}`}
                     data-sent={sentState ?? undefined}
                     disabled={Boolean(triggeringSkillName)}
                     aria-busy={isSendingThis ? 'true' : undefined}

@@ -81,12 +81,11 @@ function SuggestView({ app }: { app: App }) {
   const canContext = Boolean(caps.updateModelContext)
 
   const selectIndex = (nextIdx: number, moveFocus?: boolean) => {
-    setActiveIdx((cur) => {
-      if (cur !== nextIdx && !busyRef.current) {
-        setStatus('')
-      }
-      return nextIdx
-    })
+    const currentIdx = items.length > 0 ? Math.min(activeIdx, items.length - 1) : 0
+    if (currentIdx !== nextIdx && !busyRef.current) {
+      setStatus('')
+    }
+    setActiveIdx(nextIdx)
     if (moveFocus) {
       chipRefs.current[nextIdx]?.focus()
     }
@@ -190,7 +189,7 @@ function SuggestView({ app }: { app: App }) {
       </div>
 
       {active && (
-        <div className="ag-sug-card" aria-label={`建议详情：${active.intro}`}>
+        <div className="ag-sug-card" role="region" aria-label={`建议详情：${active.intro}`}>
           <div className="ag-sug-line">
             <b>理由：</b>
             {active.reason}

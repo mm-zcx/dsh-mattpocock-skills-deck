@@ -157,15 +157,26 @@ export function BackendSelectorSection({
         </div>
       )}
 
-      {hasOtherAvailable && switchingBackendId === null && (
-        <p className="ms-muted-text ms-check-step-hint" data-testid="backend-switch-note">
+      {(hasOtherAvailable || switchingBackendId !== null) && (
+        <p
+          className="ms-muted-text ms-check-step-hint"
+          data-testid="backend-switch-note"
+          data-switching={switchingBackendId !== null ? 'true' : undefined}
+          aria-hidden={switchingBackendId !== null || undefined}
+          style={switchingBackendId !== null ? { visibility: 'hidden' } : undefined}
+        >
           {isZh
             ? '点击其他可用卡片会立即切换记录方式；原有数据会保留在原处，可随时切回。'
             : 'Clicking another available card switches immediately; previous data stays safe and can be restored anytime.'}
         </p>
       )}
 
-      <div className="ms-backend-list" data-testid="backend-candidates-list">
+      <div
+        className="ms-backend-list"
+        role="group"
+        aria-label={isZh ? '可用记录方式列表' : 'Available tracking options'}
+        data-testid="backend-candidates-list"
+      >
         {candidates.map((cand) => {
           const isSwitchingThis = switchingBackendId === cand.id
           const isBusy = switchingBackendId !== null

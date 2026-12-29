@@ -62,6 +62,7 @@ export function TemplateItemCard({
   const defaultText = isZh ? entry.zh : entry.en
   const confirmTitleId = `tpl-reset-confirm-title-${id}`
   const confirmDescId = `tpl-reset-confirm-desc-${id}`
+  const errorId = `tpl-error-${id}`
 
   React.useEffect(() => {
     if (confirmingReset) {
@@ -161,6 +162,7 @@ export function TemplateItemCard({
           type="button"
           className="ms-btn"
           data-testid={`tpl-edit-${id}`}
+          aria-expanded={isEditing}
           onClick={onStartEdit}
         >
           {isEditing ? (isZh ? '正在编辑' : 'Editing') : (isZh ? '编辑覆盖' : 'Edit')}
@@ -263,10 +265,11 @@ export function TemplateItemCard({
             onChange={(e) => onDraftChange(e.target.value)}
             aria-label={isZh ? `编辑 ${id} 模板` : `Edit ${id} template`}
             aria-invalid={errorMessage ? true : undefined}
+            aria-describedby={errorMessage ? errorId : undefined}
             data-testid={`tpl-textarea-${id}`}
           />
           {errorMessage && (
-            <div className="ms-settings-feedback is-danger" role="alert" data-testid={`tpl-error-${id}`}>
+            <div id={errorId} className="ms-settings-feedback is-danger" role="alert" data-testid={`tpl-error-${id}`}>
               {errorMessage}
             </div>
           )}

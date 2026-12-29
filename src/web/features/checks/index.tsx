@@ -8,7 +8,7 @@
 
 import * as React from 'react'
 
-import type { WorkspaceDetectData } from '../../../shared/api-contract/index.js'
+import type { ChecksSnapshotStats, WorkspaceDetectData } from '../../../shared/api-contract/index.js'
 import type { FeatureTabProps } from '../../shell/feature-props.js'
 import { useClientStore } from '../../state/store.js'
 import { BackendSelectorSection } from './BackendSelectorSection.js'
@@ -32,6 +32,43 @@ import {
   type CheckStepView,
 } from './checks-model.js'
 
+function buildSnapshotStatChips(
+  stats: ChecksSnapshotStats | null,
+  locale: 'zh' | 'en',
+): ReadonlyArray<{ readonly testId: string; readonly text: string; readonly toneClass?: string }> {
+  if (!stats) return []
+  const isZh = locale === 'zh'
+  const storageLabels: Readonly<Record<string, readonly [string, string]>> = {
+    local: ['本地磁盘', 'Local disk'],
+    network: ['网络盘', 'Network drive'],
+    nfs: ['网络盘', 'Network drive'],
+    smb: ['网络盘', 'Network drive'],
+    remote: ['网络盘', 'Network drive'],
+    memory: ['内存', 'Memory'],
+    tmp: ['内存', 'Memory'],
+    sync: ['云同步目录', 'Cloud sync'],
+    cloud: ['云同步目录', 'Cloud sync'],
+  }
+  const chips: Array<{ readonly testId: string; readonly text: string; readonly toneClass?: string }> = []
+  if (typeof stats.bytes === 'number' && Number.isFinite(stats.bytes) && stats.bytes >= 0) {
+    const b = Math.floor(stats.bytes)
+    const size = b < 1024 ? (isZh ? `${b} 字节` : `${b} B`) : b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1048576).toFixed(2)} MB`
+    chips.push({ testId: 'snapshot-stat-bytes', text: isZh ? `大小：${size}` : `Size: ${size}` })
+  }
+  if (typeof stats.issueRows === 'number' && Number.isFinite(stats.issueRows) && stats.issueRows >= 0) {
+    chips.push({ testId: 'snapshot-stat-rows', text: isZh ? `任务数：${Math.floor(stats.issueRows)} 条` : `Tasks: ${Math.floor(stats.issueRows)}` })
+  }
+  if (stats.mode === 'writable' || stats.mode === 'readonly') {
+    const ro = stats.mode === 'readonly'
+    chips.push({ testId: 'snapshot-stat-mode', text: isZh ? `读写模式：${ro ? '只读' : '可读写'}` : `Mode: ${ro ? 'Read-only' : 'Read-write'}`, toneClass: ro ? 'is-triage' : 'is-ready' })
+  }
+  if (typeof stats.storageKind === 'string' && stats.storageKind.trim() && stats.storageKind !== 'unknown') {
+    const pair = storageLabels[stats.storageKind.trim().toLowerCase()] ?? ['其他存储', 'Other storage']
+    chips.push({ testId: 'snapshot-stat-storage', text: isZh ? `存储类型：${pair[0]}` : `Storage: ${pair[1]}` })
+  }
+  return chips
+}
+
 export function ChecksFeature({
   store, api, host, sync, locale, tr, renderPrompt, activeCwd, flashToast, deliverPrompt,
 }: FeatureTabProps) {
@@ -49,6 +86,7 @@ export function ChecksFeature({
   const [fixingTarget, setFixingTarget] = React.useState<string | null>(null)
   const [copyBusyKey, setCopyBusyKey] = React.useState<string | null>(null)
   const [copyFeedback, setCopyFeedback] = React.useState<StepCopyFeedback | null>(null)
+  const [snapshotState, setSnapshotState] = React.useState<{ cwd: string; stats: ChecksSnapshotStats | null }>({ cwd: activeCwd, stats: null })
 
   const activeCwdRef = React.useRef(activeCwd)
   activeCwdRef.current = activeCwd
@@ -124,10 +162,12 @@ export function ChecksFeature({
       return
     }
     store.applyChecks(reqCwd, res.data)
+    setSnapshotState({ cwd: reqCwd, stats: res.data.snapshotStats ?? null })
   }, [activeCwd, api, locale, store])
 
   React.useEffect(() => {
     setDetectState({ cwd: activeCwd, data: null })
+    setSnapshotState({ cwd: activeCwd, stats: null })
     setDetectError(null)
     setChecksError(null)
     setSwitchingBackendId(null)
@@ -227,6 +267,7 @@ export function ChecksFeature({
       return
     }
     store.applyChecks(reqCwd, res.data)
+    setSnapshotState({ cwd: reqCwd, stats: res.data.snapshotStats ?? null })
     const outcome = buildChecksRunFeedback({ data: res.data, targetStep, locale, tr })
     setChecksFeedback(outcome.feedback)
     flashToast(outcome.toast)
@@ -240,6 +281,10 @@ export function ChecksFeature({
   const passed = checksSummary?.passed ?? 0
   const total = checksSummary?.total ?? steps.length
   const guideSteps = React.useMemo(() => buildOnboardingGuideSteps({ activeBackendId, candidates, steps, locale }), [activeBackendId, candidates, locale, steps])
+  const snapshotChips = React.useMemo(
+    () => buildSnapshotStatChips(snapshotState.cwd === activeCwd ? snapshotState.stats : null, locale),
+    [activeCwd, locale, snapshotState],
+  )
 
   const deliverWithLock = React.useCallback(async (target: string, promptText: string, label: string): Promise<void> => {
     if (!activeCwd || assistingRef.current) return
@@ -303,6 +348,24 @@ export function ChecksFeature({
         onCopyRawError={(step, safeRawText) => void copyWithLock(step, 'raw', safeRawText)}
         onAssistStepFix={handleAssistStepFix}
       />
+      {snapshotChips.length > 0 && (
+        <section
+          className="ms-pixel-card"
+          data-testid="checks-snapshot-stats"
+          aria-label={locale === 'zh' ? '本地快照状态' : 'Local snapshot status'}
+        >
+          <div className="ms-pixel-card-hd">
+            <span className="ms-pixel-badge">{locale === 'zh' ? '本地快照状态' : 'Local snapshot status'}</span>
+          </div>
+          <div className="ms-chip-row ms-settings-chips">
+            {snapshotChips.map((chip) => (
+              <span key={chip.testId} className={`ms-pixel-chip${chip.toneClass ? ` ${chip.toneClass}` : ''}`} data-testid={chip.testId}>
+                {chip.text}
+              </span>
+            ))}
+          </div>
+        </section>
+      )}
     </section>
   )
 }

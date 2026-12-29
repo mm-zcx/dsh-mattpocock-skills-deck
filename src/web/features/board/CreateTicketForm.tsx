@@ -304,6 +304,8 @@ export function CreateTicketForm({
               type="text"
               className="ms-path-input"
               data-testid="create-labels-input"
+              aria-label={locale === 'zh' ? '可选标签' : 'Optional labels'}
+              aria-describedby={ignoredReservedLabels.length > 0 ? 'ms-create-labels-warning' : undefined}
               value={labelsText}
               disabled={submitting}
               onChange={(e) => setLabelsText(e.target.value)}
@@ -314,7 +316,7 @@ export function CreateTicketForm({
             ))}
           </div>
           {ignoredReservedLabels.length > 0 && (
-            <span className="ms-board-field-warning" role="status" data-testid="create-labels-warning">
+            <span id="ms-create-labels-warning" className="ms-board-field-warning" role="status" data-testid="create-labels-warning">
               {locale === 'zh'
                 ? `类型标签（${ignoredReservedLabels.join('、')}）会按上方所选类型自动补齐，提交时会跳过手填重复项。`
                 : `Reserved type labels (${ignoredReservedLabels.join(', ')}) are applied automatically by kind and will be skipped.`}
@@ -327,7 +329,7 @@ export function CreateTicketForm({
             <option value="effort">{tr('create.scopeEffort')}</option>
             <option value="feature">{tr('create.scopeFeature')}</option>
           </select>
-          <input type="text" className="ms-path-input" data-testid="create-scope-input" value={scopeValue} disabled={submitting} onChange={(e) => setScopeValue(e.target.value)} placeholder={tr(scopeKind === 'feature' ? 'create.scopeFeaturePlaceholder' : 'create.scopeEffortPlaceholder')} />
+          <input type="text" className="ms-path-input" data-testid="create-scope-input" aria-label={tr(scopeKind === 'feature' ? 'create.scopeFeature' : 'create.scopeEffort')} value={scopeValue} disabled={submitting} onChange={(e) => setScopeValue(e.target.value)} placeholder={tr(scopeKind === 'feature' ? 'create.scopeFeaturePlaceholder' : 'create.scopeEffortPlaceholder')} />
         </div>
 
         {(kind === 'issue' || kind === 'bug') && containers.length > 0 && (

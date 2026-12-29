@@ -591,7 +591,12 @@ export function MapTicketDetailDrawer({
           )}
 
           {!archived && !isContainerSelf && (
-            <div className="ms-detail-triage-switcher" data-testid="map-v2-detail-stage-switcher">
+            <div
+              className="ms-detail-triage-switcher"
+              role="group"
+              aria-label={locale === 'zh' ? '阶段与分诊状态切换' : 'Stage and triage state'}
+              data-testid="map-v2-detail-stage-switcher"
+            >
               {containerKind === 'spec' ? (
                 SPEC_TRIAGE_LABELS.map((triageLabel) => {
                   const active = labelLowers.includes(triageLabel)
@@ -601,6 +606,7 @@ export function MapTicketDetailDrawer({
                       type="button"
                       className={`ms-btn ${active ? 'is-active' : 'is-ghost'}`}
                       data-testid={`map-v2-detail-stage-${triageLabel}`}
+                      aria-pressed={active}
                       disabled={patching || active}
                       onClick={() => handleSwitchTriage(triageLabel)}
                     >
@@ -618,6 +624,7 @@ export function MapTicketDetailDrawer({
                         type="button"
                         className={`ms-btn ${active ? 'is-active' : 'is-ghost'}`}
                         data-testid={`map-v2-detail-stage-${wfLabel}`}
+                        aria-pressed={active}
                         disabled={patching || active}
                         onClick={() => handleSwitchMapWayfinder(wfLabel)}
                       >
@@ -633,6 +640,7 @@ export function MapTicketDetailDrawer({
                         type="button"
                         className={`ms-btn ${active ? 'is-active' : 'is-ghost'}`}
                         data-testid={`map-v2-detail-stage-${triageLabel}`}
+                        aria-pressed={active}
                         disabled={patching || active}
                         onClick={() => handleSwitchTriage(triageLabel)}
                       >
@@ -658,9 +666,11 @@ export function MapTicketDetailDrawer({
                   type="text"
                   className="ms-path-input"
                   data-testid="map-v2-detail-add-label-input"
+                  aria-label={tr('detail.addLabelPlaceholder')}
                   value={newLabelInput}
                   readOnly={patching}
                   aria-invalid={labelError ? 'true' : undefined}
+                  aria-describedby={labelError ? 'map-v2-detail-label-error' : undefined}
                   onChange={(e) => {
                     setNewLabelInput(e.target.value)
                     if (labelError) setLabelError('')
@@ -681,7 +691,7 @@ export function MapTicketDetailDrawer({
                 </button>
               </form>
               {labelError && (
-                <p className="ms-detail-inline-error" data-testid="map-v2-detail-label-error" role="alert">
+                <p id="map-v2-detail-label-error" className="ms-detail-inline-error" data-testid="map-v2-detail-label-error" role="alert">
                   {labelError}
                 </p>
               )}
@@ -724,10 +734,12 @@ export function MapTicketDetailDrawer({
           <textarea
             className="ms-textarea"
             data-testid="map-v2-detail-comment-input"
+            aria-label={locale === 'zh' ? '评论内容' : 'Comment'}
             rows={2}
             value={commentDraft}
             readOnly={submitting}
             aria-invalid={commentError ? 'true' : undefined}
+            aria-describedby={commentError ? 'map-v2-detail-comment-error' : undefined}
             onChange={(e) => {
               setCommentDraft(e.target.value)
               if (commentError) setCommentError('')
@@ -741,7 +753,7 @@ export function MapTicketDetailDrawer({
             placeholder={tr('detail.cmtPlaceholder')}
           />
           {commentError && (
-            <p className="ms-detail-inline-error" data-testid="map-v2-detail-comment-error" role="alert">
+            <p id="map-v2-detail-comment-error" className="ms-detail-inline-error" data-testid="map-v2-detail-comment-error" role="alert">
               {commentError}
             </p>
           )}

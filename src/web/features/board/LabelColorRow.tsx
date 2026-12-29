@@ -30,6 +30,7 @@ export function LabelColorRow({
   const validHex = normalizeColor(rawVal)
   const dirty = colorsDiffer(row.color, rawVal)
   const invalid = dirty && !isColor(rawVal)
+  const errorId = `label-color-error-${row.name}`
 
   return (
     <div
@@ -51,7 +52,7 @@ export function LabelColorRow({
           <span className="ms-pixel-num">{row.description}</span>
         )}
         {invalid && (
-          <span className="ms-label-color-error" role="alert" data-testid={`label-color-error-${row.name}`}>
+          <span id={errorId} className="ms-label-color-error" role="alert" data-testid={`label-color-error-${row.name}`}>
             {tr('lc.hexFormat')}
           </span>
         )}
@@ -84,6 +85,7 @@ export function LabelColorRow({
           data-testid={`label-color-input-${row.name}`}
           aria-label={`${row.name} hex`}
           aria-invalid={invalid}
+          aria-describedby={invalid ? errorId : undefined}
           disabled={saving}
           value={rawVal}
           placeholder={tr('lc.uncolored')}
