@@ -53,38 +53,29 @@ function SuggestView({ app }: { app: App }) {
   const [busyAction, setBusyAction] = React.useState<SuggestBusyAction>(null)
   const busyRef = React.useRef(false)
   const chipRefs = React.useRef<Array<HTMLButtonElement | null>>([])
+  const itemsKeyRef = React.useRef('')
 
-  const applyItems = React.useCallback((next: SuggestItem[]) => {
+  const applyItems = React.useCallback((next: SuggestItem[], preserveIfSame = false) => {
+    const nextKey = next.map((x) => x.intro).join('\u0000')
+    const same = preserveIfSame && nextKey !== '' && nextKey === itemsKeyRef.current
+    itemsKeyRef.current = nextKey
     setItems(next)
-    setActiveIdx(0)
-    setExpanded(false)
-    setDrafts({})
-    setStatus('')
+    if (same) return
+    setActiveIdx(0); setExpanded(false); setDrafts({}); setStatus('')
   }, [])
 
   React.useEffect(() => {
     const themeSync = createHostThemeSync(app)
-
     app.ontoolinput = (ev) => {
       const raw = (ev?.arguments as { items?: unknown } | undefined)?.items
       if (Array.isArray(raw) && raw.length > 0) applyItems(raw as SuggestItem[])
     }
-
     app.ontoolresult = (res) => {
       const sc = res?.structuredContent as SuggestPayload | undefined
-      if (sc && Array.isArray(sc.items)) applyItems(sc.items)
+      if (sc && Array.isArray(sc.items)) applyItems(sc.items, true)
     }
-
-    app
-      .connect()
-      .then(() => {
-        themeSync.syncHost(app.getHostContext())
-      })
-      .catch(() => {})
-
-    return () => {
-      themeSync.dispose()
-    }
+    app.connect().then(() => themeSync.syncHost(app.getHostContext())).catch(() => {})
+    return () => themeSync.dispose()
   }, [app, applyItems])
 
   const caps = (app.getHostCapabilities?.() || {}) as Record<string, unknown>
@@ -227,9 +218,7 @@ function SuggestView({ app }: { app: App }) {
               className={`ag-sug-pill-wrap ${isCurrent && expanded ? 'active' : ''}`}
             >
               <button
-                ref={(el) => {
-                  chipRefs.current[idx] = el
-                }}
+                ref={(el) => { chipRefs.current[idx] = el }}
                 type="button"
                 aria-label={`建议 ${idx + 1}：${item.intro}，推荐分 ${score.toFixed(1)}`}
                 aria-pressed={idx === safeIdx}

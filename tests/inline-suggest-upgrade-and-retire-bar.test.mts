@@ -83,11 +83,13 @@ test('3. hooks/sync-workspace.mjs 与 rules/AGENTS.md 不再自动附带 deck_st
   }
   const msg = String(parsed.injectSteps?.[0]?.systemMessage?.systemMessage || '')
   assert.ok(msg.includes('suggest_next_steps'), 'Hook 应保留下一步建议自动推荐')
+  assert.ok(msg.includes('极短收尾') && msg.includes('✓') && msg.includes('切勿空输出'), 'Hook 应提醒调用后回复极短收尾且切勿空输出')
   assert.equal(msg.includes('调用一次 deck_status_bar'), false, 'Hook 不得再自动要求调用 deck_status_bar')
   assert.ok(msg.includes('不要在回复末尾自动调用 deck_status_bar'), 'Hook 应明确禁止自动附带底部状态条')
 
   const rules = readRepo('rules/AGENTS.md')
   assert.ok(rules.includes('suggest_next_steps'), 'rules/AGENTS.md 应保留下一步建议约定')
+  assert.ok(rules.includes('极短收尾') && rules.includes('✓') && rules.includes('切勿空输出'), 'rules/AGENTS.md 应提醒调用后回复极短收尾且切勿空输出')
   assert.ok(rules.includes('不再自动附带'), 'rules/AGENTS.md 应说明状态条改为按需触发')
   assert.ok(readRepo('src/web/shell/PrefsPopover.tsx').includes('下一步建议'))
   assert.ok(readRepo('src/web/features/settings/PrefsSection.tsx').includes('对话自动推荐下一步'))
