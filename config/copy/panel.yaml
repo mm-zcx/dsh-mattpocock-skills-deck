@@ -204,7 +204,7 @@ zh:
   panel.repoUnidentifiedTitle: 已选后端但仓库引用缺失（如未解析到远端仓库地址），详见环境检查页的未通过项
   cfg.wsMergedCount: （共 {n} 个目录）
   cfg.wsHintWait: 还没就绪：正在准备，稍后点刷新重试
-  cfg.wsHintCheck: 没能查清绑定状态：先看该工作区根下的 docs/agents/workspace.yaml 在不在、能不能读，还不行再点刷新
+  cfg.wsHintCheck: 没能查清绑定状态：先看该工作区根目录下的 docs/agents/workspace.yaml 在不在、能不能读，还不行再点刷新
   panel.wsMarkTip: |-
     面板数据来自工作区 {root}
     当前目录是它的子目录：{rel}

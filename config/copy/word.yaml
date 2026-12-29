@@ -84,7 +84,7 @@ zh:
   switch.promptLabel: 提示词（可编辑）
   switch.promptHint: 可编辑后确认，默认：现有 issues 保留在原后端，切换后不可见，切回可见
   switch.optKeep: 保留（推荐）
-  switch.optKeepDesc: 仅切换指向，重新从新后端读取本地快照，零风险，可随时切回。
+  switch.optKeepDesc: 仅切换指向，从新后端重新拉取数据并更新本地快照，零风险，可随时切回。
   switch.optMigrate: 迁移
   switch.optMigrateDesc: 尽力复制工单到新后端（每批 20 条并建立映射），可能有信息损耗，当前仅作说明、暂未实现。源仓库不变。
   switch.optClear: 清空
@@ -275,7 +275,7 @@ en:
   logtoast.hostUnavailable: Host log call unavailable, please retry later
   toast.newSessionOpened: Opened in a new session with the prompt prefilled (same workspace folder)
   toast.newSessionManual: Please create a new session manually and name it "{title}"; the prompt is prefilled in the current input
-  toast.newSessionPresetBlocked: New session preset abnormal — blocked from entering a code session; the prompt is prefilled in the current input, please retry or manually create a PTC session
+  toast.newSessionPresetBlocked: New session preset abnormal — blocked from entering an unexpected preset session; the prompt is prefilled in the current input, please retry or manually create a PTC session
   toast.newSessionOpenFailed: Session created but could not be opened automatically — find "{title}" in the session list to continue
   toast.newSessionKeepPlaceholder: Creation timed out, staying as [New] placeholder — please retry
   toast.sessionRenamed: Renamed to [#{n}] {title}
