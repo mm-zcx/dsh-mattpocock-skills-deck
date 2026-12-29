@@ -7,6 +7,7 @@
 import type { LocaleCode } from '../../inline/shared-prefs.js'
 import type { TranslateFn } from '../../shell/i18n.js'
 import { CheckStepCard } from './CheckStepCard.js'
+import { ChecksHealthBar } from './ChecksHealthBar.js'
 import type { ChecksFeedbackMessage, StepCopyFeedback } from './checks-guidance.js'
 import { trSafe, type CheckStepView } from './checks-model.js'
 
@@ -32,6 +33,9 @@ export interface CheckChainSectionProps {
   readonly onCopyStep: (step: CheckStepView) => void
   readonly onCopyRawError: (step: CheckStepView, safeRawText: string) => void
   readonly onAssistStepFix: (step: CheckStepView) => void
+  readonly onCopyFullReport?: () => void
+  readonly fullReportCopying?: boolean
+  readonly fullReportCopyOk?: boolean | null
 }
 
 export function CheckChainSection({
@@ -56,6 +60,9 @@ export function CheckChainSection({
   onCopyStep,
   onCopyRawError,
   onAssistStepFix,
+  onCopyFullReport,
+  fullReportCopying = false,
+  fullReportCopyOk = null,
 }: CheckChainSectionProps) {
   const isZh = locale === 'zh'
   const unpassedSteps = [
@@ -132,6 +139,23 @@ export function CheckChainSection({
               : trSafe(tr, locale, 'env.recheck', '重新检查', 'Re-check')}
           </button>
 
+          {onCopyFullReport && (
+            <button
+              type="button"
+              className="ms-btn is-ghost"
+              data-testid="checks-copy-full-report-btn"
+              disabled={fullReportCopying}
+              aria-busy={fullReportCopying || undefined}
+              onClick={onCopyFullReport}
+            >
+              {fullReportCopying
+                ? (isZh ? '复制中…' : 'Copying…')
+                : fullReportCopyOk === true
+                  ? trSafe(tr, locale, 'checks.copyFullReportOk', '已复制完整诊断摘要', 'Full diagnostic summary copied')
+                  : trSafe(tr, locale, 'checks.copyFullReport', '复制完整诊断摘要', 'Copy full diagnostic summary')}
+            </button>
+          )}
+
           {needsRepair && (
             <button
               type="button"
@@ -162,6 +186,21 @@ export function CheckChainSection({
           style={{ width: `${pct}%` }}
         />
       </div>
+
+      <ChecksHealthBar steps={steps} locale={locale} tr={tr} />
+
+      {fullReportCopyOk !== null && (
+        <span
+          className="ms-muted-text ms-check-step-hint"
+          role={fullReportCopyOk ? 'status' : 'alert'}
+          aria-live="polite"
+          data-testid="checks-copy-full-report-status"
+        >
+          {fullReportCopyOk
+            ? trSafe(tr, locale, 'checks.copyFullReportOk', '已复制完整诊断摘要', 'Full diagnostic summary copied')
+            : trSafe(tr, locale, 'env.stepCopyFail', '复制失败，请检查剪贴板权限', 'Copy failed — check clipboard permissions')}
+        </span>
+      )}
 
       {error && (
         <div className="ms-error-card" role="alert" data-testid="checks-error-banner">
