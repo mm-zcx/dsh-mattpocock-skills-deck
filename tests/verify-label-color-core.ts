@@ -149,12 +149,14 @@ async function main() {
   {
     const { projectBoardItems } = await import(pathToFileURL(path.join(ROOT, 'src/web/features/board/board-snapshot.ts')).href)
     const drawerSrc = fs.readFileSync(path.join(ROOT, 'src/web/features/board/LabelColorsDrawer.tsx'), 'utf8')
+    const rowSrc = fs.readFileSync(path.join(ROOT, 'src/web/features/board/LabelColorRow.tsx'), 'utf8')
+    const labelUiSrc = drawerSrc + '\n' + rowSrc
     check(
-      drawerSrc.includes('colorsDiffer') &&
-        drawerSrc.includes('isColor') &&
-        drawerSrc.includes('normalizeColor') &&
-        drawerSrc.includes('pickChangedRows'),
-      'LabelColorsDrawer.tsx 直接消费 shared/label-color 四项核心函数（colorsDiffer / isColor / normalizeColor / pickChangedRows）',
+      labelUiSrc.includes('colorsDiffer') &&
+        labelUiSrc.includes('isColor') &&
+        labelUiSrc.includes('normalizeColor') &&
+        labelUiSrc.includes('pickChangedRows'),
+      'LabelColorsDrawer / LabelColorRow 直接消费 shared/label-color 四项核心函数（colorsDiffer / isColor / normalizeColor / pickChangedRows）',
     )
     check(
       drawerSrc.includes('/api/v1/workspace.labelColors.list') &&
