@@ -4,7 +4,7 @@
  * 约定：
  *   1. 面包屑清晰展示「技能 › /层1 › /层2 › /当前层」，前序节点均可点击直跳回对应层或返回列表；
  *   2. 目录大纲默认折叠使用原生 `<details>`（所有锚点项常驻 DOM，兼容键盘展开与现有端到端查询）；
- *   3. 当前激活目录项通过 `is-active`、`data-active="true"` 与 `aria-current="location"` 明确指示。
+ *   3. 当前激活目录项通过 `is-active`、`ms-skills-toc-active`、`data-active="true"` 与 `aria-current="location"` 明确指示。
  */
 
 import * as React from 'react'
@@ -104,7 +104,7 @@ export function SkillTocOutline({
             <button
               key={heading.id}
               type="button"
-              className={`ms-skills-toc-item${isActive ? ' is-active' : ''}`}
+              className={`ms-skills-toc-item${isActive ? ' is-active ms-skills-toc-active' : ''}`}
               data-testid={`skill-toc-item-${heading.index}`}
               data-heading-level={String(heading.level)}
               data-active={isActive ? 'true' : 'false'}

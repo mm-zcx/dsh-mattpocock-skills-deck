@@ -21,6 +21,7 @@ import {
   type SkillPendingRestore,
   type SkillTriggerFeedback,
 } from './skills-model.js'
+import { moveSkillListFocus, renderHighlightedText } from './skills-search-highlight.js'
 
 export interface SkillsListProps {
   readonly items: ReadonlyArray<SkillCatalogItem>
@@ -83,7 +84,8 @@ export function SkillsList({
     })
   }, [importanceFilter, items, searchQuery, tr])
 
-  const hasActiveFilter = searchQuery.trim().length > 0 || importanceFilter !== 'all'
+  const trimmedQuery = searchQuery.trim()
+  const hasActiveFilter = trimmedQuery.length > 0 || importanceFilter !== 'all'
   const activeImpOpt = FILTER_OPTIONS.find((opt) => opt.key === importanceFilter)
   const activeImpLabel = activeImpOpt ? tr(activeImpOpt.labelKey) : tr('sd.imp.all')
 
@@ -135,6 +137,17 @@ export function SkillsList({
     clearSearchAndFocus()
   }
 
+  const handleListKeyDown = (e: React.KeyboardEvent<HTMLDivElement>): void => {
+    if (isImeComposingKeyEvent(e)) return
+    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return
+    const active = e.currentTarget.ownerDocument?.activeElement ?? null
+    const moved = moveSkillListFocus(e.currentTarget, active, e.key)
+    if (moved) {
+      e.preventDefault()
+    }
+  }
+
   const emptyGuidance = buildEmptyFilterGuidance({
     query: searchQuery,
     importance: importanceFilter,
@@ -160,6 +173,16 @@ export function SkillsList({
           >
             {hasActiveFilter ? `${filteredItems.length} / ${items.length}` : String(items.length)}
           </span>
+          {trimmedQuery.length > 0 && (
+            <span
+              className="ms-skills-match-count ms-muted-text"
+              data-testid="skills-match-count"
+              role="status"
+              aria-live="polite"
+            >
+              {tr('skills.matchCount', { count: filteredItems.length })}
+            </span>
+          )}
         </div>
 
         <div
@@ -277,6 +300,7 @@ export function SkillsList({
           className="ms-skills-rows"
           role="list"
           data-testid="skills-list-rows"
+          onKeyDown={handleListKeyDown}
         >
           {filteredItems.map((item) => {
             const isSendingThis = triggeringSkillName === item.name
@@ -309,7 +333,7 @@ export function SkillsList({
                   />
                   <div className="ms-skills-row-text">
                     <div className="ms-skills-row-name">
-                      <span>/{item.name}</span>
+                      <span>{renderHighlightedText(`/${item.name}`, searchQuery)}</span>
                       {item.recommended && (
                         <span className="ms-skills-star" aria-hidden="true">★</span>
                       )}
@@ -323,7 +347,7 @@ export function SkillsList({
                       )}
                     </div>
                     <div className="ms-skills-row-desc ms-muted-text">
-                      {tr(`skilldesc.${item.name}`)}
+                      {renderHighlightedText(tr(`skilldesc.${item.name}`), searchQuery)}
                     </div>
                   </div>
                 </div>

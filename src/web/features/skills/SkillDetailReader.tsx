@@ -183,7 +183,7 @@ export function SkillDetailReader({
       const el = container.querySelector(`[data-heading-idx="${h.index}"]`) as (Element & { offsetTop?: number }) | null
       if (el && typeof el.offsetTop === 'number' && el.offsetTop <= container.scrollTop + 24) currentIdx = h.index
     }
-    if (currentIdx !== null) setActiveHeadingIdx((prev) => (prev === currentIdx ? prev : currentIdx))
+    setActiveHeadingIdx((prev) => (prev === currentIdx ? prev : currentIdx))
   }
 
   const handleScrollToTop = (): void => {
