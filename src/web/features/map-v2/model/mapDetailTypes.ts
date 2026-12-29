@@ -33,6 +33,7 @@ export interface BlockedInfo {
 export interface BlocksChipInfo {
   no?: string
   title?: string
+  cardId?: string | null
 }
 
 /**

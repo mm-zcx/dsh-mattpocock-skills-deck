@@ -19,7 +19,7 @@ export interface MapTicketCardProps {
   readonly locale: LocaleCode
   readonly tr: TranslateFn
   readonly lit: boolean
-  readonly onFocusBlocker?: (blockerCardId: string | null) => void
+  readonly onFocusBlocker?: (blockerCardId: string | null, targetLabel?: string) => void
 }
 
 function resolveTagColorHex(
@@ -36,6 +36,7 @@ function resolveTagColorHex(
 export function MapTicketCard({
   card,
   facts,
+  locale,
   tr,
   lit,
   onFocusBlocker,
@@ -45,6 +46,17 @@ export function MapTicketCard({
   const actionTip = card.actionGate?.tip || ''
   const actionLabel = tr(`card.act.${card.action || 'execute'}`)
   const rowKey = facts.rowKey || facts.noText.replace(/^#/, '') || 'item'
+  const fullTitle = card.title || card.noText || ''
+  const blockedTargetId = card.blockedBy?.cardId ?? null
+  const blocksTargetId = card.blocksChip?.cardId ?? null
+  const blockedRefNo = card.blockedBy?.no ? `#${card.blockedBy.no}` : ''
+  const blocksRefNo = card.blocksChip?.no ? `#${card.blocksChip.no}` : ''
+  const blockedLabelFull = card.blockedBy
+    ? `${tr('card.blockedSeal', { n: blockedRefNo })}${card.blockedBy.title ? ` ${card.blockedBy.title}` : ''}`
+    : ''
+  const blocksLabelFull = card.blocksChip
+    ? `${tr('card.blockerIs')} ${blocksRefNo}${card.blocksChip.title ? ` ${card.blocksChip.title}` : ''}`
+    : ''
 
   const statusBadgeClass = isClosed
     ? 'ms-pixel-badge'
@@ -90,6 +102,7 @@ export function MapTicketCard({
   return (
     <article
       id={card.cardId ?? undefined}
+      tabIndex={-1}
       className={`ms-pixel-card ms-map-card is-${facts.status}${isClosed ? ' is-closed' : ''}${lit ? ' is-lit' : ''}`}
       data-testid={`map-v2-card-${rowKey}`}
       data-ticket-key={rowKey}
@@ -116,8 +129,12 @@ export function MapTicketCard({
 
         <div className="ms-map-card-hd-trailing">
           {card.claimedBy && (
-            <span className="ms-pixel-chip" data-testid={`map-v2-card-claimed-${rowKey}`}>
-              {tr('card.claimedBy', { n: card.claimedBy })}
+            <span
+              className="ms-pixel-chip ms-map-claimed-chip"
+              data-testid={`map-v2-card-claimed-${rowKey}`}
+              title={tr('card.claimedBy', { n: card.claimedBy })}
+            >
+              <span className="ms-map-ellipsis-text">{tr('card.claimedBy', { n: card.claimedBy })}</span>
             </span>
           )}
           {card.updatedText && (
@@ -132,9 +149,10 @@ export function MapTicketCard({
         type="button"
         className="ms-pixel-card-title ms-map-card-title-btn"
         data-testid={`map-v2-card-open-${rowKey}`}
+        title={fullTitle}
         onClick={() => card.onCard?.()}
       >
-        {card.title || card.noText}
+        {fullTitle}
       </button>
 
       {Array.isArray(card.tags) && card.tags.length > 0 && (
@@ -144,13 +162,13 @@ export function MapTicketCard({
             if (!labelText) return null
             const dotColor = resolveTagColorHex(tag.color, card.colorOf, labelText)
             return (
-              <span key={`${labelText}-${idx}`} className="ms-pixel-chip ms-map-tag">
+              <span key={`${labelText}-${idx}`} className="ms-pixel-chip ms-map-tag" title={labelText}>
                 <span
                   className="ms-label-dot"
                   aria-hidden="true"
                   style={{ background: dotColor }}
                 />
-                <span>{labelText}</span>
+                <span className="ms-map-tag-text">{labelText}</span>
               </span>
             )
           })}
@@ -162,9 +180,16 @@ export function MapTicketCard({
           type="button"
           className="ms-pixel-chip is-blocked ms-map-blocked-seal"
           data-testid={`map-v2-card-blocked-${rowKey}`}
-          onClick={() => onFocusBlocker?.(card.blockedBy?.cardId ?? null)}
+          disabled={!blockedTargetId}
+          title={blockedTargetId
+            ? `${blockedLabelFull}${locale === 'zh' ? '（点击定位）' : ' (Click to locate)'}`
+            : `${blockedLabelFull}${locale === 'zh' ? '（不在当前列表）' : ' (Outside current wall)'}`}
+          aria-label={blockedTargetId
+            ? (locale === 'zh' ? `${blockedLabelFull}，点击定位到阻塞源` : `${blockedLabelFull}, click to focus blocker`)
+            : blockedLabelFull}
+          onClick={() => onFocusBlocker?.(blockedTargetId, blockedRefNo)}
         >
-          <span>{tr('card.blockedSeal', { n: `#${card.blockedBy.no || ''}` })}</span>
+          <span className="ms-map-chip-prefix">{tr('card.blockedSeal', { n: blockedRefNo })}</span>
           {card.blockedBy.title && (
             <span className="ms-map-ellipsis-text">
               {card.blockedBy.title}
@@ -174,18 +199,38 @@ export function MapTicketCard({
       )}
 
       {card.blocksChip && (
-        <div
-          className="ms-pixel-chip ms-map-blocks-chip"
-          data-testid={`map-v2-card-blocks-${rowKey}`}
-        >
-          <span>{tr('card.blockerIs')}</span>
-          <span>{`#${card.blocksChip.no || ''}`}</span>
-          {card.blocksChip.title && (
-            <span className="ms-map-ellipsis-text">
-              {card.blocksChip.title}
-            </span>
-          )}
-        </div>
+        blocksTargetId ? (
+          <button
+            type="button"
+            className="ms-pixel-chip ms-map-blocks-chip is-interactive"
+            data-testid={`map-v2-card-blocks-${rowKey}`}
+            title={`${blocksLabelFull}${locale === 'zh' ? '（点击定位）' : ' (Click to locate)'}`}
+            aria-label={locale === 'zh' ? `${blocksLabelFull}，点击定位到被阻塞工单` : `${blocksLabelFull}, click to focus blocked ticket`}
+            onClick={() => onFocusBlocker?.(blocksTargetId, blocksRefNo)}
+          >
+            <span className="ms-map-chip-prefix">{tr('card.blockerIs')}</span>
+            <span className="ms-map-chip-prefix">{blocksRefNo}</span>
+            {card.blocksChip.title && (
+              <span className="ms-map-ellipsis-text">
+                {card.blocksChip.title}
+              </span>
+            )}
+          </button>
+        ) : (
+          <div
+            className="ms-pixel-chip ms-map-blocks-chip"
+            data-testid={`map-v2-card-blocks-${rowKey}`}
+            title={blocksLabelFull}
+          >
+            <span className="ms-map-chip-prefix">{tr('card.blockerIs')}</span>
+            <span className="ms-map-chip-prefix">{blocksRefNo}</span>
+            {card.blocksChip.title && (
+              <span className="ms-map-ellipsis-text">
+                {card.blocksChip.title}
+              </span>
+            )}
+          </div>
+        )
       )}
 
       <div className="ms-map-card-actions">

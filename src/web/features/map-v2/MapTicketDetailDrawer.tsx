@@ -17,6 +17,12 @@ import type { DeliverPromptOptions } from '../../shell/feature-props.js'
 import type { TranslateFn } from '../../shell/i18n.js'
 import type { PromptDeliveryOutcome, SidecarHostBridge } from '../../shell/sidecar-host.js'
 import type { SyncController } from '../../state/sync-controller.js'
+import {
+  createDrawerSubmitGuard,
+  resolveDrawerErrorMessage,
+  shouldCloseDrawerOnKey,
+  type DrawerMutationKind,
+} from './map-v2-controller.js'
 import type { ContainerKind } from './model/index.js'
 
 interface DrawerComment {
@@ -188,15 +194,47 @@ export function MapTicketDetailDrawer({
   const [commentDraft, setCommentDraft] = React.useState('')
   const [submitting, setSubmitting] = React.useState(false)
   const [patching, setPatching] = React.useState(false)
+  const [pendingPatchKind, setPendingPatchKind] = React.useState<DrawerMutationKind | null>(null)
+  const [labelError, setLabelError] = React.useState('')
+  const [commentError, setCommentError] = React.useState('')
   const [newLabelInput, setNewLabelInput] = React.useState('')
   const mountedRef = React.useRef(true)
+  const submitGuardRef = React.useRef(createDrawerSubmitGuard())
+  const titleRef = React.useRef<HTMLHeadingElement | null>(null)
 
   React.useEffect(() => {
     mountedRef.current = true
+    const guard = submitGuardRef.current
     return () => {
       mountedRef.current = false
+      guard.reset()
     }
   }, [])
+
+  // 打开抽屉后将键盘焦点移入标题，方便读屏与键盘用户立即感知上下文切换。
+  React.useEffect(() => {
+    const el = titleRef.current
+    if (el && typeof el.focus === 'function') {
+      el.focus({ preventScroll: true })
+    }
+  }, [activeCwd, ticketKey])
+
+  // 监听 Escape 关闭抽屉；输入法组合态或打开中的原生浮层内按键不误关抽屉。
+  React.useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (!shouldCloseDrawerOnKey(event)) return
+      const target = event.target as HTMLElement | null
+      if (target && typeof target.closest === 'function' && target.closest('details[open]')) return
+      event.preventDefault()
+      event.stopPropagation()
+      onClose()
+    }
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('keydown', handleKeyDown)
+      return () => window.removeEventListener('keydown', handleKeyDown)
+    }
+    return undefined
+  }, [onClose])
 
   const loadDetail = React.useCallback(async () => {
     setLoading(true)
@@ -213,16 +251,20 @@ export function MapTicketDetailDrawer({
       setTicket(rec)
       setComments(normalizeDrawerComments(rec?.comments))
     } else {
-      setErrorMsg(res.error.message)
+      setErrorMsg(resolveDrawerErrorMessage(res.error.message, 'load', locale))
     }
     setLoading(false)
-  }, [activeCwd, api, scope, ticketKey])
+  }, [activeCwd, api, locale, scope, ticketKey])
 
   React.useEffect(() => {
+    submitGuardRef.current.reset()
     setTicket(null)
     setComments([])
     setCommentDraft('')
     setNewLabelInput('')
+    setLabelError('')
+    setCommentError('')
+    setPendingPatchKind(null)
     void loadDetail()
   }, [loadDetail])
 
@@ -246,10 +288,17 @@ export function MapTicketDetailDrawer({
     host.openExternal(url)
   }, [host])
 
-  const applyPatch = async (patch: Record<string, unknown>, okToast: string) => {
-    if (patching || archived) return
+  // 写操作统一经同步防重锁保护，返回布尔值供表单决定是否清空输入草稿。
+  const applyPatch = async (
+    patch: Record<string, unknown>,
+    okToast: string,
+    kind: DrawerMutationKind = 'patch',
+  ): Promise<boolean> => {
+    if (archived || !submitGuardRef.current.tryEnter('patch')) return false
     setPatching(true)
+    setPendingPatchKind(kind)
     setErrorMsg('')
+    if (kind === 'label') setLabelError('')
     const epoch = api.getSwitchEpoch()
     try {
       const res = await api.call(
@@ -257,11 +306,13 @@ export function MapTicketDetailDrawer({
         { cwd: activeCwd, key: ticketKey, ...scope, patch },
         { epoch, workspaceScoped: true, domain: 'map-v2-ticket-patch' },
       )
-      if (!mountedRef.current || epoch !== api.getSwitchEpoch() || isStaleOrAbortedResult(res)) return
+      if (!mountedRef.current || epoch !== api.getSwitchEpoch() || isStaleOrAbortedResult(res)) return false
       if (!res.ok) {
-        setErrorMsg(res.error.message)
-        flashToast(res.error.message)
-        return
+        const msg = resolveDrawerErrorMessage(res.error.message, kind, locale)
+        setErrorMsg(msg)
+        if (kind === 'label') setLabelError(msg)
+        flashToast(msg)
+        return false
       }
       const patchTicket = res.data?.ticket
       if (patchTicket && typeof patchTicket === 'object') {
@@ -270,8 +321,20 @@ export function MapTicketDetailDrawer({
       await sync.applyWriteRev(activeCwd)
       onTicketMutated?.()
       flashToast(okToast)
+      return true
+    } catch (err) {
+      if (!mountedRef.current || epoch !== api.getSwitchEpoch()) return false
+      const msg = resolveDrawerErrorMessage(err instanceof Error ? err.message : '', kind, locale)
+      setErrorMsg(msg)
+      if (kind === 'label') setLabelError(msg)
+      flashToast(msg)
+      return false
     } finally {
-      if (mountedRef.current) setPatching(false)
+      submitGuardRef.current.leave('patch')
+      if (mountedRef.current) {
+        setPatching(false)
+        setPendingPatchKind(null)
+      }
     }
   }
 
@@ -289,6 +352,7 @@ export function MapTicketDetailDrawer({
     void applyPatch(
       { addLabels: [targetLabel], ...(removeLabels.length > 0 ? { removeLabels } : {}) },
       locale === 'zh' ? `阶段已切换为 ${targetLabel}` : `Stage set to ${targetLabel}`,
+      'patch',
     )
   }
 
@@ -296,24 +360,30 @@ export function MapTicketDetailDrawer({
     void applyPatch(
       { addLabels: [triageLabel] },
       locale === 'zh' ? `状态标签已切换为 ${triageLabel}` : `Triage set to ${triageLabel}`,
+      'patch',
     )
   }
 
-  const handleAddCustomLabel = () => {
+  // 仅在服务端确认写入成功后清空标签输入框，避免请求失败导致草稿丢失。
+  const handleAddCustomLabel = async () => {
     const clean = newLabelInput.trim()
-    if (!clean) return
-    setNewLabelInput('')
-    void applyPatch(
+    if (!clean || archived || patching) return
+    const ok = await applyPatch(
       { addLabels: [clean] },
       locale === 'zh' ? `已添加标签：${clean}` : `Added label: ${clean}`,
+      'label',
     )
+    if (ok && mountedRef.current) {
+      setNewLabelInput('')
+    }
   }
 
   const handleSubmitComment = async () => {
     const clean = commentDraft.trim()
-    if (!clean || submitting) return
+    if (!clean || !submitGuardRef.current.tryEnter('comment')) return
     setSubmitting(true)
     setErrorMsg('')
+    setCommentError('')
     const epoch = api.getSwitchEpoch()
     try {
       const res = await api.call(
@@ -323,8 +393,10 @@ export function MapTicketDetailDrawer({
       )
       if (!mountedRef.current || epoch !== api.getSwitchEpoch() || isStaleOrAbortedResult(res)) return
       if (!res.ok) {
-        setErrorMsg(res.error.message)
-        flashToast(res.error.message)
+        const msg = resolveDrawerErrorMessage(res.error.message, 'comment', locale)
+        setErrorMsg(msg)
+        setCommentError(msg)
+        flashToast(msg)
         return
       }
       const next = normalizeDrawerComments(res.data?.comments)
@@ -337,7 +409,14 @@ export function MapTicketDetailDrawer({
       flashToast(tr('panel.submitted'))
       void sync.applyWriteRev(activeCwd)
       onTicketMutated?.()
+    } catch (err) {
+      if (!mountedRef.current || epoch !== api.getSwitchEpoch()) return
+      const msg = resolveDrawerErrorMessage(err instanceof Error ? err.message : '', 'comment', locale)
+      setErrorMsg(msg)
+      setCommentError(msg)
+      flashToast(msg)
     } finally {
+      submitGuardRef.current.leave('comment')
       if (mountedRef.current) setSubmitting(false)
     }
   }
@@ -373,14 +452,18 @@ export function MapTicketDetailDrawer({
               className="ms-btn"
               data-testid="map-v2-detail-toggle-state-btn"
               disabled={patching}
+              aria-busy={patching && pendingPatchKind === 'patch' ? 'true' : undefined}
               onClick={() => void applyPatch(
                 isClosed ? { status: 'open' } : { close: true },
                 isClosed
                   ? (locale === 'zh' ? `已重开 #${ticketKey}` : `Reopened #${ticketKey}`)
                   : (locale === 'zh' ? `已关闭 #${ticketKey}` : `Closed #${ticketKey}`),
+                'patch',
               )}
             >
-              {isClosed ? tr('detail.reopenBtn') : tr('detail.closeBtn')}
+              {patching && pendingPatchKind === 'patch'
+                ? (locale === 'zh' ? '处理中…' : 'Saving…')
+                : (isClosed ? tr('detail.reopenBtn') : tr('detail.closeBtn'))}
             </button>
           )}
           {urlText && (
@@ -399,7 +482,7 @@ export function MapTicketDetailDrawer({
         </>
       }
     >
-      <h3 className="ms-detail-title" data-testid="map-v2-detail-title">
+      <h3 ref={titleRef} tabIndex={-1} className="ms-detail-title" data-testid="map-v2-detail-title">
         {titleText}
       </h3>
 
@@ -563,31 +646,46 @@ export function MapTicketDetailDrawer({
           )}
 
           {!archived && (
-            <form
-              className="ms-detail-add-label-form"
-              onSubmit={(e) => {
-                e.preventDefault()
-                handleAddCustomLabel()
-              }}
-            >
-              <input
-                type="text"
-                className="ms-path-input"
-                data-testid="map-v2-detail-add-label-input"
-                value={newLabelInput}
-                onChange={(e) => setNewLabelInput(e.target.value)}
-                placeholder={tr('detail.addLabelPlaceholder')}
-              />
-              <button
-                type="button"
-                className="ms-btn"
-                data-testid="map-v2-detail-add-label-btn"
-                disabled={patching || !newLabelInput.trim()}
-                onClick={handleAddCustomLabel}
+            <>
+              <form
+                className="ms-detail-add-label-form"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  void handleAddCustomLabel()
+                }}
               >
-                + {tr('detail.addLabelBtn')}
-              </button>
-            </form>
+                <input
+                  type="text"
+                  className="ms-path-input"
+                  data-testid="map-v2-detail-add-label-input"
+                  value={newLabelInput}
+                  readOnly={patching}
+                  aria-invalid={labelError ? 'true' : undefined}
+                  onChange={(e) => {
+                    setNewLabelInput(e.target.value)
+                    if (labelError) setLabelError('')
+                  }}
+                  placeholder={tr('detail.addLabelPlaceholder')}
+                />
+                <button
+                  type="button"
+                  className="ms-btn"
+                  data-testid="map-v2-detail-add-label-btn"
+                  disabled={patching || !newLabelInput.trim()}
+                  aria-busy={patching && pendingPatchKind === 'label' ? 'true' : undefined}
+                  onClick={() => void handleAddCustomLabel()}
+                >
+                  {patching && pendingPatchKind === 'label'
+                    ? (locale === 'zh' ? '添加中…' : 'Adding…')
+                    : `+ ${tr('detail.addLabelBtn')}`}
+                </button>
+              </form>
+              {labelError && (
+                <p className="ms-detail-inline-error" data-testid="map-v2-detail-label-error" role="alert">
+                  {labelError}
+                </p>
+              )}
+            </>
           )}
         </div>
       )}
@@ -628,21 +726,32 @@ export function MapTicketDetailDrawer({
             data-testid="map-v2-detail-comment-input"
             rows={2}
             value={commentDraft}
-            onChange={(e) => setCommentDraft(e.target.value)}
+            readOnly={submitting}
+            aria-invalid={commentError ? 'true' : undefined}
+            onChange={(e) => {
+              setCommentDraft(e.target.value)
+              if (commentError) setCommentError('')
+            }}
             onKeyDown={(e) => {
-              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !e.nativeEvent?.isComposing) {
                 e.preventDefault()
                 void handleSubmitComment()
               }
             }}
             placeholder={tr('detail.cmtPlaceholder')}
           />
+          {commentError && (
+            <p className="ms-detail-inline-error" data-testid="map-v2-detail-comment-error" role="alert">
+              {commentError}
+            </p>
+          )}
           <div className="ms-comment-form-actions">
             <button
               type="submit"
               className="ms-btn is-primary"
               data-testid="map-v2-detail-comment-submit"
               disabled={submitting || !commentDraft.trim()}
+              aria-busy={submitting ? 'true' : undefined}
             >
               {submitting ? tr('detail.cmtSending') : tr('detail.cmtSend')}
             </button>

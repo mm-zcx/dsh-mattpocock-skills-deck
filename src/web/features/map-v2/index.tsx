@@ -32,6 +32,7 @@ import {
   isClosedContainerState,
   partitionContainersByArchiveState,
   readDraftContainerKey,
+  resolveCardFocusFallbackSelector,
   resolveSelectedContainerId,
   rowUrlOf,
   scopeForContainer,
@@ -144,6 +145,8 @@ export function MapV2Feature({
   const rootRef = React.useRef<HTMLElement | null>(null)
   const savedScrollTopRef = React.useRef<number>(0)
   const prevDetailOpenRef = React.useRef<boolean>(false)
+  const lastTriggerRef = React.useRef<HTMLElement | null>(null)
+  const lastTriggerSelectorRef = React.useRef<string>('')
 
   const containers = React.useMemo(() => extractContainersFromBucket(bucket), [bucket])
   const partitioned = React.useMemo(
@@ -204,11 +207,17 @@ export function MapV2Feature({
     return root.closest('.ms-main') as HTMLElement | null
   }, [])
 
-  const captureWallScroll = React.useCallback(() => {
+  const captureWallScroll = React.useCallback((fallbackSelector?: string) => {
     const mainEl = getMainScrollContainer()
     if (mainEl && typeof mainEl.scrollTop === 'number') {
       savedScrollTopRef.current = mainEl.scrollTop
     }
+    if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+      lastTriggerRef.current = document.activeElement
+    } else {
+      lastTriggerRef.current = null
+    }
+    lastTriggerSelectorRef.current = fallbackSelector || ''
   }, [getMainScrollContainer])
 
   React.useEffect(() => {
@@ -218,6 +227,20 @@ export function MapV2Feature({
       if (mainEl) mainEl.scrollTop = 0
     } else if (!isOpen && prevDetailOpenRef.current) {
       if (mainEl) mainEl.scrollTop = savedScrollTopRef.current
+      // 关闭抽屉时优先将焦点还给原触发按钮；若卡片因刷新重排已卸载则按选择器兜底恢复。
+      const triggerEl = lastTriggerRef.current
+      const fallbackSelector = lastTriggerSelectorRef.current
+      let targetEl: HTMLElement | null = null
+      if (triggerEl && triggerEl.isConnected) {
+        targetEl = triggerEl
+      } else if (fallbackSelector && rootRef.current && typeof rootRef.current.querySelector === 'function') {
+        targetEl = rootRef.current.querySelector(fallbackSelector) as HTMLElement | null
+      }
+      if (targetEl && typeof targetEl.focus === 'function') {
+        targetEl.focus({ preventScroll: true })
+      }
+      lastTriggerRef.current = null
+      lastTriggerSelectorRef.current = ''
     }
     prevDetailOpenRef.current = isOpen
   }, [activeDetail, getMainScrollContainer])
@@ -374,7 +397,7 @@ export function MapV2Feature({
     })
     const key = facts.rowKey || (facts.number !== null ? String(facts.number) : '')
     if (!key) return
-    captureWallScroll()
+    captureWallScroll(resolveCardFocusFallbackSelector(key, false))
     setDrawerTarget({
       cwd: activeCwd,
       ticketKey: key,
@@ -506,6 +529,10 @@ export function MapV2Feature({
     setRefreshNonce((n) => n + 1)
   }, [])
 
+  const handleCloseDrawer = React.useCallback(() => {
+    setDrawerTarget(null)
+  }, [])
+
   const isSnapshotLoading = bucket?.syncState === 'loading'
   const isRefreshing = Boolean(isSnapshotLoading || activeFetchState?.liveSyncing)
   const isSelectedArchived = Boolean(
@@ -549,11 +576,15 @@ export function MapV2Feature({
           </div>
         ) : visibleContainers.length === 0 ? (
           archiveMode === 'active' ? (
-            <div className="ms-empty-state ms-map-empty-active" data-testid="map-v2-empty-active">
+            <div className="ms-empty-state ms-map-empty-active" data-testid="map-v2-empty-active" role="status">
               <p className="ms-muted-text ms-map-empty-text">
                 {locale === 'zh'
-                  ? '当前工作区暂无进行中的探索地图或规格容器。'
-                  : 'No active exploration maps or spec containers in this workspace.'}
+                  ? (partitioned.archived.length > 0
+                      ? `当前工作区暂无进行中的探索地图或规格容器，但有 ${partitioned.archived.length} 个已完成归档的容器可供查阅。`
+                      : '当前工作区暂无进行中的探索地图或规格容器。')
+                  : (partitioned.archived.length > 0
+                      ? `No active maps or specs right now. ${partitioned.archived.length} archived container(s) are available.`
+                      : 'No active exploration maps or spec containers in this workspace.')}
               </p>
               {partitioned.archived.length > 0 && (
                 <div className="ms-map-empty-action">
@@ -571,17 +602,21 @@ export function MapV2Feature({
               )}
             </div>
           ) : (
-            <div className="ms-empty-state ms-map-empty-archived" data-testid="map-v2-empty-archived">
+            <div className="ms-empty-state ms-map-empty-archived" data-testid="map-v2-empty-archived" role="status">
               <p className="ms-muted-text ms-map-empty-text">
                 {locale === 'zh'
-                  ? '当前工作区暂无已完成归档的探索地图或规格容器。'
-                  : 'No archived exploration maps or spec containers in this workspace yet.'}
+                  ? (partitioned.active.length > 0
+                      ? `当前工作区暂无已完成归档的容器，当前仍有 ${partitioned.active.length} 个进行中的地图或规格容器。`
+                      : '当前工作区暂无已完成归档的探索地图或规格容器。')
+                  : (partitioned.active.length > 0
+                      ? `No archived containers yet. ${partitioned.active.length} active container(s) are in progress.`
+                      : 'No archived exploration maps or spec containers in this workspace yet.')}
               </p>
               {partitioned.active.length > 0 && (
                 <div className="ms-map-empty-action">
                   <button
                     type="button"
-                    className="ms-btn"
+                    className="ms-btn is-primary"
                     data-testid="map-v2-goto-active-btn"
                     onClick={() => handleChangeArchiveMode('active')}
                   >
@@ -611,7 +646,7 @@ export function MapV2Feature({
                 archived={isSelectedArchived}
                 onRetry={handleRetry}
                 onOpenContainerArchive={() => {
-                  captureWallScroll()
+                  captureWallScroll(resolveCardFocusFallbackSelector(selectedContainer.key, true))
                   setDrawerTarget({
                     cwd: activeCwd,
                     ticketKey: selectedContainer.key,
@@ -672,7 +707,7 @@ export function MapV2Feature({
           promptText={activeDetail.promptText}
           actionLabel={activeDetail.actionLabel}
           actionDisabled={activeDetail.actionDisabled}
-          onClose={() => setDrawerTarget(null)}
+          onClose={handleCloseDrawer}
           onTicketMutated={handleTicketMutated}
           onDeliverPrompt={deliverPrompt}
           flashToast={flashToast}

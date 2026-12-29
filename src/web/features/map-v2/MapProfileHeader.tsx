@@ -132,6 +132,7 @@ export function MapProfileHeader({
       <h2
         className="ms-pixel-card-title ms-map-header-title"
         data-testid="map-v2-profile-title"
+        title={profile.title || badgeText}
       >
         {profile.title || badgeText}
       </h2>
@@ -175,15 +176,28 @@ export function MapProfileHeader({
           data-feed-source={feedSource}
           data-live-syncing={liveSyncing ? '1' : '0'}
         >
-          <span className="ms-pixel-num">{tr('map.progressCap')}</span>
-          <div className="ms-map-progress-track" data-testid="map-v2-progress-track">
+          <span className="ms-pixel-num ms-map-progress-label">{tr('map.progressCap')}</span>
+          <div
+            className="ms-map-progress-track"
+            data-testid="map-v2-progress-track"
+            role="progressbar"
+            aria-label={tr('map.progressCap')}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={profile.progressPercent}
+          >
             <div
               className="ms-map-progress-fill"
               data-testid="map-v2-progress-fill"
               style={{ width: `${profile.progressPercent}%` }}
             />
           </div>
-          <span className="ms-pixel-num" data-testid="map-v2-progress-percent">
+          {counts.total > 0 && (
+            <span className="ms-pixel-num ms-map-progress-ratio" data-testid="map-v2-progress-ratio">
+              {`${counts.closed}/${counts.total}`}
+            </span>
+          )}
+          <span className="ms-pixel-num ms-map-progress-percent" data-testid="map-v2-progress-percent">
             {`${profile.progressPercent}%`}
           </span>
         </div>

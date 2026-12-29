@@ -54,7 +54,7 @@ export function cardPropsOf(
     bugCorner: facts.bug,
     pickCorner: facts.pickCorner,
     blockedBy: facts.blockedBy ? { no: facts.blockedBy.no, title: facts.blockedBy.title, cardId: facts.blockedBy.cardId } : null,
-    blocksChip: facts.blocks ? { no: facts.blocks.no, title: facts.blocks.title } : null,
+    blocksChip: facts.blocks ? { no: facts.blocks.no, title: facts.blocks.title, cardId: facts.blocks.cardId ?? null } : null,
     cardId: facts.cardId,
     colorOf: colorOf || null,
     onMain: bind(facts, h.onMain),

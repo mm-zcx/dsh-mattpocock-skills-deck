@@ -18,27 +18,55 @@ export interface TicketCardWallProps {
   readonly tr: TranslateFn
 }
 
+const HIGHLIGHT_DURATION_MS = 2200
+
 export function TicketCardWall({ model, locale, tr }: TicketCardWallProps) {
   const [litCardId, setLitCardId] = React.useState<string | null>(null)
+  const [liveNotice, setLiveNotice] = React.useState('')
+  const highlightTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const orderedFacts: TicketCardFacts[] = React.useMemo(
     () => model.board.open.concat(model.board.closed),
     [model.board.open, model.board.closed],
   )
 
-  const handleFocusBlocker = React.useCallback((blockerCardId: string | null) => {
-    if (!blockerCardId) return
-    setLitCardId((prev) => {
-      const next = prev === blockerCardId ? null : blockerCardId
-      if (next && typeof document !== 'undefined' && typeof document.getElementById === 'function') {
-        const target = document.getElementById(next)
-        if (target && typeof target.scrollIntoView === 'function') {
+  React.useEffect(() => () => {
+    if (highlightTimerRef.current !== null) {
+      clearTimeout(highlightTimerRef.current)
+      highlightTimerRef.current = null
+    }
+  }, [])
+
+  // 点击依赖/阻塞芯片后在事件回调内完成定位与焦点转移，避免在状态更新器中触发副作用。
+  const handleFocusTargetCard = React.useCallback((targetCardId: string | null, targetLabel?: string) => {
+    if (!targetCardId) return
+    if (highlightTimerRef.current !== null) {
+      clearTimeout(highlightTimerRef.current)
+      highlightTimerRef.current = null
+    }
+    setLitCardId(targetCardId)
+    const labelText = (targetLabel || '').trim()
+    setLiveNotice(
+      labelText
+        ? (locale === 'zh' ? `已定位到工单 ${labelText}` : `Focused ticket ${labelText}`)
+        : (locale === 'zh' ? '已定位到关联工单卡片' : 'Focused linked ticket card'),
+    )
+    if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
+      const target = document.getElementById(targetCardId)
+      if (target) {
+        if (typeof target.scrollIntoView === 'function') {
           target.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
         }
+        if (typeof (target as HTMLElement).focus === 'function') {
+          (target as HTMLElement).focus({ preventScroll: true })
+        }
       }
-      return next
-    })
-  }, [])
+    }
+    highlightTimerRef.current = setTimeout(() => {
+      setLitCardId((prev) => (prev === targetCardId ? null : prev))
+      highlightTimerRef.current = null
+    }, HIGHLIGHT_DURATION_MS)
+  }, [locale])
 
   if (model.feed.empty || model.cards.sequence.length === 0) {
     return (
@@ -56,6 +84,9 @@ export function TicketCardWall({ model, locale, tr }: TicketCardWallProps) {
       data-testid="map-v2-wall"
       data-card-count={String(model.cards.sequence.length)}
     >
+      <span className="ms-sr-only" role="status" aria-live="polite" data-testid="map-v2-wall-live-notice">
+        {liveNotice}
+      </span>
       {model.cards.sequence.map((card, idx) => {
         const facts = orderedFacts[idx]
         if (!facts) return null
@@ -68,7 +99,7 @@ export function TicketCardWall({ model, locale, tr }: TicketCardWallProps) {
             locale={locale}
             tr={tr}
             lit={Boolean(card.cardId && litCardId === card.cardId)}
-            onFocusBlocker={handleFocusBlocker}
+            onFocusBlocker={handleFocusTargetCard}
           />
         )
       })}

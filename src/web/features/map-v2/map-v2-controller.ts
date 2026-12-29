@@ -537,3 +537,80 @@ export function buildContainerPromptPayload(params: {
     title,
   }
 }
+
+export type DrawerMutationKind = 'load' | 'patch' | 'comment' | 'label'
+
+export interface DrawerSubmitGuard {
+  /** 尝试同步占锁；若同一类写操作正在执行则返回 false，避免快速连点重复提交。 */
+  tryEnter(actionKey: string): boolean
+  /** 在异步请求结束的 finally 分支中释放对应锁。 */
+  leave(actionKey: string): void
+  /** 查询某一类操作是否仍在提交中。 */
+  isBusy(actionKey: string): boolean
+  /** 在切换工单或卸载抽屉时清空全部残留状态。 */
+  reset(): void
+}
+
+/** 创建抽屉写操作同步防重锁，阻断 React 状态提交前发生的同帧双击重复发包。 */
+export function createDrawerSubmitGuard(): DrawerSubmitGuard {
+  const inflight = new Set<string>()
+  return {
+    tryEnter(actionKey: string): boolean {
+      if (inflight.has(actionKey)) return false
+      inflight.add(actionKey)
+      return true
+    },
+    leave(actionKey: string): void {
+      inflight.delete(actionKey)
+    },
+    isBusy(actionKey: string): boolean {
+      return inflight.has(actionKey)
+    },
+    reset(): void {
+      inflight.clear()
+    },
+  }
+}
+
+/** 为抽屉内加载、编辑、标签与评论失败生成用户可读的平实提示，避免空白错误反馈。 */
+export function resolveDrawerErrorMessage(
+  rawMessage: unknown,
+  kind: DrawerMutationKind,
+  locale: 'zh' | 'en',
+): string {
+  const clean = typeof rawMessage === 'string' ? rawMessage.trim() : ''
+  if (clean) return clean
+  if (locale === 'zh') {
+    if (kind === 'comment') return '评论发送失败，已保留你的草稿，请稍后重试。'
+    if (kind === 'label') return '标签保存失败，已保留输入内容，请稍后重试。'
+    if (kind === 'patch') return '操作未能保存，请检查状态后重试。'
+    return '详情加载失败，请稍后重试。'
+  }
+  if (kind === 'comment') return 'Failed to post comment. Your draft is preserved; please try again.'
+  if (kind === 'label') return 'Failed to save label. Your input is preserved; please try again.'
+  if (kind === 'patch') return 'Failed to save changes. Please retry.'
+  return 'Failed to load ticket details. Please retry.'
+}
+
+/** 判断键盘事件是否应关闭详情抽屉；输入法组合态、已消费事件或带修饰键的按键一律忽略。 */
+export function shouldCloseDrawerOnKey(eventLike: {
+  readonly key?: string
+  readonly defaultPrevented?: boolean
+  readonly isComposing?: boolean
+  readonly ctrlKey?: boolean
+  readonly metaKey?: boolean
+  readonly altKey?: boolean
+}): boolean {
+  if (!eventLike || eventLike.key !== 'Escape') return false
+  if (eventLike.defaultPrevented || eventLike.isComposing) return false
+  if (eventLike.ctrlKey || eventLike.metaKey || eventLike.altKey) return false
+  return true
+}
+
+/** 计算关闭详情抽屉后用于兜底恢复焦点的触发按钮选择器。 */
+export function resolveCardFocusFallbackSelector(ticketKey: string, isContainerSelf: boolean): string {
+  if (isContainerSelf) return '[data-testid="map-v2-container-archive-btn"]'
+  const clean = String(ticketKey || '').trim()
+  if (!clean) return '[data-testid="map-v2-selector"]'
+  return `[data-testid="map-v2-card-open-${clean}"]`
+}
