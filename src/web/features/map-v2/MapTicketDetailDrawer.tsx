@@ -497,7 +497,7 @@ export function MapTicketDetailDrawer({
           <span className="ms-pixel-num">{tr('detail.blockedPrefix')}</span>
           {blockedByList.map((b) => (
             <span key={b.key} className={`ms-pixel-chip ${b.state === 'closed' ? '' : 'is-blocked'}`}>
-              #{b.key}{b.title ? ` ${b.title}` : ''}{b.state ? ` (${b.state})` : ''}
+              #{b.key}{b.title ? ` ${b.title}` : ''}{b.state ? ` (${b.state === 'closed' ? tr('card.closedSeal') : tr('card.openState')})` : ''}
             </span>
           ))}
         </div>

@@ -336,7 +336,7 @@ export function CreateTicketForm({
           <select className="ms-ws-select" data-testid="create-parent-select" aria-label={locale === 'zh' ? '所属父容器' : 'Parent container'} value={parentKey} disabled={submitting} onChange={(e) => setParentKey(e.target.value)}>
             <option value="">{locale === 'zh' ? '不挂靠父容器（独立票）' : 'No parent container'}</option>
             {containers.map((c) => (
-              <option key={`${c.effortId}:${c.key}`} value={c.key}>#{c.key} {c.title} ({c.kind})</option>
+              <option key={`${c.effortId}:${c.key}`} value={c.key}>#{c.key} {c.title} ({c.kind === 'map' ? tr('type.map') : tr('type.spec')})</option>
             ))}
           </select>
         )}

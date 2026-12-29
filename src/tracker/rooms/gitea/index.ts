@@ -102,13 +102,33 @@ function readTeaHostEnv(): { host: string; hostPort: string } | null {
   return extractHostFromUrl(trimmed) || extractHostFromUrl(`https://${trimmed}`)
 }
 
-async function readWorkspaceFile(fs: MarkerFs, cwd: string, rel: string): Promise<string | null> {
+type MarkerReadResult =
+  | { readonly kind: 'ok'; readonly text: string }
+  | { readonly kind: 'missing' }
+  | { readonly kind: 'error' }
+
+/** 区分文件不存在（正常探测缺席）与权限/IO 等真实读错，避免无仓库标记时刷出噪音告警。 */
+function isFileMissingError(err: unknown): boolean {
+  if (err && typeof err === 'object') {
+    const bag = err as { code?: unknown; cause?: { code?: unknown }; message?: unknown }
+    const code = typeof bag.code === 'string' ? bag.code : ''
+    const causeCode = bag.cause && typeof bag.cause.code === 'string' ? bag.cause.code : ''
+    if (code === 'ENOENT' || code === 'FS_NOT_FOUND' || causeCode === 'ENOENT' || causeCode === 'FS_NOT_FOUND') {
+      return true
+    }
+    const msg = typeof bag.message === 'string' ? bag.message : ''
+    return /\bENOENT\b|\bFS_NOT_FOUND\b/i.test(msg)
+  }
+  return typeof err === 'string' && /\bENOENT\b|\bFS_NOT_FOUND\b/i.test(err)
+}
+
+async function readWorkspaceFile(fs: MarkerFs, cwd: string, rel: string): Promise<MarkerReadResult> {
   try {
     const target = await fs.resolve(rel, { cwd })
     const text = await fs.readText(target)
-    return typeof text === 'string' ? text : null
-  } catch {
-    return null
+    return typeof text === 'string' ? { kind: 'ok', text } : { kind: 'missing' }
+  } catch (err) {
+    return isFileMissingError(err) ? { kind: 'missing' } : { kind: 'error' }
   }
 }
 
@@ -194,17 +214,17 @@ export async function matches(
       emitReadDegraded(ctx, 'matches', 'matches:fs-unavailable', Date.now() - startedAt)
     } else {
       const doc = await readWorkspaceFile(fs, cwd, 'docs/agents/issue-tracker.md')
-      if (doc === null) {
+      if (doc.kind === 'error') {
         emitReadDegraded(ctx, 'matches', 'matches:tracker-doc', Date.now() - startedAt)
-      } else {
-        const parsed = parseIssueTracker(normalizeTrackerText(doc))
+      } else if (doc.kind === 'ok') {
+        const parsed = parseIssueTracker(normalizeTrackerText(doc.text))
         if (parsed && parsed.confidence === 'high' && parsed.explicitBackendId === 'gitea') return true
       }
 
       const cfg = await readWorkspaceFile(fs, cwd, '.git/config')
-      if (cfg === null) {
+      if (cfg.kind === 'error') {
         emitReadDegraded(ctx, 'matches', 'matches:git-config', Date.now() - startedAt)
-      } else if (await matchRemoteUrls(remoteUrlsOfGitConfig(cfg), cwd, ctx, startedAt)) {
+      } else if (cfg.kind === 'ok' && (await matchRemoteUrls(remoteUrlsOfGitConfig(cfg.text), cwd, ctx, startedAt))) {
         return true
       }
     }

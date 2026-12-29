@@ -90,7 +90,6 @@ export function PrefsPopover({
         className="ms-prefs-popover"
         role="dialog"
         aria-labelledby="ms-prefs-popover-title"
-        aria-label={tr(locale, 'shell.prefsTitle')}
         hidden={!open}
         aria-hidden={!open}
         data-testid="prefs-popover"

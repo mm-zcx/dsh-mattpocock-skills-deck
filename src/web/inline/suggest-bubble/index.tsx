@@ -120,7 +120,11 @@ function SuggestView({ app }: { app: App }) {
       })
       setStatus(`已发送：「${item.intro}」`)
     } catch {
-      setStatus('当前视图不支持直接发送，可点击「附为上下文」或复制。')
+      setStatus(
+        canContext
+          ? '当前视图不支持直接发送，可点击「附为上下文」或手动选中上方提示词复制。'
+          : '当前视图不支持直接发送，请手动选中上方提示词复制。',
+      )
     } finally {
       busyRef.current = false
       setBusyAction(null)

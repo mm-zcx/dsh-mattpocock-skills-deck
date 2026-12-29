@@ -10,6 +10,7 @@ import { DetailShell } from '../../shared/DetailShell.js'
 import { SafeMarkdown } from '../../shared/safe-markdown.js'
 import type { DeliverPromptOptions } from '../../shell/feature-props.js'
 import type { RenderPromptFn, TranslateFn } from '../../shell/i18n.js'
+import { isEditableElement, isImeComposingKeyEvent } from '../../shell/shell-parts.js'
 import type { PromptDeliveryOutcome, SidecarHostBridge } from '../../shell/sidecar-host.js'
 import type { SyncController } from '../../state/sync-controller.js'
 import { useUnsavedBeforeUnload } from './board-drafts.js'
@@ -80,10 +81,8 @@ export function TicketDetail({
   React.useEffect(() => {
     if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.isComposing) return
-      const target = e.target as HTMLElement | null
-      const tag = target && typeof target.tagName === 'string' ? target.tagName.toUpperCase() : ''
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+      if (e.key !== 'Escape' || isImeComposingKeyEvent(e)) return
+      if (isEditableElement(e.target)) return
       e.preventDefault()
       handleBack()
     }
@@ -243,7 +242,7 @@ export function TicketDetail({
           <span className="ms-pixel-num">{tr('detail.blockedPrefix')}</span>
           {item.blockedBy.map((b) => (
             <span key={b.key} className={`ms-pixel-chip ${b.state === 'closed' ? '' : 'is-blocked'}`}>
-              #{b.key}{b.title ? ` ${b.title}` : ''}{b.state ? ` (${b.state})` : ''}
+              #{b.key}{b.title ? ` ${b.title}` : ''}{b.state ? ` (${b.state === 'closed' ? tr('card.closedSeal') : tr('card.openState')})` : ''}
             </span>
           ))}
         </div>

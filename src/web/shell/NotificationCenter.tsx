@@ -161,7 +161,6 @@ export function NotificationCenter({
         className="ms-notif-popover"
         role="dialog"
         aria-labelledby="ms-notif-popover-title"
-        aria-label={locale === 'zh' ? '状态与通知中心' : 'Status & notifications'}
         hidden={!open}
         aria-hidden={!open}
         data-testid="notif-popover"

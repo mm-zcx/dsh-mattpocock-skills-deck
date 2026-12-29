@@ -6,6 +6,7 @@ import * as React from 'react'
 
 import type { LocaleCode } from '../../inline/shared-prefs.js'
 import type { TranslateFn } from '../../shell/i18n.js'
+import { isImeComposingKeyEvent } from '../../shell/shell-parts.js'
 import type {
   QuickFilterKind,
   TicketFilterState,
@@ -160,7 +161,7 @@ export function BoardFilters({
               value={draft.searchQuery}
               onChange={(e) => onUpdateDraft({ searchQuery: e.target.value })}
               onKeyDown={(e) => {
-                if (e.key === 'Escape' && draft.searchQuery) {
+                if (e.key === 'Escape' && !isImeComposingKeyEvent(e) && draft.searchQuery) {
                   e.preventDefault()
                   onUpdateDraft({ searchQuery: '' })
                 }

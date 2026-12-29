@@ -28,7 +28,7 @@ import type { SyncController } from '../state/sync-controller.js'
 import type { DeliverPromptOptions, FeatureTabProps } from './feature-props.js'
 import { renderPrompt, tr } from './i18n.js'
 import { executePromptDelivery } from './prompt-delivery.js'
-import { StatusCapsule, TabErrorBoundary, isEditableElement } from './shell-parts.js'
+import { StatusCapsule, TabErrorBoundary, isEditableElement, isImeComposingKeyEvent } from './shell-parts.js'
 import { ShellTopbar } from './ShellTopbar.js'
 import type { PromptDeliveryOutcome, SidecarHostBridge } from './sidecar-host.js'
 import {
@@ -115,7 +115,7 @@ export function AppShell({
       closeActivePopover(false)
     }
     const handleDocKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape' && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.shiftKey) {
+      if (ev.key === 'Escape' && !isImeComposingKeyEvent(ev) && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.shiftKey) {
         ev.preventDefault()
         ev.stopPropagation()
         closeActivePopover(true)
@@ -239,7 +239,7 @@ export function AppShell({
 
   const handleRootKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if ((e.ctrlKey || e.metaKey || e.altKey) && !isEditableElement(e.target)) return
-    if (activePopover !== 'none' && e.key === 'Escape' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+    if (activePopover !== 'none' && e.key === 'Escape' && !isImeComposingKeyEvent(e) && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
       e.preventDefault()
       e.stopPropagation()
       closeActivePopover(true)
@@ -332,7 +332,7 @@ export function AppShell({
 
       {showPathEditor && (
         <form className="ms-pathbar" onSubmit={(e) => void handleSubmitManualPath(e)}>
-          <input className="ms-path-input" value={manualPath} onChange={(e) => setManualPath(e.target.value)} placeholder={locale === 'zh' ? '输入工作区绝对路径…' : 'Enter workspace absolute path…'} />
+          <input className="ms-path-input" aria-label={locale === 'zh' ? '输入工作区绝对路径' : 'Enter workspace absolute path'} value={manualPath} onChange={(e) => setManualPath(e.target.value)} placeholder={locale === 'zh' ? '输入工作区绝对路径…' : 'Enter workspace absolute path…'} />
           <button type="submit" className="ms-btn is-active">{tr(locale, 'switch.confirm')}</button>
         </form>
       )}
@@ -369,7 +369,7 @@ export function AppShell({
       {paneBarPos === 'bottom' && activeCwd && renderCapsule('bottom')}
 
       {toast && (
-        <div className="ms-toast" role="status" aria-live="polite" data-testid="shell-toast">
+        <div className="ms-toast" role="status" aria-live="polite" aria-atomic="true" data-testid="shell-toast">
           <span className="ms-toast-text">{toast}</span>
           <button
             type="button"
