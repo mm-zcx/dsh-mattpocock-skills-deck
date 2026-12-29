@@ -178,7 +178,13 @@ export async function copyTextSafely(
   copyText: ((text: string) => Promise<boolean>) | undefined,
   text: string,
 ): Promise<boolean> {
-  if (copyText) return Boolean(await copyText(text))
+  if (copyText) {
+    try {
+      if (await copyText(text)) return true
+    } catch {
+      // 宿主桥接失败时继续尝试浏览器剪贴板兜底，避免点击复制毫无反馈。
+    }
+  }
   if (
     typeof navigator !== 'undefined'
     && navigator.clipboard

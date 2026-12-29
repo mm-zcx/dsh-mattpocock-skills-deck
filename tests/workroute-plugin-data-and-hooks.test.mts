@@ -404,5 +404,9 @@ test('5. UI 观察池小微调与工作区选择器盘符大小写匹配', () =>
   assert.ok(boardList.includes('style={{ borderColor }}'), 'BoardList 应保留内联 borderColor 以兼容既有单测断言')
 
   const appShell = fs.readFileSync(path.join(REPO_ROOT, 'src', 'web', 'shell', 'AppShell.tsx'), 'utf8')
-  assert.ok(appShell.includes('value={selectedWorkspaceValue}'), '工作区选择器应使用规范化匹配项的值避免 Windows 盘符大小写失配')
+  const shellTopbar = fs.readFileSync(path.join(REPO_ROOT, 'src', 'web', 'shell', 'ShellTopbar.tsx'), 'utf8')
+  assert.ok(
+    (appShell + '\n' + shellTopbar).includes('value={selectedWorkspaceValue}'),
+    '工作区选择器应使用规范化匹配项的值避免 Windows 盘符大小写失配',
+  )
 })
