@@ -56,6 +56,11 @@
   --ms-space-12: 12px;
   --ms-space-16: 16px;
 
+  /* 固定壳层各栏高度单一真源，避免跨容器断点切换时产生高度跳变 */
+  --ms-topbar-h: 36px;
+  --ms-tabbar-h: 32px;
+  --ms-panebar-h: 34px;
+
   --ms-radius-xs: 4px;
   --ms-radius-sm: 6px;
   --ms-radius-md: 8px;

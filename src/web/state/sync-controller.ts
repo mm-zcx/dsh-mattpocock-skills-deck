@@ -6,6 +6,11 @@ import type { WorkspaceSummaryItem } from '../../shared/api-contract/index.js'
 import { ATTENTION_HEARTBEAT_MS, SYNC_POLL_GRID_MS } from '../../shared/time-config/src/values.js'
 import { isStaleOrAbortedResult, type WebApiClient } from '../api/client.js'
 import type { SidecarHostBridge } from '../shell/sidecar-host.js'
+import { projectNameFromCwd } from '../shell/workspace-display.js'
+import {
+  ackNotificationsForActiveWorkspace,
+  refreshNotificationsForActiveWorkspace,
+} from './notification-sync.js'
 import {
   canonicalizeWorkspaceCwd,
   type WebClientStore,
@@ -21,13 +26,6 @@ import {
 } from './visibility.js'
 
 export { isPaneVisible, isWindowFocused, type VisibilityDocumentLike, type VisibilityWindowLike }
-
-function projectNameFromCwd(cwd: string): string | null {
-  const clean = String(cwd || '').trim().replace(/[\\/]+$/, '')
-  if (!clean) return null
-  const parts = clean.split(/[\\/]/)
-  return parts[parts.length - 1] || clean
-}
 
 function makeWindowId(): string {
   const g = typeof globalThis !== 'undefined' ? (globalThis as { crypto?: { randomUUID?: () => string } }) : undefined
@@ -64,6 +62,8 @@ export interface SyncController {
   refreshCurrent(force?: boolean): Promise<void>
   applyWriteRev(cwd?: string): Promise<void>
   pollOnce(): Promise<void>
+  refreshNotifications(): Promise<{ readonly ok: boolean; readonly error?: string }>
+  ackNotifications(req: { readonly ids?: string[]; readonly all?: boolean }): Promise<boolean>
   updatePref(key: string, value: string): Promise<boolean>
   addManualWorkspace(cwd: string): Promise<void>
 }
@@ -330,6 +330,8 @@ export function createSyncController(options: SyncControllerOptions): SyncContro
       await readFullWorkspace(targetCwd, epoch)
     },
     pollOnce,
+    refreshNotifications: () => refreshNotificationsForActiveWorkspace({ api, store, isStopped: () => stopped }),
+    ackNotifications: (req) => ackNotificationsForActiveWorkspace({ api, store, isStopped: () => stopped }, req),
     async updatePref(key, value) {
       pendingPrefs[key] = value
       store.applyPrefsEntries({ ...store.getState().view.prefsEntries, ...pendingPrefs })

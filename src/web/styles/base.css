@@ -48,17 +48,25 @@ body {
   container-name: ms-shell;
 }
 
-/* ── 顶栏（单行 5+1 瘦身结构） ────────────────────────────────────────── */
+/* ── 顶栏（单行紧凑结构，锁定高度零跳变） ────────────────────────────── */
 .ms-topbar {
+  position: relative;
   display: flex;
   align-items: center;
   flex-wrap: nowrap;
   gap: var(--ms-space-4);
-  padding: var(--ms-space-4) var(--ms-space-8);
+  height: var(--ms-topbar-h);
+  min-height: var(--ms-topbar-h);
+  padding: 0 var(--ms-space-8);
   border-bottom: 1px solid var(--ms-border);
   background: var(--ms-card);
   flex-shrink: 0;
   min-width: 0;
+  overflow: visible;
+}
+
+.ms-label-short {
+  display: none;
 }
 
 .ms-pathbar {
@@ -76,7 +84,7 @@ body {
 .ms-ws-select,
 .ms-path-input {
   flex: 1 1 0;
-  min-width: 84px;
+  min-width: 56px;
   height: 26px;
   padding: 0 var(--ms-space-8);
   border-radius: var(--ms-radius-sm);
@@ -85,6 +93,8 @@ body {
   color: var(--ms-fg);
   font-family: var(--ms-font-sans);
   font-size: var(--ms-text-sm);
+  overflow: hidden;
+  white-space: nowrap;
   text-overflow: ellipsis;
 }
 
@@ -264,20 +274,47 @@ body {
   background: var(--ms-danger-accent);
 }
 
-/* ── 顶栏快捷偏好浮层（常驻 DOM，hidden 精准控制显隐） ───────────────── */
-.ms-prefs-anchor {
+/* ── 顶栏快捷偏好与通知中心浮层（常驻 DOM，hidden 精准控制显隐） ──────── */
+.ms-prefs-anchor,
+.ms-notif-anchor {
   position: relative;
   display: inline-flex;
   align-items: center;
   flex-shrink: 0;
 }
 
-.ms-prefs-popover {
+.ms-notif-trigger {
+  position: relative;
+}
+
+.ms-notif-trigger.is-alert {
+  border-color: var(--ms-warning-border);
+  background: var(--ms-warning-bg);
+  color: var(--ms-warning-fg);
+}
+
+.ms-notif-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--ms-radius-pill);
+  background: var(--ms-spec-accent);
+  pointer-events: none;
+}
+
+.ms-notif-dot.is-alert {
+  background: var(--ms-danger-accent);
+}
+
+.ms-prefs-popover,
+.ms-notif-popover {
   position: absolute;
   top: calc(100% + var(--ms-space-4));
   right: 0;
-  z-index: 150;
-  min-width: 212px;
+  z-index: 160;
+  max-width: calc(100cqi - var(--ms-space-16));
   padding: var(--ms-space-8);
   border-radius: var(--ms-radius-md);
   border: 1px solid var(--ms-card-border);
@@ -289,8 +326,33 @@ body {
   gap: var(--ms-space-6);
 }
 
-.ms-prefs-popover[hidden] {
+.ms-prefs-popover {
+  min-width: 224px;
+}
+
+.ms-notif-popover {
+  width: min(312px, calc(100cqi - var(--ms-space-16)));
+  max-height: 420px;
+  overflow-y: auto;
+}
+
+.ms-prefs-popover[hidden],
+.ms-notif-popover[hidden] {
   display: none;
+}
+
+.ms-prefs-popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ms-space-6);
+}
+
+.ms-popover-close {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  font-size: var(--ms-text-md);
 }
 
 .ms-prefs-popover-title {
@@ -311,6 +373,14 @@ body {
   justify-content: space-between;
 }
 
+.ms-prefs-row-label {
+  color: var(--ms-secondary-fg);
+}
+
+.ms-prefs-row-val {
+  font-weight: 500;
+}
+
 .ms-prefs-popover-divider {
   height: 1px;
   background: var(--ms-border);
@@ -322,13 +392,196 @@ body {
   justify-content: flex-end;
 }
 
-/* ── Underline 页签栏（单行不换行） ──────────────────────────────────── */
-.ms-tabbar {
+.ms-notif-status {
+  padding: var(--ms-space-8);
+  border-radius: var(--ms-radius-sm);
+  border: 1px solid var(--ms-border);
+  background: var(--ms-muted);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-4);
+}
+
+.ms-notif-status.is-ok {
+  border-color: var(--ms-success-border);
+  background: var(--ms-success-bg);
+  color: var(--ms-success-fg);
+}
+
+.ms-notif-status.is-info {
+  border-color: var(--ms-info-border);
+  background: var(--ms-info-bg);
+  color: var(--ms-info-fg);
+}
+
+.ms-notif-status.is-warning {
+  border-color: var(--ms-warning-border);
+  background: var(--ms-warning-bg);
+  color: var(--ms-warning-fg);
+}
+
+.ms-notif-status.is-danger {
+  border-color: var(--ms-danger-border);
+  background: var(--ms-danger-bg);
+  color: var(--ms-danger-fg);
+}
+
+.ms-notif-status-head {
   display: flex;
   align-items: center;
+  gap: var(--ms-space-6);
+  font-size: var(--ms-text-sm);
+}
+
+.ms-notif-status.is-ok .ms-sync-dot {
+  background: var(--ms-success-accent);
+}
+
+.ms-notif-status.is-info .ms-sync-dot {
+  background: var(--ms-info-accent);
+}
+
+.ms-notif-status.is-warning .ms-sync-dot {
+  background: var(--ms-warning-accent);
+}
+
+.ms-notif-status.is-danger .ms-sync-dot {
+  background: var(--ms-danger-accent);
+}
+
+.ms-notif-status-desc {
+  margin: 0;
+  font-size: var(--ms-text-xs);
+  line-height: 1.45;
+  color: var(--ms-fg);
+  word-break: break-word;
+}
+
+.ms-notif-status-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: var(--ms-space-2);
+}
+
+.ms-notif-history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-6);
+}
+
+.ms-notif-history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ms-space-4);
+}
+
+.ms-notif-section-title {
+  font-size: var(--ms-text-xs);
+  font-weight: 600;
+  color: var(--ms-muted-fg);
+}
+
+.ms-notif-history-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ms-space-2);
+}
+
+.ms-notif-history-actions .ms-btn {
+  height: 22px;
+  padding: 0 var(--ms-space-6);
+  font-size: var(--ms-text-xs);
+}
+
+.ms-notif-load-error {
+  padding: var(--ms-space-6) var(--ms-space-8);
+  border-radius: var(--ms-radius-xs);
+  border: 1px solid var(--ms-danger-border);
+  background: var(--ms-danger-bg);
+  color: var(--ms-danger-fg);
+  font-size: var(--ms-text-xs);
+  word-break: break-word;
+}
+
+.ms-notif-empty {
+  padding: var(--ms-space-10) var(--ms-space-8);
+  text-align: center;
+  font-size: var(--ms-text-xs);
+  color: var(--ms-muted-fg);
+  border-radius: var(--ms-radius-sm);
+  border: 1px dashed var(--ms-border);
+}
+
+.ms-notif-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-4);
+}
+
+.ms-notif-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--ms-space-6);
+  padding: var(--ms-space-6) var(--ms-space-8);
+  border-radius: var(--ms-radius-sm);
+  border: 1px solid var(--ms-border);
+  background: var(--ms-bg);
+}
+
+.ms-notif-item.is-unread {
+  border-color: var(--ms-spec-border);
+  background: var(--ms-spec-bg);
+}
+
+.ms-notif-item-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-2);
+}
+
+.ms-notif-item-text {
+  font-size: var(--ms-text-xs);
+  color: var(--ms-fg);
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.ms-notif-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ms-space-4);
+  font-size: var(--ms-text-xs);
+  color: var(--ms-muted-fg);
+}
+
+.ms-notif-kind-tag {
+  padding: 0 var(--ms-space-4);
+  border-radius: var(--ms-radius-xs);
+  background: var(--ms-muted);
+  color: var(--ms-secondary-fg);
+}
+
+.ms-notif-unread-tag {
+  color: var(--ms-spec-fg);
+  font-weight: 600;
+}
+
+/* ── Underline 页签栏（单行不换行，锁定高度零跳变） ──────────────────── */
+.ms-tabbar {
+  display: flex;
+  align-items: stretch;
   flex-wrap: nowrap;
   gap: var(--ms-space-2);
-  padding: var(--ms-space-4) var(--ms-space-8) 0;
+  height: var(--ms-tabbar-h);
+  min-height: var(--ms-tabbar-h);
+  padding: 0 var(--ms-space-8);
   border-bottom: 1px solid var(--ms-border);
   background: var(--ms-card);
   overflow-x: auto;
@@ -341,7 +594,9 @@ body {
 }
 
 .ms-tab {
-  padding: var(--ms-space-6) var(--ms-space-10);
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--ms-space-10);
   border: 1px solid transparent;
   border-bottom: 2px solid transparent;
   background: transparent;
@@ -373,10 +628,14 @@ body {
   background: var(--ms-bg);
 }
 
-/* ── 侧栏单行状态胶囊条 ──────────────────────────────────────────────── */
+/* ── 侧栏单行状态胶囊条（锁定高度零跳变） ────────────────────────────── */
 .ms-pane-bar {
+  display: flex;
+  align-items: center;
   flex-shrink: 0;
-  padding: var(--ms-space-4) var(--ms-space-8);
+  height: var(--ms-panebar-h);
+  min-height: var(--ms-panebar-h);
+  padding: 0 var(--ms-space-8);
   background: var(--ms-card);
   border-color: var(--ms-border);
 }
@@ -391,6 +650,7 @@ body {
 
 .ms-capsule-row {
   display: flex;
+  width: 100%;
   flex-wrap: nowrap;
   align-items: center;
   gap: var(--ms-space-4);
@@ -479,24 +739,49 @@ body {
   margin-top: var(--ms-space-8);
 }
 
-/* ── Toast（默认贴底，底栏开启时自动上移避让） ───────────────────────── */
+/* ── Toast（锚定壳层顶部避让区且默认穿透点击，绝不遮挡页签与底部输入框） ── */
 .ms-toast {
-  position: fixed;
-  right: var(--ms-space-10);
-  bottom: var(--ms-space-12);
+  position: absolute;
+  right: var(--ms-space-8);
+  top: calc(var(--ms-topbar-h) + var(--ms-tabbar-h) + var(--ms-space-6));
   z-index: 200;
-  max-width: calc(100% - 20px);
-  padding: var(--ms-space-6) var(--ms-space-10);
+  max-width: calc(100% - var(--ms-space-16));
+  display: inline-flex;
+  align-items: flex-start;
+  gap: var(--ms-space-6);
+  padding: var(--ms-space-6) var(--ms-space-8);
   border-radius: var(--ms-radius-md);
   border: 1px solid var(--ms-card-border);
   background: var(--ms-card);
   color: var(--ms-card-fg);
-  font-size: var(--ms-text-sm);
+  font-size: var(--ms-text-xs);
+  line-height: 1.4;
   box-shadow: var(--ms-shadow-md);
+  pointer-events: none;
 }
 
-.ms-shell-root[data-pane-bar-pos="bottom"] .ms-toast {
-  bottom: 40px;
+.ms-shell-root[data-pane-bar-pos="top"] .ms-toast {
+  top: calc(var(--ms-topbar-h) + var(--ms-tabbar-h) + var(--ms-panebar-h) + var(--ms-space-6));
+}
+
+.ms-toast-text {
+  word-break: break-word;
+}
+
+.ms-toast-close {
+  pointer-events: auto;
+  border: none;
+  background: transparent;
+  color: var(--ms-muted-fg);
+  cursor: pointer;
+  padding: 0 var(--ms-space-2);
+  font-size: var(--ms-text-sm);
+  line-height: 1.2;
+  flex-shrink: 0;
+}
+
+.ms-toast-close:hover {
+  color: var(--ms-fg);
 }
 
 /* ── 无障碍仅读屏隐藏原语 ────────────────────────────────────────────── */

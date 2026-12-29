@@ -27,16 +27,10 @@ import {
 import type { SyncController } from '../state/sync-controller.js'
 import type { DeliverPromptOptions, FeatureTabProps } from './feature-props.js'
 import { renderPrompt, tr } from './i18n.js'
-import {
-  StatusCapsule,
-  TabErrorBoundary,
-  isEditableElement,
-} from './shell-parts.js'
-import {
-  formatConversationPromptWithTitle,
-  type PromptDeliveryOutcome,
-  type SidecarHostBridge,
-} from './sidecar-host.js'
+import { executePromptDelivery } from './prompt-delivery.js'
+import { StatusCapsule, TabErrorBoundary, isEditableElement } from './shell-parts.js'
+import { ShellTopbar } from './ShellTopbar.js'
+import type { PromptDeliveryOutcome, SidecarHostBridge } from './sidecar-host.js'
 import {
   LazyBoardFeature,
   LazyChecksFeature,
@@ -61,6 +55,8 @@ export interface AppShellProps {
   readonly featureOverrides?: AppShellFeatureOverrides
 }
 
+type ActivePopoverKind = 'none' | 'prefs' | 'notif'
+
 export function AppShell({
   store,
   api,
@@ -79,27 +75,50 @@ export function AppShell({
   const [toast, setToast] = React.useState<string>('')
   const [showPathEditor, setShowPathEditor] = React.useState<boolean>(false)
   const [manualPath, setManualPath] = React.useState<string>('')
-  const [prefsOpen, setPrefsOpen] = React.useState<boolean>(false)
+  const [activePopover, setActivePopover] = React.useState<ActivePopoverKind>('none')
+  const [notifLoading, setNotifLoading] = React.useState<boolean>(false)
+  const [notifLoadError, setNotifLoadError] = React.useState<string | null>(null)
+
   const shellRootRef = React.useRef<HTMLDivElement | null>(null)
   const prefsAnchorRef = React.useRef<HTMLDivElement | null>(null)
+  const prefsTriggerRef = React.useRef<HTMLButtonElement | null>(null)
+  const notifAnchorRef = React.useRef<HTMLDivElement | null>(null)
+  const notifTriggerRef = React.useRef<HTMLButtonElement | null>(null)
   const toastTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
+  const activePopoverRef = React.useRef<ActivePopoverKind>('none')
+  activePopoverRef.current = activePopover
+
+  const prefsOpen = activePopover === 'prefs'
+  const notifOpen = activePopover === 'notif'
 
   React.useEffect(() => {
     sync.setContainerElement(shellRootRef.current)
   }, [sync])
 
+  const closeActivePopover = React.useCallback((restoreFocus: boolean) => {
+    const prev = activePopoverRef.current
+    if (prev === 'none') return
+    activePopoverRef.current = 'none'
+    setActivePopover('none')
+    if (restoreFocus) {
+      const trigger = prev === 'prefs' ? prefsTriggerRef.current : notifTriggerRef.current
+      if (trigger && typeof trigger.focus === 'function') trigger.focus()
+    }
+  }, [])
+
   React.useEffect(() => {
-    if (!prefsOpen || typeof document === 'undefined') return
+    if (activePopover === 'none' || typeof document === 'undefined') return
     const handlePointerDown = (ev: Event) => {
       const target = ev.target as Node | null
-      if (prefsAnchorRef.current && target && prefsAnchorRef.current.contains(target)) {
-        return
-      }
-      setPrefsOpen(false)
+      const anchor = activePopover === 'prefs' ? prefsAnchorRef.current : notifAnchorRef.current
+      if (anchor && target && anchor.contains(target)) return
+      closeActivePopover(false)
     }
     const handleDocKeyDown = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape' && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.shiftKey) {
-        setPrefsOpen(false)
+        ev.preventDefault()
+        ev.stopPropagation()
+        closeActivePopover(true)
       }
     }
     document.addEventListener('pointerdown', handlePointerDown, true)
@@ -108,7 +127,7 @@ export function AppShell({
       document.removeEventListener('pointerdown', handlePointerDown, true)
       document.removeEventListener('keydown', handleDocKeyDown)
     }
-  }, [prefsOpen])
+  }, [activePopover, closeActivePopover])
 
   React.useEffect(() => () => {
     if (toastTimerRef.current !== null) globalThis.clearTimeout(toastTimerRef.current)
@@ -122,73 +141,55 @@ export function AppShell({
     }, 2600)
   }, [])
 
+  const dismissToast = React.useCallback(() => {
+    if (toastTimerRef.current !== null) {
+      globalThis.clearTimeout(toastTimerRef.current)
+      toastTimerRef.current = null
+    }
+    setToast('')
+  }, [])
+
+  const loadNotifications = React.useCallback(async () => {
+    if (!activeCwd) return
+    setNotifLoading(true)
+    setNotifLoadError(null)
+    try {
+      const res = await sync.refreshNotifications()
+      if (!res.ok && res.error) setNotifLoadError(res.error)
+    } finally {
+      setNotifLoading(false)
+    }
+  }, [activeCwd, sync])
+
+  const handleToggleNotif = React.useCallback(() => {
+    if (notifOpen) {
+      closeActivePopover(false)
+      return
+    }
+    setActivePopover('notif')
+    void loadNotifications()
+  }, [closeActivePopover, loadNotifications, notifOpen])
+
+  const handleTogglePrefs = React.useCallback(() => {
+    setActivePopover((prev) => (prev === 'prefs' ? 'none' : 'prefs'))
+  }, [])
+
   const trFn = React.useCallback(
     (key: Parameters<typeof tr>[1], vars?: Parameters<typeof tr>[2]) => tr(locale, key, vars),
     [locale],
   )
-
   const renderPromptFn = React.useCallback(
     (id: Parameters<typeof renderPrompt>[1], vars?: Parameters<typeof renderPrompt>[2]) => renderPrompt(locale, id, vars),
     [locale],
   )
 
   const deliverPrompt = React.useCallback(
-    async (text: string, opts: DeliverPromptOptions = {}): Promise<PromptDeliveryOutcome> => {
-      const targetMode = opts.mode && opts.mode !== 'auto' ? opts.mode : view.prefs.sendMode
-      if (targetMode === 'new-session') {
-        const cleanText = String(text || '').trim()
-        if (!cleanText) return { ok: false, via: 'empty' }
-        const targetCwd = (opts.cwd || activeCwd || '').trim()
-        const cleanTitle = (opts.title || opts.label || '').trim() || 'MattSkillsDeck'
-        if (targetCwd) {
-          const res = await api.call(
-            '/api/v1/shell.startConversation',
-            { cwd: targetCwd, message: cleanText, title: cleanTitle },
-            { workspaceScoped: false, domain: 'start-conversation', skipReconnectProbe: true },
-          )
-          if (res.ok) {
-            if (res.data.conversationId) {
-              host.openConversation?.(res.data.conversationId)
-            }
-            flashToast(tr(locale, 'toast.newSessionOpened'))
-            return { ok: true, via: 'new-session', id: res.data.conversationId }
-          }
-
-          const hostCanon = view.hostCwd ? canonicalizeWorkspaceCwd(view.hostCwd) : ''
-          const targetCanon = canonicalizeWorkspaceCwd(targetCwd)
-          const isCrossProjectBlocked =
-            res.error.detail?.reason === 'project_id_not_found'
-            || (Boolean(hostCanon) && hostCanon !== targetCanon)
-
-          if (isCrossProjectBlocked) {
-            const payloadToCopy = formatConversationPromptWithTitle(cleanText, cleanTitle)
-            const copied = host.copyText ? await host.copyText(payloadToCopy) : false
-            flashToast(
-              locale === 'zh'
-                ? (copied
-                    ? '未找到目标项目的会话映射，已复制提示词，避免串台到其他项目'
-                    : '未找到目标项目的会话映射，且复制提示词失败，避免串台到其他项目')
-                : (copied
-                    ? 'Target project conversation mapping not found; prompt copied to avoid cross-project mix-up'
-                    : 'Target project conversation mapping not found; failed to copy prompt'),
-            )
-            return { ok: copied, via: copied ? 'clipboard' : 'failed', error: res.error.message }
-          }
-        }
-
-        const fallback = await host.startConversation(cleanText, cleanTitle)
-        if (fallback.ok) flashToast(tr(locale, 'toast.newSessionOpened'))
-        return fallback
-      }
-      if (targetMode === 'context') {
-        const res = await host.replaceOrAddContext(text, { label: opts.label, cwd: opts.cwd || activeCwd, commentId: opts.commentId })
-        if (res.ok) flashToast(tr(locale, 'toast.injected'))
-        return res
-      }
-      const res = await host.sendMessage(text)
-      if (res.ok) flashToast(res.via === 'clipboard' ? tr(locale, 'toast.copiedFallback') : tr(locale, 'toast.injected'))
-      return res
-    },
+    (text: string, opts: DeliverPromptOptions = {}): Promise<PromptDeliveryOutcome> =>
+      executePromptDelivery(
+        { api, host, locale, activeCwd, hostCwd: view.hostCwd, defaultSendMode: view.prefs.sendMode, flashToast },
+        text,
+        opts,
+      ),
     [activeCwd, api, flashToast, host, locale, view.hostCwd, view.prefs.sendMode],
   )
 
@@ -237,23 +238,13 @@ export function AppShell({
   }
 
   const handleRootKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if ((e.ctrlKey || e.metaKey || e.altKey) && !isEditableElement(e.target)) {
-      return
-    }
-    if (prefsOpen && e.key === 'Escape' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
-      setPrefsOpen(false)
+    if ((e.ctrlKey || e.metaKey || e.altKey) && !isEditableElement(e.target)) return
+    if (activePopover !== 'none' && e.key === 'Escape' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+      e.preventDefault()
+      e.stopPropagation()
+      closeActivePopover(true)
     }
   }
-
-  const syncStatusLabel = view.connectionStatus === 'reconnecting' || activeBucket?.syncState === 'reconnecting'
-    ? (locale === 'zh' ? '重连中…' : 'Reconnecting…')
-    : view.connectionStatus === 'disconnected'
-      ? (locale === 'zh' ? '已断开' : 'Disconnected')
-      : activeBucket?.syncState === 'loading'
-        ? tr(locale, 'list.refreshing')
-        : activeBucket?.syncState === 'degraded'
-          ? tr(locale, 'list.fallbackMark')
-          : (locale === 'zh' ? '已同步' : 'Synced')
 
   const counts = summarizeWorkspaceCounts(activeBucket)
   const paneBarPos = view.prefs.paneBarPos
@@ -265,11 +256,7 @@ export function AppShell({
   const selectedWorkspaceValue = matchingActiveWorkspace ? matchingActiveWorkspace.cwd : activeCwd
 
   const featureProps: FeatureTabProps = {
-    store,
-    api,
-    host,
-    sync,
-    locale,
+    store, api, host, sync, locale,
     tr: trFn,
     renderPrompt: renderPromptFn,
     activeCwd,
@@ -292,6 +279,21 @@ export function AppShell({
     { id: 'settings', label: tr(locale, 'cfg.status') },
   ]
 
+  const renderCapsule = (tag: 'top' | 'bottom') => {
+    const capProps = {
+      counts,
+      locale,
+      onNavigate: (tab: AppTabId, qf?: 'ready' | 'bug' | 'triage') => {
+        if (qf && activeCwd) store.updateWorkspaceDraft(activeCwd, { quickFilter: qf })
+        store.setActiveTab(tab)
+      },
+      onRefresh: () => void sync.refreshCurrent(true),
+    }
+    return tag === 'top'
+      ? <aside className="ms-pane-bar is-top" data-testid="sidebar-status-capsule"><StatusCapsule {...capProps} /></aside>
+      : <footer className="ms-pane-bar is-bottom" data-testid="sidebar-status-capsule"><StatusCapsule {...capProps} /></footer>
+  }
+
   return (
     <div
       ref={shellRootRef}
@@ -301,102 +303,32 @@ export function AppShell({
       data-switch-epoch={view.switchEpoch}
       onKeyDown={handleRootKeyDown}
     >
-      <header className="ms-topbar">
-        <select
-          className="ms-ws-select"
-          aria-label={locale === 'zh' ? '工作区' : 'Workspace'}
-          value={selectedWorkspaceValue}
-          onChange={(e) => void sync.switchWorkspace(e.target.value)}
-        >
-          {view.workspaces.length === 0 && !activeCwd && (
-            <option value="">{locale === 'zh' ? '未选择工作区…' : 'Select workspace…'}</option>
-          )}
-          {activeCwd && !hasActiveInList && <option value={activeCwd}>{activeCwd}</option>}
-          {view.workspaces.map((ws) => (
-            <option key={ws.cwd} value={ws.cwd}>{ws.name} — {ws.cwd}</option>
-          ))}
-        </select>
-
-        <button type="button" className={`ms-btn ${view.mode === 'pinned' ? 'is-pinned' : 'is-follow'}`} data-testid="follow-toggle" onClick={() => void sync.syncToHostWorkspace()}>
-          {view.mode === 'pinned' ? (locale === 'zh' ? '已固定 · 恢复跟随' : 'Pinned · Follow') : (locale === 'zh' ? '跟随当前' : 'Following')}
-        </button>
-        <button type="button" className="ms-btn" data-testid="pick-dir-btn" onClick={() => void handlePickDirectory()}>
-          {locale === 'zh' ? '切换目录' : 'Dir'}
-        </button>
-        <span
-          className={`ms-sync-badge is-${view.connectionStatus !== 'connected' ? view.connectionStatus : (activeBucket?.syncState ?? 'idle')}`}
-          data-testid="sync-status-badge"
-          data-sync-state={activeBucket?.syncState ?? 'idle'}
-          title={syncStatusLabel}
-        >
-          <span className="ms-sync-dot" aria-hidden="true" />
-          <span className="ms-sync-label">{syncStatusLabel}</span>
-        </span>
-        <button type="button" className="ms-btn" data-testid="refresh-btn" onClick={() => void sync.refreshCurrent(true)}>
-          {tr(locale, 'nav.refresh')}
-        </button>
-
-        <div className="ms-prefs-anchor" ref={prefsAnchorRef}>
-          <button
-            type="button"
-            className={`ms-btn is-icon ${prefsOpen ? 'is-active' : ''}`}
-            data-testid="prefs-popover-btn"
-            aria-expanded={prefsOpen}
-            aria-haspopup="dialog"
-            aria-label={tr(locale, 'shell.prefsOpen')}
-            title={tr(locale, 'shell.prefsOpen')}
-            onClick={() => setPrefsOpen((prev) => !prev)}
-          >
-            <svg className="ms-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
-              <line x1="2.5" y1="4.5" x2="13.5" y2="4.5" />
-              <circle cx="5.5" cy="4.5" r="1.5" fill="currentColor" />
-              <line x1="2.5" y1="8" x2="13.5" y2="8" />
-              <circle cx="10.5" cy="8" r="1.5" fill="currentColor" />
-              <line x1="2.5" y1="11.5" x2="13.5" y2="11.5" />
-              <circle cx="6.5" cy="11.5" r="1.5" fill="currentColor" />
-            </svg>
-          </button>
-
-          <div
-            className="ms-prefs-popover"
-            role="dialog"
-            aria-label={tr(locale, 'shell.prefsTitle')}
-            hidden={!prefsOpen}
-            aria-hidden={!prefsOpen}
-            data-testid="prefs-popover"
-          >
-            <div className="ms-prefs-popover-title">{tr(locale, 'shell.prefsTitle')}</div>
-            <div className="ms-prefs-popover-list">
-              <button type="button" className={`ms-btn ${view.prefs.sendMode === 'context' ? 'is-active' : ''}`} data-testid="send-mode-btn" onClick={() => void handleToggleSendMode()}>
-                {view.prefs.sendMode === 'send' ? (locale === 'zh' ? '直发对话' : 'Send') : (locale === 'zh' ? '附上下文' : 'Context')}
-              </button>
-              <button type="button" className="ms-btn" data-testid="locale-toggle-btn" onClick={() => void handleToggleLocale()}>
-                {locale === 'zh' ? '中' : 'EN'}
-              </button>
-              <button type="button" className={`ms-btn ${paneBarPos !== 'hidden' ? 'is-active' : ''}`} data-testid="pane-bar-pos-btn" onClick={() => void handleCyclePaneBarPos()}>
-                {paneBarPos === 'bottom' ? (locale === 'zh' ? '侧条:底' : 'Bar:Bot') : paneBarPos === 'top' ? (locale === 'zh' ? '侧条:顶' : 'Bar:Top') : (locale === 'zh' ? '侧条:隐' : 'Bar:Off')}
-              </button>
-              <button type="button" className={`ms-btn ${view.prefs.autoInlineBar ? 'is-active' : ''}`} data-testid="auto-inline-btn" onClick={() => void handleToggleAutoInlineBar()}>
-                {view.prefs.autoInlineBar ? (locale === 'zh' ? '中间条:开' : 'Inline:On') : (locale === 'zh' ? '中间条:关' : 'Inline:Off')}
-              </button>
-            </div>
-            <div className="ms-prefs-popover-divider" />
-            <div className="ms-prefs-popover-footer">
-              <button
-                type="button"
-                className="ms-btn is-ghost"
-                data-testid="prefs-open-settings-btn"
-                onClick={() => {
-                  store.setActiveTab('settings')
-                  setPrefsOpen(false)
-                }}
-              >
-                {tr(locale, 'shell.prefsMoreSettings')}
-              </button>
-            </div>
-          </div>
-        </div>
-      </header>
+      <ShellTopbar
+        locale={locale} mode={view.mode} activeCwd={activeCwd}
+        selectedWorkspaceValue={selectedWorkspaceValue} hasActiveInList={hasActiveInList}
+        workspaces={view.workspaces} connectionStatus={view.connectionStatus}
+        syncState={activeBucket?.syncState ?? 'idle'} lastError={activeBucket?.lastError ?? null}
+        notifications={activeBucket?.notifications ?? { items: [], unreadCount: 0 }}
+        notifLoading={notifLoading} notifLoadError={notifLoadError}
+        sendMode={view.prefs.sendMode} paneBarPos={paneBarPos} autoInlineBar={view.prefs.autoInlineBar}
+        notifOpen={notifOpen} prefsOpen={prefsOpen}
+        notifAnchorRef={notifAnchorRef} notifTriggerRef={notifTriggerRef}
+        prefsAnchorRef={prefsAnchorRef} prefsTriggerRef={prefsTriggerRef}
+        onSelectWorkspace={(cwd) => void sync.switchWorkspace(cwd)}
+        onFollowHost={() => void sync.syncToHostWorkspace()}
+        onPickDir={() => void handlePickDirectory()}
+        onRefresh={() => void sync.refreshCurrent(true)}
+        onToggleNotif={handleToggleNotif} onTogglePrefs={handleTogglePrefs}
+        onClosePopover={closeActivePopover}
+        onRefreshNotifList={() => void loadNotifications()}
+        onAckAllNotifs={() => void sync.ackNotifications({ all: true })}
+        onAckOneNotif={(id) => void sync.ackNotifications({ ids: [id] })}
+        onToggleSendMode={() => void handleToggleSendMode()}
+        onToggleLocale={() => void handleToggleLocale()}
+        onCyclePaneBarPos={() => void handleCyclePaneBarPos()}
+        onToggleAutoInlineBar={() => void handleToggleAutoInlineBar()}
+        onOpenSettings={() => { store.setActiveTab('settings'); closeActivePopover(false) }}
+      />
 
       {showPathEditor && (
         <form className="ms-pathbar" onSubmit={(e) => void handleSubmitManualPath(e)}>
@@ -413,11 +345,7 @@ export function AppShell({
         ))}
       </nav>
 
-      {paneBarPos === 'top' && activeCwd && (
-        <aside className="ms-pane-bar is-top" data-testid="sidebar-status-capsule">
-          <StatusCapsule counts={counts} locale={locale} onNavigate={(tab, qf) => { if (qf && activeCwd) store.updateWorkspaceDraft(activeCwd, { quickFilter: qf }); store.setActiveTab(tab) }} onRefresh={() => void sync.refreshCurrent(true)} />
-        </aside>
-      )}
+      {paneBarPos === 'top' && activeCwd && renderCapsule('top')}
 
       <main className="ms-main">
         {!activeCwd ? (
@@ -438,13 +366,22 @@ export function AppShell({
         )}
       </main>
 
-      {paneBarPos === 'bottom' && activeCwd && (
-        <footer className="ms-pane-bar is-bottom" data-testid="sidebar-status-capsule">
-          <StatusCapsule counts={counts} locale={locale} onNavigate={(tab, qf) => { if (qf && activeCwd) store.updateWorkspaceDraft(activeCwd, { quickFilter: qf }); store.setActiveTab(tab) }} onRefresh={() => void sync.refreshCurrent(true)} />
-        </footer>
-      )}
+      {paneBarPos === 'bottom' && activeCwd && renderCapsule('bottom')}
 
-      {toast && <div className="ms-toast" role="status" data-testid="shell-toast">{toast}</div>}
+      {toast && (
+        <div className="ms-toast" role="status" aria-live="polite" data-testid="shell-toast">
+          <span className="ms-toast-text">{toast}</span>
+          <button
+            type="button"
+            className="ms-toast-close"
+            data-testid="shell-toast-close"
+            aria-label={locale === 'zh' ? '关闭提示' : 'Dismiss notification'}
+            onClick={dismissToast}
+          >
+            ×
+          </button>
+        </div>
+      )}
     </div>
   )
 }
