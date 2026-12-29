@@ -182,7 +182,12 @@ export interface PreflightCoalesceOpts {
  */
 export function preflightCacheKey(backendId: unknown, cwd: unknown, refId?: unknown): string {
   const b = String(backendId || '').trim().toLowerCase()
-  const ref = String(refId || '').trim().toLowerCase()
+  const ref = String(refId || '')
+    .trim()
+    .replace(/\\/g, '/')
+    .replace(/^\/+|\/+$/g, '')
+    .replace(/\.git$/i, '')
+    .toLowerCase()
   let raw = String(cwd || '').trim().replace(/\\/g, '/')
   if (!raw) return b + '|' + (ref ? '|' + ref : '')
   const isUnc = raw.startsWith('//')
@@ -257,9 +262,11 @@ export function runPreflightCoalesced<T extends PreflightLikeResult>(
     })
   if (!force) {
     bucket.inFlight.set(cacheKey, pending)
-    pending.finally(() => {
+    const cleanup = () => {
       if (bucket.inFlight.get(cacheKey) === pending) bucket.inFlight.delete(cacheKey)
-    })
+    }
+    // 用 then(cleanup, cleanup) 而非 finally()，避免派生 Promise 在 fn 抛错时触发未处理的 rejection。
+    pending.then(cleanup, cleanup)
   }
   return pending
 }
@@ -273,8 +280,10 @@ export function clearPreflightCoalesceCache(key?: string, scope?: object | null)
     return
   }
   const cacheKey = String(key || '')
-  bucket.passCache.delete(cacheKey)
-  bucket.inFlight.delete(cacheKey)
+  for (const k of [cacheKey, 'caller:' + cacheKey, 'room:' + cacheKey]) {
+    bucket.passCache.delete(k)
+    bucket.inFlight.delete(k)
+  }
 }
 
 /** 只读观测当前预检合并表的槽位数，供测试与排障核对是否命中复用。 */

@@ -25,7 +25,7 @@ interface DeckExecLogCtx { fire(level: string, event: string, fields: UnknownRec
 /** 代执行电话的依赖：取表函数与日志口，全由宿主入口显式传入。 */
 export interface DeckExecDeps { getTable?: unknown; logCtx?: DeckExecLogCtx | null; noteWriteFailure?: ((info: UnknownRecord) => unknown) | null }
 /** 做不到的三态：成功、部分成功、做不到都在值里表达，永不抛异常。 */
-export interface DeckExecResult { status: string; text: string; reason?: string }
+export interface DeckExecResult { status: string; text: string; reason?: string; data?: unknown }
 /** 宿主装好的工具表（子集）：这次只要同名 run，拿不到即表没装好。 */
 interface DeckExecTable { tools?: UnknownRecord }
 /** 把错误原因收成 8 位散列：原因只记指纹不记原文，令牌与路径原文永不落盘。 */
@@ -37,6 +37,63 @@ function hash8(text: unknown): string {
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> { return v !== null && typeof v === 'object' && !Array.isArray(v) }
+
+/** 仅允许短安全字符进入日志 opId 字段，防止路径或异常文本混入。 */
+function safeOpId(raw: unknown): string {
+  const s = typeof raw === 'string' ? raw.trim() : ''
+  return /^[A-Za-z0-9._-]{1,64}$/.test(s) ? s : ''
+}
+
+/** 既有 host.call.fail 白名单 errorKind 的受控枚举，避免把原始报错或路径写入日志。 */
+const SAFE_DATA_ERROR_KINDS = new Set([
+  'auth',
+  'network',
+  'rate-limit',
+  'env',
+  'parse',
+  'conflict',
+  'unsupported',
+])
+
+/**
+ * 把代执行失败收口成既有的受控 errorKind 枚举（不新增事件名、不泄露路径/标题/凭据）。
+ * 为什么要先看 value.data.error.kind 再看 reason：receipt-reason.ts 会把后端的 not-found 映射成
+ * 对话层动作码 bad-args（散列 04611e46），历史日志里因此有 149 次 get:notfound 与 bad-args 混在一起；
+ * 补上 errorKind 后，无需改回执契约也能在日志里把 notfound、timeout、validation、missing-dep 与 throw 分开。
+ */
+function classifyDeckFailKind(reason: unknown, value?: unknown, errMsg?: unknown): string {
+  const r = String(reason || '').trim().toLowerCase()
+  const vRec = isRecord(value) ? value : null
+  const dRec = vRec && isRecord(vRec.data) ? vRec.data : null
+  const eRec = dRec && isRecord(dRec.error) ? dRec.error : null
+  const dataKind = eRec && typeof eRec.kind === 'string' ? eRec.kind.trim().toLowerCase() : ''
+
+  if (dataKind === 'not-found' || dataKind === 'notfound' || r === 'not-found' || r === 'notfound') return 'notfound'
+  if (
+    dataKind === 'timeout' ||
+    dataKind === 'over-budget' ||
+    /timeout|over-budget|timed out/.test(r) ||
+    /timeout|timed out/i.test(String(errMsg || ''))
+  ) {
+    return 'timeout'
+  }
+  if (
+    r.startsWith('bad-tool:') ||
+    r === 'bad-args' ||
+    r === 'no-session' ||
+    r === 'no-session-context' ||
+    r === 'validation' ||
+    r === 'invalid-args' ||
+    r === 'input-refused' ||
+    r === 'over-cap'
+  ) {
+    return 'validation'
+  }
+  if (r === 'no-table' || r === 'not-wired') return 'missing-dep'
+  if (r === 'backend-threw' || r === 'bad-reply') return 'throw'
+  if (SAFE_DATA_ERROR_KINDS.has(dataKind)) return dataKind
+  return 'unsupported'
+}
 
 /** 从工具跑完的回包里取出要交回的那一份（三态那一份）；形状不对即后端没按约定回包。 */
 function pickValue(back: unknown): DeckExecResult | null {
@@ -68,8 +125,19 @@ export function createDeckExec(deps: unknown): { handleDeckExec: (args: unknown)
   function fireOk(ms: number): void {
     try { if (logCtx && typeof logCtx.fire === 'function') logCtx.fire('info', 'host.call', { method: 'wf.deckExec', latencyMs: ms, ok: true, kind: 'deck-tool' }) } catch (e) {}
   }
-  function fireFail(reason: unknown): void {
-    try { if (logCtx && typeof logCtx.fire === 'function') logCtx.fire('warn', 'host.call.fail', { method: 'wf.deckExec', kind: 'deck-tool', errorHash: hash8(reason) }) } catch (e2) {}
+  function fireFail(reason: unknown, errorKind: string, cwdHash: string, opId: string): void {
+    try {
+      if (!logCtx || typeof logCtx.fire !== 'function') return
+      if (opId && cwdHash) {
+        logCtx.fire('warn', 'host.call.fail', { method: 'wf.deckExec', kind: 'deck-tool', errorHash: hash8(reason), errorKind: errorKind, cwdHash: cwdHash, opId: opId })
+      } else if (cwdHash) {
+        logCtx.fire('warn', 'host.call.fail', { method: 'wf.deckExec', kind: 'deck-tool', errorHash: hash8(reason), errorKind: errorKind, cwdHash: cwdHash })
+      } else if (opId) {
+        logCtx.fire('warn', 'host.call.fail', { method: 'wf.deckExec', kind: 'deck-tool', errorHash: hash8(reason), errorKind: errorKind, opId: opId })
+      } else {
+        logCtx.fire('warn', 'host.call.fail', { method: 'wf.deckExec', kind: 'deck-tool', errorHash: hash8(reason), errorKind: errorKind })
+      }
+    } catch (e2) {}
   }
 
   async function handleDeckExec(args: unknown): Promise<DeckExecResult> {
@@ -79,18 +147,20 @@ export function createDeckExec(deps: unknown): { handleDeckExec: (args: unknown)
     const toolArgs = a.args !== undefined ? a.args : {}
     const hint = (a.session && typeof a.session === 'object' ? a.session : {}) as UnknownRecord;
     const cwd = typeof hint.cwd === 'string' ? hint.cwd.trim() : ''
+    const cwdHash = cwd ? hash8(cwd) : ''
+    const opId = safeOpId(a.opId) || safeOpId(hint.opId)
     const sessionId = typeof hint.sessionId === 'string' ? hint.sessionId : (typeof hint.id === 'string' ? hint.id : '')
 
     if ((DECK_TOOL_ORDER as readonly string[]).indexOf(tool) < 0) {
-      fireFail('bad-tool:' + tool)
+      fireFail('bad-tool:' + tool, 'validation', cwdHash, opId)
       return unsupported(tool || 'deck', 'bad-args', '工具名不对，我没法做：请按十个 deck 工具的名字重调一次。')
     }
     if (toolArgs === null || typeof toolArgs !== 'object' || Array.isArray(toolArgs)) {
-      fireFail('bad-args')
+      fireFail('bad-args', 'validation', cwdHash, opId)
       return unsupported(tool, 'bad-args', '参数不是一个对象，我没法做：请按这个工具的参数说明重调一次。')
     }
     if (!cwd) {
-      fireFail('no-session')
+      fireFail('no-session', 'validation', '', opId)
       return unsupported(tool, 'no-session-context', '这次没拿到当前会话的工作区目录，所以我不动任何票。请换一个会话再来。')
     }
 
@@ -99,25 +169,30 @@ export function createDeckExec(deps: unknown): { handleDeckExec: (args: unknown)
     const tableObj = table as DeckExecTable | null;
     const entry = (tableObj && tableObj.tools ? tableObj.tools[tool] : undefined) as { run?: (exec: unknown, args: unknown) => Promise<unknown> } | undefined;
     if (!table || !tableObj || !tableObj.tools || typeof entry !== 'object' || !entry || typeof entry.run !== 'function') {
-      fireFail('no-table')
+      fireFail('no-table', 'missing-dep', cwdHash, opId)
       return unsupported(tool, 'not-wired', tool + ' 的执行通道还没接通（宿主那张表不在）：请先用面板操作，进展见仓库的 BUG 单。')
     }
     const execLike = { agent: { session: { cwd: cwd, id: sessionId } } }
     let back: unknown = null
     try { back = await entry.run(execLike, toolArgs) } catch (e) {
-      fireFail('backend-threw')
-      recordWriteFailure(tool, cwd, 'backend-threw', ((e as { message?: unknown } | null)?.message) || e)
-      return unsupported(tool, 'backend-threw', '这次没做成（内部执行抛错，已拦下）：' + String(((e as { message?: unknown } | null)?.message) || e).slice(0, 200))
+      const errMsg = String(((e as { message?: unknown } | null)?.message) || e)
+      fireFail('backend-threw', classifyDeckFailKind('backend-threw', undefined, errMsg), cwdHash, opId)
+      recordWriteFailure(tool, cwd, 'backend-threw', errMsg)
+      return unsupported(tool, 'backend-threw', '这次没做成（内部执行抛错，已拦下）：' + errMsg.slice(0, 200))
     }
     const value = pickValue(back)
     if (!value) {
-      fireFail('backend-threw')
+      fireFail('backend-threw', 'throw', cwdHash, opId)
       recordWriteFailure(tool, cwd, 'bad-reply', '没按约定回包')
       return unsupported(tool, 'backend-threw', '这次没做成（工具内部没按约定回包，已拦下），请重试或走面板操作。')
     }
     const ms = Date.now() - t0
     if (value.status === 'ok' || value.status === 'partial') fireOk(ms)
-    else { fireFail(String(value.reason || 'unsupported')); recordWriteFailure(tool, cwd, String(value.status || 'unsupported'), value.reason) }
+    else {
+      const failReason = String(value.reason || 'unsupported')
+      fireFail(failReason, classifyDeckFailKind(failReason, value), cwdHash, opId)
+      recordWriteFailure(tool, cwd, String(value.status || 'unsupported'), value.reason)
+    }
     return value
   }
 

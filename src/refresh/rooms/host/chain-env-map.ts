@@ -403,10 +403,17 @@ export function probeChainEnv(deps: ChainEnvProbeDeps, probeCwd: string, opts?: 
       if (refId) handle.refId = refId
       // 第二格是这一次的操作上下文（见 opCtxOf 的注释）：只给 { cwd } 会让房间找不到命令行工具。
       // 同一工作区 + 同一后端（+ 同一 refId）的并发/连续预检经共享内核短时合并；layer='caller' 与房间层隔离以防重入死锁。
-      const pfKey = preflightCacheKey(backend, probeCwd, refId)
+      // 若已开出的会话返回了明确的 backendId，用它对齐调用层与房间层的缓存键，避免默认 github 与实际后端分桶。
+      const reply = await openOnce()
+      const keyBackend = (reply && reply.ok === true && typeof reply.backendId === 'string' && reply.backendId.trim())
+        ? reply.backendId.trim()
+        : backend
+      const pfKey = preflightCacheKey(keyBackend, probeCwd, refId)
       const r = await callSession(function (session, ctx) {
         const scope = (ctx && typeof ctx === 'object' ? (ctx as { platform?: object | null }).platform : null) || null
-        const callCtx = forceProbe ? Object.assign({}, opCtxOf(ctx, probeCwd), { force: true }) : opCtxOf(ctx, probeCwd)
+        const baseCtx = opCtxOf(ctx, probeCwd)
+        const withRef = refId ? Object.assign({}, baseCtx, { refId: refId }) : baseCtx
+        const callCtx = forceProbe ? Object.assign({}, withRef, { force: true }) : withRef
         return runPreflightCoalesced(pfKey, function () { return session.preflight(handle, callCtx) }, { force: forceProbe, scope, layer: 'caller' })
       })
       if (!r.ok) return { stage: 'none', message: r.reason, refId: refId }
