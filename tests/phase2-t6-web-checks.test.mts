@@ -1008,7 +1008,8 @@ describe('阶段二 #06 原生环境检查与多追踪器后端选择页签端�
     })
     await waitFor(
       () => (rootEl.querySelector('[data-testid="detect-source-badge"]')?.textContent ?? '').includes('显式绑定')
-        && toasts.length > 0,
+        && refreshCount > refreshBeforeSwitch
+        && toasts.some((msg) => msg.includes('Markdown')),
       4000,
       'selectBackend markdown explicit and resync',
     )
