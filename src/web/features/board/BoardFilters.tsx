@@ -11,6 +11,7 @@ import type {
   TicketFilterState,
   WorkspaceDraftState,
 } from '../../state/store.js'
+import { countActiveBoardFilters } from './board-drafts.js'
 import type { BoardQuickCounts } from './board-model.js'
 
 export interface BoardFiltersProps {
@@ -32,6 +33,7 @@ export interface BoardFiltersProps {
 const COMPACT_LABELS_LIMIT = 8
 
 export function BoardFilters({
+  locale,
   tr,
   backendId,
   rev,
@@ -56,11 +58,9 @@ export function BoardFilters({
     onUpdateDraft({ filterLabels: next })
   }
 
-  const hasActiveFilters =
-    draft.quickFilter !== 'all'
-    || draft.filterState !== 'open'
-    || draft.filterLabels.length > 0
-    || draft.searchQuery.trim().length > 0
+  const activeFilterCount = countActiveBoardFilters(draft)
+  const hasActiveFilters = activeFilterCount > 0
+  const hasSearchQuery = draft.searchQuery.length > 0
 
   const clearAllFilters = () => {
     onUpdateDraft({
@@ -89,11 +89,53 @@ export function BoardFilters({
     { id: 'all', label: tr('list.state.all'), count: counts.total },
   ]
 
-  const visibleLabels = showAllLabels
-    ? availableLabels
-    : availableLabels.slice(0, COMPACT_LABELS_LIMIT)
+  // 已选中的标签始终排在前列，避免收起标签轨后用户看不见正在生效的筛选条件。
+  const orderedLabels = React.useMemo(() => {
+    if (draft.filterLabels.length === 0) return availableLabels
+    const selectedLowers = new Set(draft.filterLabels.map((l) => l.toLowerCase()))
+    const selected = availableLabels.filter((l) => selectedLowers.has(l.toLowerCase()))
+    const unselected = availableLabels.filter((l) => !selectedLowers.has(l.toLowerCase()))
+    return [...selected, ...unselected]
+  }, [availableLabels, draft.filterLabels])
 
+  const visibleLabels = showAllLabels
+    ? orderedLabels
+    : orderedLabels.slice(0, Math.max(COMPACT_LABELS_LIMIT, draft.filterLabels.length))
+
+  const hiddenLabelCount = Math.max(0, orderedLabels.length - visibleLabels.length)
   const refreshTooltip = `${tr('nav.refreshTip')} · ${backendId || tr('panel.noRepo')} · rev:${rev}`
+
+  const activeChips: Array<{ readonly id: string; readonly label: string; readonly onRemove: () => void }> = []
+  if (draft.filterState !== 'open') {
+    const label = draft.filterState === 'closed' ? tr('list.state.closed') : tr('list.state.all')
+    activeChips.push({
+      id: 'state',
+      label: `${locale === 'zh' ? '状态' : 'State'}: ${label}`,
+      onRemove: () => onUpdateDraft({ filterState: 'open' }),
+    })
+  }
+  if (draft.quickFilter !== 'all') {
+    const cap = quickCapsules.find((c) => c.id === draft.quickFilter)
+    activeChips.push({
+      id: 'quick',
+      label: cap ? cap.label : draft.quickFilter,
+      onRemove: () => onUpdateDraft({ quickFilter: 'all' }),
+    })
+  }
+  for (const lbl of draft.filterLabels) {
+    activeChips.push({
+      id: `label-${lbl.toLowerCase()}`,
+      label: lbl,
+      onRemove: () => toggleLabel(lbl),
+    })
+  }
+  if (draft.searchQuery.trim().length > 0) {
+    activeChips.push({
+      id: 'search',
+      label: `${locale === 'zh' ? '搜索' : 'Search'}: "${draft.searchQuery.trim()}"`,
+      onRemove: () => onUpdateDraft({ searchQuery: '' }),
+    })
+  }
 
   return (
     <div
@@ -109,15 +151,35 @@ export function BoardFilters({
       {/* 第 1 行：搜索 + 条件清空 + 状态分段 + 紧凑动作组 */}
       <div className="ms-board-filter-row1">
         <div className="ms-board-search-wrap">
-          <input
-            type="text"
-            className="ms-path-input ms-board-search-input"
-            data-testid="board-search-input"
-            aria-label={tr('board.searchAria')}
-            value={draft.searchQuery}
-            onChange={(e) => onUpdateDraft({ searchQuery: e.target.value })}
-            placeholder={tr('board.searchPlaceholder')}
-          />
+          <div className="ms-board-search-field">
+            <input
+              type="text"
+              className="ms-path-input ms-board-search-input"
+              data-testid="board-search-input"
+              aria-label={tr('board.searchAria')}
+              value={draft.searchQuery}
+              onChange={(e) => onUpdateDraft({ searchQuery: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && draft.searchQuery) {
+                  e.preventDefault()
+                  onUpdateDraft({ searchQuery: '' })
+                }
+              }}
+              placeholder={tr('board.searchPlaceholder')}
+            />
+            {hasSearchQuery && (
+              <button
+                type="button"
+                className="ms-board-search-x"
+                data-testid="board-search-clear-btn"
+                aria-label={locale === 'zh' ? '清空搜索关键字' : 'Clear search'}
+                title={locale === 'zh' ? '清空搜索（Esc）' : 'Clear search (Esc)'}
+                onClick={() => onUpdateDraft({ searchQuery: '' })}
+              >
+                ×
+              </button>
+            )}
+          </div>
           {hasActiveFilters && (
             <button
               type="button"
@@ -125,7 +187,7 @@ export function BoardFilters({
               data-testid="board-clear-filters-btn"
               onClick={clearAllFilters}
             >
-              {tr('list.filterClear')}
+              {tr('list.filterClear')} ({activeFilterCount})
             </button>
           )}
         </div>
@@ -229,7 +291,7 @@ export function BoardFilters({
                   </button>
                 )
               })}
-              {availableLabels.length > COMPACT_LABELS_LIMIT && (
+              {(hiddenLabelCount > 0 || (showAllLabels && orderedLabels.length > COMPACT_LABELS_LIMIT)) && (
                 <button
                   type="button"
                   className="ms-btn is-ghost ms-board-more-labels-btn"
@@ -237,13 +299,38 @@ export function BoardFilters({
                 >
                   {showAllLabels
                     ? tr('list.collapse')
-                    : `+${availableLabels.length - COMPACT_LABELS_LIMIT}`}
+                    : `+${hiddenLabelCount}`}
                 </button>
               )}
             </div>
           </>
         )}
       </div>
+
+      {activeChips.length > 0 && (
+        <div
+          className="ms-board-active-filters"
+          data-testid="board-active-filters"
+          aria-label={tr('list.filterActive')}
+        >
+          <span className="ms-board-active-prefix">
+            {tr('list.filterActive')}
+          </span>
+          {activeChips.map((chip) => (
+            <span key={chip.id} className="ms-pixel-chip ms-board-active-chip">
+              <span>{chip.label}</span>
+              <button
+                type="button"
+                className="ms-chip-remove-btn"
+                aria-label={tr('list.filterRemoveAria', { name: chip.label })}
+                onClick={chip.onRemove}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

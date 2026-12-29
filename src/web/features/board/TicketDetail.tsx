@@ -12,15 +12,15 @@ import type { DeliverPromptOptions } from '../../shell/feature-props.js'
 import type { RenderPromptFn, TranslateFn } from '../../shell/i18n.js'
 import type { PromptDeliveryOutcome, SidecarHostBridge } from '../../shell/sidecar-host.js'
 import type { SyncController } from '../../state/sync-controller.js'
-import { TicketComments, normalizeComments, type CommentEntry } from './TicketComments.js'
+import { useUnsavedBeforeUnload } from './board-drafts.js'
 import {
-  TRIAGE_STATE_LABELS,
   buildTicketPromptActions,
   isStaleOrAbortedBoardResult,
   scopeForItem,
   type BoardItem,
-  type BoardLabelInfo,
 } from './board-model.js'
+import { TicketComments, normalizeComments, type CommentEntry } from './TicketComments.js'
+import { TicketDetailLabels, normalizeDetailLabels } from './TicketDetailLabels.js'
 
 export interface TicketDetailProps {
   readonly item: BoardItem
@@ -37,36 +37,6 @@ export interface TicketDetailProps {
   readonly onCloseDetail: () => void
   readonly onDeliverPrompt: (text: string, opts?: DeliverPromptOptions) => Promise<PromptDeliveryOutcome>
   readonly flashToast: (msg: string) => void
-}
-
-function normalizeDetailLabels(
-  raw: unknown,
-  palette: Readonly<Record<string, string>>,
-  fallback: readonly BoardLabelInfo[],
-): readonly BoardLabelInfo[] {
-  const list = Array.isArray(raw)
-    ? raw
-    : (raw && typeof raw === 'object' && Array.isArray((raw as { nodes?: unknown[] }).nodes)
-        ? (raw as { nodes: unknown[] }).nodes
-        : null)
-  if (!list) return fallback
-  const out: BoardLabelInfo[] = []
-  for (const l of list) {
-    if (typeof l === 'string' && l.trim()) {
-      const name = l.trim()
-      out.push({ name, color: palette[name.toLowerCase()] ?? '' })
-    } else if (l && typeof l === 'object' && typeof (l as { name?: unknown }).name === 'string') {
-      const rec = l as { name: string; color?: string }
-      const name = rec.name.trim()
-      if (name) {
-        out.push({
-          name,
-          color: (rec.color && rec.color.replace(/^#/, '').toLowerCase()) || palette[name.toLowerCase()] || '',
-        })
-      }
-    }
-  }
-  return out
 }
 
 export function TicketDetail({
@@ -90,9 +60,36 @@ export function TicketDetail({
   const [detailTicket, setDetailTicket] = React.useState<Record<string, unknown> | null>(null)
   const [comments, setComments] = React.useState<CommentEntry[]>([])
   const [patching, setPatching] = React.useState(false)
-  const [newLabelInput, setNewLabelInput] = React.useState('')
+  const patchingRef = React.useRef(false)
+
+  useUnsavedBeforeUnload(Boolean(commentDraft.trim()))
 
   const scope = React.useMemo(() => scopeForItem(item.effortId, item.kind), [item.effortId, item.kind])
+
+  const handleBack = React.useCallback(() => {
+    if (commentDraft.trim()) {
+      flashToast(
+        locale === 'zh'
+          ? `已保留 #${item.key} 的未发送评论草稿，下次打开可继续编辑`
+          : `Saved unsent comment draft for #${item.key}`,
+      )
+    }
+    onCloseDetail()
+  }, [commentDraft, flashToast, item.key, locale, onCloseDetail])
+
+  React.useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.isComposing) return
+      const target = e.target as HTMLElement | null
+      const tag = target && typeof target.tagName === 'string' ? target.tagName.toUpperCase() : ''
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+      e.preventDefault()
+      handleBack()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [handleBack])
 
   const loadDetailAndComments = React.useCallback(async () => {
     setLoading(true)
@@ -141,8 +138,9 @@ export function TicketDetail({
   )
   const primaryAction = actions[0]
 
-  const applyPatch = async (patch: Record<string, unknown>, okToast: string) => {
-    if (patching) return
+  const applyPatch = React.useCallback(async (patch: Record<string, unknown>, okToast: string) => {
+    if (patchingRef.current || patching) return
+    patchingRef.current = true
     setPatching(true)
     setErrorMsg('')
     try {
@@ -161,16 +159,10 @@ export function TicketDetail({
       await sync.applyWriteRev(activeCwd)
       flashToast(okToast)
     } finally {
+      patchingRef.current = false
       setPatching(false)
     }
-  }
-
-  const handleAddCustomLabel = () => {
-    const clean = newLabelInput.trim()
-    if (!clean) return
-    setNewLabelInput('')
-    void applyPatch({ addLabels: [clean] }, locale === 'zh' ? `已添加标签：${clean}` : `Added label: ${clean}`)
-  }
+  }, [activeCwd, api, flashToast, item.key, patching, scope, sync])
 
   const handleOpenExternal = React.useCallback((url: string) => {
     host.openExternal(url)
@@ -189,7 +181,7 @@ export function TicketDetail({
       ariaLabel={semanticTitle}
       backTestId="detail-back-btn"
       backLabel={`← ${tr('list.back')}`}
-      onBack={onCloseDetail}
+      onBack={handleBack}
       headerLeading={
         <>
           <span className={`ms-pixel-badge ${item.kind === 'map' ? 'is-map' : item.kind === 'spec' ? 'is-spec' : ''}`}>
@@ -207,6 +199,7 @@ export function TicketDetail({
             type="button"
             className="ms-btn"
             data-testid="detail-toggle-state-btn"
+            aria-busy={patching}
             disabled={patching}
             onClick={() => void applyPatch(
               currentState === 'closed' ? { status: 'open' } : { close: true },
@@ -215,7 +208,9 @@ export function TicketDetail({
                 : (locale === 'zh' ? `已关闭 #${item.key}` : `Closed #${item.key}`),
             )}
           >
-            {currentState === 'closed' ? tr('detail.reopenBtn') : tr('detail.closeBtn')}
+            {patching
+              ? (locale === 'zh' ? '处理中…' : 'Saving…')
+              : (currentState === 'closed' ? tr('detail.reopenBtn') : tr('detail.closeBtn'))}
           </button>
           {urlText && (
             <button
@@ -238,7 +233,7 @@ export function TicketDetail({
       </h3>
 
       {errorMsg && (
-        <div className="ms-error-card ms-board-inline-alert" role="alert">
+        <div className="ms-board-feedback-banner is-error" role="alert">
           {errorMsg}
         </div>
       )}
@@ -304,84 +299,14 @@ export function TicketDetail({
         </div>
       )}
 
-      <div className="ms-detail-labels-panel">
-        {currentLabels.length > 0 && (
-          <div className="ms-detail-label-chips">
-            {currentLabels.map((lbl) => (
-              <span key={lbl.name} className="ms-pixel-chip" data-testid={`detail-label-${lbl.name}`}>
-                {lbl.color && (
-                  <span
-                    className="ms-label-dot"
-                    aria-hidden="true"
-                    style={{ background: `#${lbl.color}` }}
-                  />
-                )}
-                <span>{lbl.name}</span>
-                <button
-                  type="button"
-                  className="ms-chip-remove-btn"
-                  aria-label={tr('list.filterRemoveAria', { name: lbl.name })}
-                  data-testid={`detail-remove-label-${lbl.name}`}
-                  disabled={patching}
-                  onClick={() => void applyPatch(
-                    { removeLabels: [lbl.name] },
-                    locale === 'zh' ? `已移除标签：${lbl.name}` : `Removed label: ${lbl.name}`,
-                  )}
-                >
-                  ×
-                </button>
-              </span>
-            ))}
-          </div>
-        )}
-
-        <div className="ms-detail-triage-switcher" data-testid="detail-triage-switcher">
-          {TRIAGE_STATE_LABELS.map((triageLabel) => {
-            const active = currentLabelLowers.includes(triageLabel)
-            return (
-              <button
-                key={triageLabel}
-                type="button"
-                className={`ms-btn ${active ? 'is-active' : 'is-ghost'}`}
-                data-testid={`detail-triage-${triageLabel}`}
-                disabled={patching || active}
-                onClick={() => void applyPatch(
-                  { addLabels: [triageLabel] },
-                  locale === 'zh' ? `状态标签已切换为 ${triageLabel}` : `Triage set to ${triageLabel}`,
-                )}
-              >
-                {triageLabel}
-              </button>
-            )
-          })}
-        </div>
-
-        <form
-          className="ms-detail-add-label-form"
-          onSubmit={(e) => {
-            e.preventDefault()
-            handleAddCustomLabel()
-          }}
-        >
-          <input
-            type="text"
-            className="ms-path-input"
-            data-testid="detail-add-label-input"
-            value={newLabelInput}
-            onChange={(e) => setNewLabelInput(e.target.value)}
-            placeholder={tr('detail.addLabelPlaceholder')}
-          />
-          <button
-            type="button"
-            className="ms-btn"
-            data-testid="detail-add-label-btn"
-            disabled={patching || !newLabelInput.trim()}
-            onClick={handleAddCustomLabel}
-          >
-            + {tr('detail.addLabelBtn')}
-          </button>
-        </form>
-      </div>
+      <TicketDetailLabels
+        labels={currentLabels}
+        labelLowers={currentLabelLowers}
+        patching={patching}
+        locale={locale}
+        tr={tr}
+        onApplyPatch={(patch, okToast) => void applyPatch(patch, okToast)}
+      />
 
       <TicketComments
         activeCwd={activeCwd}

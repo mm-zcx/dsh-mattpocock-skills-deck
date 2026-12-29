@@ -47,14 +47,69 @@
   min-width: 0;
 }
 
-.ms-board-search-input {
+.ms-board-search-field {
+  position: relative;
+  display: flex;
+  align-items: center;
   flex: 1 1 120px;
   min-width: 0;
+}
+
+.ms-board-search-input {
+  width: 100%;
+  flex: 1 1 120px;
+  min-width: 0;
+  padding-right: var(--ms-space-16);
+}
+
+.ms-board-search-x {
+  position: absolute;
+  right: var(--ms-space-4);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: var(--ms-radius-xs);
+  background: transparent;
+  color: var(--ms-muted-fg);
+  font-size: var(--ms-text-sm);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ms-board-search-x:hover {
+  background: var(--ms-interactive-hover);
+  color: var(--ms-fg);
 }
 
 .ms-board-clear-btn {
   padding: 0 var(--ms-space-6);
   font-size: var(--ms-text-xs);
+}
+
+.ms-board-active-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ms-space-4);
+  padding-top: var(--ms-space-4);
+  border-top: 1px dashed var(--ms-border);
+}
+
+.ms-board-active-prefix {
+  font-size: var(--ms-text-xs);
+  color: var(--ms-muted-fg);
+  flex-shrink: 0;
+}
+
+.ms-board-active-chip {
+  max-width: 100%;
+  border-color: var(--ms-spec-border);
+  background: var(--ms-spec-bg);
+  color: var(--ms-spec-fg);
 }
 
 .ms-board-row1-controls {
@@ -284,4 +339,144 @@
   width: 92px;
   flex: none;
   font-family: var(--ms-font-mono);
+}
+
+/* ── 子视图键盘焦点壳、表单校验提示、反馈横幅与未保存确认条 ─────────── */
+.ms-board-focus-wrap {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  outline: none;
+}
+
+.ms-board-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-4);
+  min-width: 0;
+}
+
+.ms-board-field-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ms-space-4);
+}
+
+.ms-board-field-label {
+  font-size: var(--ms-text-xs);
+  font-weight: 600;
+  color: var(--ms-secondary-fg);
+}
+
+.ms-board-field-hint {
+  font-size: var(--ms-text-xs);
+  color: var(--ms-muted-fg);
+}
+
+.ms-board-field-error,
+.ms-label-color-error {
+  font-size: var(--ms-text-xs);
+  color: var(--ms-danger-fg);
+  line-height: 1.4;
+}
+
+.ms-board-field-warning {
+  font-size: var(--ms-text-xs);
+  color: var(--ms-warning-fg);
+  line-height: 1.4;
+}
+
+[data-feature-tab="board"] .is-invalid {
+  border-color: var(--ms-danger-border);
+}
+
+.ms-board-feedback-banner {
+  padding: var(--ms-space-6) var(--ms-space-10);
+  border-radius: var(--ms-radius-sm);
+  border: 1px solid var(--ms-border);
+  background: var(--ms-card);
+  color: var(--ms-fg);
+  font-size: var(--ms-text-sm);
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.ms-board-feedback-banner.is-success {
+  border-color: var(--ms-success-border);
+  background: var(--ms-success-bg);
+  color: var(--ms-success-fg);
+}
+
+.ms-board-feedback-banner.is-warning {
+  border-color: var(--ms-warning-border);
+  background: var(--ms-warning-bg);
+  color: var(--ms-warning-fg);
+}
+
+.ms-board-feedback-banner.is-error {
+  border-color: var(--ms-danger-border);
+  background: var(--ms-danger-bg);
+  color: var(--ms-danger-fg);
+}
+
+.ms-board-confirm-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ms-space-8);
+  padding: var(--ms-space-8) var(--ms-space-10);
+  border-radius: var(--ms-radius-sm);
+  border: 1px solid var(--ms-warning-border);
+  background: var(--ms-warning-bg);
+  color: var(--ms-warning-fg);
+  font-size: var(--ms-text-sm);
+  line-height: 1.45;
+}
+
+.ms-board-confirm-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ms-space-4);
+  flex-shrink: 0;
+}
+
+.ms-board-footer-hint,
+.ms-label-colors-footer-note {
+  margin-right: auto;
+  flex: 1 1 120px;
+  min-width: 0;
+  font-size: var(--ms-text-xs);
+  color: var(--ms-muted-fg);
+  line-height: 1.35;
+}
+
+.ms-comment-section-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ms-space-6);
+}
+
+.ms-comment-form-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ms-space-6);
+}
+
+.ms-comment-shortcut-hint {
+  font-size: var(--ms-text-xs);
+  color: var(--ms-muted-fg);
+}
+
+.ms-comment-form-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ms-space-4);
+  margin-left: auto;
 }

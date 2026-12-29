@@ -15,12 +15,23 @@ import { CreateTicketForm } from './CreateTicketForm.js'
 import { LabelColorsDrawer } from './LabelColorsDrawer.js'
 import { TicketDetail } from './TicketDetail.js'
 import {
+  countActiveBoardFilters,
+  readTicketCommentDraft,
+  writeTicketCommentDraft,
+} from './board-drafts.js'
+import {
   computeQuickCounts,
   filterBoardItems,
   projectBoardItems,
   resolveSelectedItem,
   type BoardItem,
 } from './board-model.js'
+
+type ReturnFocusTarget =
+  | { readonly type: 'ticket'; readonly key: string; readonly id: string }
+  | { readonly type: 'create' }
+  | { readonly type: 'label-colors' }
+  | null
 
 export function BoardFeature({
   store,
@@ -41,6 +52,7 @@ export function BoardFeature({
   const rootRef = React.useRef<HTMLElement | null>(null)
   const savedScrollTopRef = React.useRef<number>(0)
   const prevOverlayOpenRef = React.useRef<boolean>(false)
+  const returnFocusTargetRef = React.useRef<ReturnFocusTarget>(null)
 
   const [showCreate, setShowCreate] = React.useState(false)
   const [showLabelColors, setShowLabelColors] = React.useState(false)
@@ -50,6 +62,7 @@ export function BoardFeature({
     setShowCreate(false)
     setShowLabelColors(false)
     savedScrollTopRef.current = 0
+    returnFocusTargetRef.current = null
   }, [activeCwd])
 
   const projection = React.useMemo(() => projectBoardItems(bucket), [bucket])
@@ -86,6 +99,9 @@ export function BoardFeature({
   const subViewOpen = showCreate || showLabelColors
   const overlayOpen = subViewOpen || Boolean(selectedItem)
 
+  const activeFilterCount = React.useMemo(() => countActiveBoardFilters(draft), [draft])
+  const hasActiveFilters = activeFilterCount > 0
+
   const getMainScrollContainer = React.useCallback((): HTMLElement | null => {
     const root = rootRef.current
     if (!root || typeof root.closest !== 'function') return null
@@ -99,15 +115,39 @@ export function BoardFeature({
     }
   }, [getMainScrollContainer])
 
+  const restoreListFocus = React.useCallback(() => {
+    const root = rootRef.current
+    const target = returnFocusTargetRef.current
+    returnFocusTargetRef.current = null
+    if (!root || !target || typeof root.querySelector !== 'function') return
+
+    let el: HTMLElement | null = null
+    if (target.type === 'ticket') {
+      el = (root.querySelector(`[data-ticket-id="${target.id}"] [data-testid="ticket-open-${target.key}"]`)
+        ?? root.querySelector(`[data-testid="ticket-open-${target.key}"]`)) as HTMLElement | null
+    } else if (target.type === 'create') {
+      el = root.querySelector('[data-testid="board-open-create-btn"]') as HTMLElement | null
+    } else if (target.type === 'label-colors') {
+      el = root.querySelector('[data-testid="board-open-label-colors-btn"]') as HTMLElement | null
+    }
+    if (!el) {
+      el = root.querySelector('[data-testid="board-search-input"]') as HTMLElement | null
+    }
+    if (el && typeof el.focus === 'function') {
+      el.focus()
+    }
+  }, [])
+
   React.useEffect(() => {
     const mainEl = getMainScrollContainer()
     if (overlayOpen && !prevOverlayOpenRef.current) {
       if (mainEl) mainEl.scrollTop = 0
     } else if (!overlayOpen && prevOverlayOpenRef.current) {
       if (mainEl) mainEl.scrollTop = savedScrollTopRef.current
+      restoreListFocus()
     }
     prevOverlayOpenRef.current = overlayOpen
-  }, [getMainScrollContainer, overlayOpen])
+  }, [getMainScrollContainer, overlayOpen, restoreListFocus])
 
   const updateDraft = React.useCallback(
     (patch: Partial<WorkspaceDraftState>) => {
@@ -117,14 +157,36 @@ export function BoardFeature({
     [activeCwd, store],
   )
 
+  const selectedTicketDraftKey = selectedItem ? (selectedItem.id || selectedItem.key) : ''
+  const effectiveCommentDraft = selectedTicketDraftKey
+    ? readTicketCommentDraft(activeCwd, selectedTicketDraftKey, draft.commentDraft)
+    : ''
+
+  const handleUpdateCommentDraft = React.useCallback(
+    (value: string) => {
+      if (selectedTicketDraftKey) {
+        writeTicketCommentDraft(activeCwd, selectedTicketDraftKey, value)
+      }
+      updateDraft({ commentDraft: value })
+    },
+    [activeCwd, selectedTicketDraftKey, updateDraft],
+  )
+
   const handleSelectTicket = React.useCallback(
     (item: BoardItem) => {
       captureListScroll()
+      returnFocusTargetRef.current = { type: 'ticket', key: item.key, id: item.id }
       const sameKeyCount = projection.items.filter((x) => x.key === item.key).length
-      updateDraft({ selectedTicketKey: sameKeyCount > 1 ? item.id : item.key })
+      const nextTicketKey = sameKeyCount > 1 ? item.id : item.key
+      const ticketDraft = readTicketCommentDraft(activeCwd, item.id || item.key)
+      updateDraft({ selectedTicketKey: nextTicketKey, commentDraft: ticketDraft })
     },
-    [captureListScroll, projection.items, updateDraft],
+    [activeCwd, captureListScroll, projection.items, updateDraft],
   )
+
+  const handleCloseDetail = React.useCallback(() => {
+    updateDraft({ selectedTicketKey: null, commentDraft: '' })
+  }, [updateDraft])
 
   const handleClearFilters = React.useCallback(() => {
     updateDraft({
@@ -133,6 +195,10 @@ export function BoardFeature({
       filterLabels: [],
       searchQuery: '',
     })
+  }, [updateDraft])
+
+  const handleShowAllStates = React.useCallback(() => {
+    updateDraft({ filterState: 'all' })
   }, [updateDraft])
 
   const handleOpenMapV2 = React.useCallback(
@@ -147,13 +213,19 @@ export function BoardFeature({
   )
 
   const handleOpenCreate = React.useCallback(() => {
-    if (!overlayOpen) captureListScroll()
+    if (!overlayOpen) {
+      captureListScroll()
+      returnFocusTargetRef.current = { type: 'create' }
+    }
     setShowLabelColors(false)
     setShowCreate(true)
   }, [captureListScroll, overlayOpen])
 
   const handleOpenLabelColors = React.useCallback(() => {
-    if (!overlayOpen) captureListScroll()
+    if (!overlayOpen) {
+      captureListScroll()
+      returnFocusTargetRef.current = { type: 'label-colors' }
+    }
     setShowCreate(false)
     setShowLabelColors(true)
   }, [captureListScroll, overlayOpen])
@@ -183,10 +255,10 @@ export function BoardFeature({
           locale={locale}
           tr={tr}
           renderPrompt={renderPrompt}
-          commentDraft={draft.commentDraft}
+          commentDraft={effectiveCommentDraft}
           colorByLabelLower={projection.colorByLabelLower}
-          onUpdateCommentDraft={(commentDraft) => updateDraft({ commentDraft })}
-          onCloseDetail={() => updateDraft({ selectedTicketKey: null })}
+          onUpdateCommentDraft={handleUpdateCommentDraft}
+          onCloseDetail={handleCloseDetail}
           onDeliverPrompt={deliverPrompt}
           flashToast={flashToast}
         />
@@ -212,6 +284,7 @@ export function BoardFeature({
           activeCwd={activeCwd}
           api={api}
           store={store}
+          locale={locale}
           tr={tr}
           onClose={() => setShowLabelColors(false)}
           flashToast={flashToast}
@@ -259,6 +332,10 @@ export function BoardFeature({
           items={filteredItems}
           hasSnapshot={hasSnapshot}
           loading={isLoading}
+          totalCount={projection.items.length}
+          closedCount={counts.closed}
+          hasActiveFilters={hasActiveFilters}
+          activeFilterCount={activeFilterCount}
           locale={locale}
           tr={tr}
           renderPrompt={renderPrompt}
@@ -268,6 +345,7 @@ export function BoardFeature({
           onOpenMapV2={handleOpenMapV2}
           onOpenCreate={handleOpenCreate}
           onClearFilters={handleClearFilters}
+          onShowAllStates={handleShowAllStates}
         />
       </div>
     </section>

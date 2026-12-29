@@ -16,6 +16,10 @@ export interface BoardListProps {
   readonly items: readonly BoardItem[]
   readonly hasSnapshot: boolean
   readonly loading: boolean
+  readonly totalCount?: number
+  readonly closedCount?: number
+  readonly hasActiveFilters?: boolean
+  readonly activeFilterCount?: number
   readonly locale: LocaleCode
   readonly tr: TranslateFn
   readonly renderPrompt: RenderPromptFn
@@ -25,12 +29,17 @@ export interface BoardListProps {
   readonly onOpenMapV2?: (item: BoardItem) => void
   readonly onOpenCreate: () => void
   readonly onClearFilters: () => void
+  readonly onShowAllStates?: () => void
 }
 
 export function BoardList({
   items,
   hasSnapshot,
   loading,
+  totalCount,
+  closedCount = 0,
+  hasActiveFilters = false,
+  activeFilterCount = 0,
   locale,
   tr,
   renderPrompt,
@@ -40,6 +49,7 @@ export function BoardList({
   onOpenMapV2,
   onOpenCreate,
   onClearFilters,
+  onShowAllStates,
 }: BoardListProps) {
   if (!hasSnapshot && loading) {
     return (
@@ -50,23 +60,77 @@ export function BoardList({
   }
 
   if (items.length === 0) {
+    const resolvedTotal = typeof totalCount === 'number' ? totalCount : 0
+    const emptyKind: 'workspace-empty' | 'filtered-empty' | 'all-closed-empty' | 'snapshot-missing' =
+      !hasSnapshot
+        ? 'snapshot-missing'
+        : resolvedTotal === 0
+          ? 'workspace-empty'
+          : hasActiveFilters
+            ? 'filtered-empty'
+            : 'all-closed-empty'
+
+    const title = emptyKind === 'filtered-empty'
+      ? (locale === 'zh' ? '没有符合条件的工单' : 'No matching tickets')
+      : emptyKind === 'all-closed-empty'
+        ? (locale === 'zh' ? '当前没有开放中的工单' : 'No open tickets')
+        : emptyKind === 'workspace-empty'
+          ? (locale === 'zh' ? '工作区还没有工单或地图' : 'No tickets or maps yet')
+          : tr('list.none')
+
+    const description = emptyKind === 'filtered-empty'
+      ? (locale === 'zh'
+          ? `共 ${resolvedTotal} 条记录，当前生效 ${Math.max(1, activeFilterCount)} 项筛选条件后没有匹配项。可一键重置筛选或直接新建工单。`
+          : `0 of ${resolvedTotal} items match the active filters (${Math.max(1, activeFilterCount)} applied). Reset filters or create a ticket.`)
+      : emptyKind === 'all-closed-empty'
+        ? (locale === 'zh'
+            ? `工作区共有 ${closedCount > 0 ? closedCount : resolvedTotal} 条已关闭记录，可切换查看全部或新建工单。`
+            : `${closedCount > 0 ? closedCount : resolvedTotal} closed items exist in this workspace. Switch to view all or create a new ticket.`)
+        : emptyKind === 'workspace-empty'
+          ? (locale === 'zh'
+              ? '当前仓库还是空的，可立即新建普通工单、缺陷、规格或探索地图。'
+              : 'This workspace is empty. Create your first issue, bug, spec, or map.')
+          : (locale === 'zh'
+              ? '暂未加载到工单快照，请稍后刷新或新建第一张工单。'
+              : 'Snapshot not loaded yet. Refresh later or create your first ticket.')
+
     return (
-      <div className="ms-empty-state" data-testid="board-empty">
-        <strong>{tr('list.none')}</strong>
-        <p className="ms-muted-text">
-          {hasSnapshot
-            ? (locale === 'zh' ? '当前筛选条件下没有匹配的工单或地图。' : 'No tickets or maps match the current filters.')
-            : (locale === 'zh' ? '工作区暂未创建工单，可立即新建普通票、缺陷、规格或探索地图。' : 'No tickets in this workspace yet. Create an issue, bug, spec, or map.')}
-        </p>
+      <div
+        className="ms-empty-state"
+        data-testid="board-empty"
+        data-empty-kind={emptyKind}
+      >
+        <strong>{title}</strong>
+        <p className="ms-muted-text">{description}</p>
         <div className="ms-action-row">
-          <button type="button" className="ms-btn is-primary" onClick={onOpenCreate}>
-            + {locale === 'zh' ? '新建工单' : 'New Ticket'}
-          </button>
-          {hasSnapshot && (
-            <button type="button" className="ms-btn" onClick={onClearFilters}>
+          {emptyKind === 'filtered-empty' && (
+            <button
+              type="button"
+              className="ms-btn is-primary"
+              data-testid="board-empty-reset-btn"
+              onClick={onClearFilters}
+            >
               {tr('list.filterClear')}
             </button>
           )}
+          {emptyKind === 'all-closed-empty' && onShowAllStates && (
+            <button
+              type="button"
+              className="ms-btn is-primary"
+              data-testid="board-empty-show-all-btn"
+              onClick={onShowAllStates}
+            >
+              {locale === 'zh' ? `查看全部 (${resolvedTotal})` : `View all (${resolvedTotal})`}
+            </button>
+          )}
+          <button
+            type="button"
+            className={`ms-btn${emptyKind === 'filtered-empty' || (emptyKind === 'all-closed-empty' && onShowAllStates) ? '' : ' is-primary'}`}
+            data-testid="board-empty-create-btn"
+            onClick={onOpenCreate}
+          >
+            + {locale === 'zh' ? '新建工单' : 'New Ticket'}
+          </button>
         </div>
       </div>
     )
