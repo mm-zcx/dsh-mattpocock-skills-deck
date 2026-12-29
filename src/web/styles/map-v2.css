@@ -97,6 +97,16 @@
 .ms-map-card.is-blocked { border-color: var(--ms-blocked-border); background: var(--ms-blocked-bg); }
 .ms-map-card.is-closed { border-color: var(--ms-border); opacity: 0.78; }
 .ms-map-card.is-lit { border-color: var(--ms-warning-border); box-shadow: 0 0 0 2px var(--ms-warning-accent); background: var(--ms-warning-bg); }
+.ms-map-card.is-lit-a { animation: ms-map-card-lit-a 2.2s ease-out 1; }
+.ms-map-card.is-lit-b { animation: ms-map-card-lit-b 2.2s ease-out 1; }
+@keyframes ms-map-card-lit-a {
+  0%, 75% { border-color: var(--ms-warning-border); box-shadow: 0 0 0 2px var(--ms-warning-accent); background: var(--ms-warning-bg); }
+  100% { border-color: var(--ms-card-border); box-shadow: var(--ms-shadow-none); }
+}
+@keyframes ms-map-card-lit-b {
+  0%, 75% { border-color: var(--ms-warning-border); box-shadow: 0 0 0 2px var(--ms-warning-accent); background: var(--ms-warning-bg); }
+  100% { border-color: var(--ms-card-border); box-shadow: var(--ms-shadow-none); }
+}
 
 .ms-map-card-hd { gap: var(--ms-space-6); min-width: 0; }
 .ms-map-card-hd-leading,
@@ -161,4 +171,6 @@
 @media (prefers-reduced-motion: reduce) {
   .ms-map-card,
   .ms-map-progress-fill { transition: none; }
+  .ms-map-card.is-lit-a,
+  .ms-map-card.is-lit-b { animation-timing-function: step-end; }
 }

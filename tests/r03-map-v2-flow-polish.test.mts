@@ -769,12 +769,14 @@ describe('R03 探索地图 V2 操作动线与卡片墙体验优化', () => {
       assert.equal(card1.focusCalls, 1)
       assert.equal(rootEl.querySelector('[data-testid="map-v2-wall-live-notice"]')?.textContent.includes('#1'), true)
 
-      // 重复点击同一封条仍保持高亮并重新定位，不会误熄灭
+      // 重复点击同一封条仍保持高亮、交替相位重播动画并重新定位，不会误熄灭
+      assert.equal(card1.getAttribute('data-lit-phase'), 'a')
       await React.act(async () => {
         blockedBtn2.click()
         await flushMicrotasks(2)
       })
       assert.equal(card1.getAttribute('data-lit'), '1')
+      assert.equal(card1.getAttribute('data-lit-phase'), 'b')
       assert.equal(card1.focusCalls, 2)
 
       // 点击阻塞源卡片的 blocksChip 按钮 → 反向定位到被阻塞卡片 #2
@@ -788,6 +790,20 @@ describe('R03 探索地图 V2 操作动线与卡片墙体验优化', () => {
       assert.equal(card1.getAttribute('data-lit'), '0')
       assert.equal(card2.scrollIntoViewCalls, 1)
       assert.equal(card2.focusCalls, 1)
+
+      // 非当前高亮卡片的 animationend 不应误清卡片 #2 的高亮
+      await React.act(async () => {
+        card1.dispatchEvent(new MiniEvent('animationend', { bubbles: true }))
+        await flushMicrotasks(2)
+      })
+      assert.equal(card2.getAttribute('data-lit'), '1')
+
+      // 当前高亮卡片自身 animationend 完成后清除高亮状态（零 JS 定时器）
+      await React.act(async () => {
+        card2.dispatchEvent(new MiniEvent('animationend', { bubbles: true }))
+        await flushMicrotasks(2)
+      })
+      assert.equal(card2.getAttribute('data-lit'), '0')
     } finally {
       await React.act(async () => { root.unmount() })
       restore()

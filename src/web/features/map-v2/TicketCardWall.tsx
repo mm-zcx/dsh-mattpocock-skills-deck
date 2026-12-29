@@ -18,33 +18,22 @@ export interface TicketCardWallProps {
   readonly tr: TranslateFn
 }
 
-const HIGHLIGHT_DURATION_MS = 2200
-
 export function TicketCardWall({ model, locale, tr }: TicketCardWallProps) {
-  const [litCardId, setLitCardId] = React.useState<string | null>(null)
+  const [litState, setLitState] = React.useState<{ cardId: string; phase: 'a' | 'b' } | null>(null)
   const [liveNotice, setLiveNotice] = React.useState('')
-  const highlightTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const orderedFacts: TicketCardFacts[] = React.useMemo(
     () => model.board.open.concat(model.board.closed),
     [model.board.open, model.board.closed],
   )
 
-  React.useEffect(() => () => {
-    if (highlightTimerRef.current !== null) {
-      clearTimeout(highlightTimerRef.current)
-      highlightTimerRef.current = null
-    }
-  }, [])
-
-  // 点击依赖/阻塞芯片后在事件回调内完成定位与焦点转移，避免在状态更新器中触发副作用。
+  // 点击依赖/阻塞芯片后在事件回调内完成定位与焦点转移；限时高亮由 CSS 动画驱动并在 animationend 收口，避免 JS 定时器。
   const handleFocusTargetCard = React.useCallback((targetCardId: string | null, targetLabel?: string) => {
     if (!targetCardId) return
-    if (highlightTimerRef.current !== null) {
-      clearTimeout(highlightTimerRef.current)
-      highlightTimerRef.current = null
-    }
-    setLitCardId(targetCardId)
+    setLitState((prev) => ({
+      cardId: targetCardId,
+      phase: prev && prev.cardId === targetCardId && prev.phase === 'a' ? 'b' : 'a',
+    }))
     const labelText = (targetLabel || '').trim()
     setLiveNotice(
       labelText
@@ -62,11 +51,12 @@ export function TicketCardWall({ model, locale, tr }: TicketCardWallProps) {
         }
       }
     }
-    highlightTimerRef.current = setTimeout(() => {
-      setLitCardId((prev) => (prev === targetCardId ? null : prev))
-      highlightTimerRef.current = null
-    }, HIGHLIGHT_DURATION_MS)
   }, [locale])
+
+  const handleLitEnd = React.useCallback((cardId: string | null, phase: 'a' | 'b') => {
+    if (!cardId) return
+    setLitState((prev) => (prev && prev.cardId === cardId && prev.phase === phase ? null : prev))
+  }, [])
 
   if (model.feed.empty || model.cards.sequence.length === 0) {
     return (
@@ -91,6 +81,8 @@ export function TicketCardWall({ model, locale, tr }: TicketCardWallProps) {
         const facts = orderedFacts[idx]
         if (!facts) return null
         const reactKey = card.cardId || facts.rowKey || String(idx)
+        const isLit = Boolean(card.cardId && litState && litState.cardId === card.cardId)
+        const litPhase = isLit && litState ? litState.phase : undefined
         return (
           <MapTicketCard
             key={reactKey}
@@ -98,7 +90,9 @@ export function TicketCardWall({ model, locale, tr }: TicketCardWallProps) {
             facts={facts}
             locale={locale}
             tr={tr}
-            lit={Boolean(card.cardId && litCardId === card.cardId)}
+            lit={isLit}
+            litPhase={litPhase}
+            onLitEnd={handleLitEnd}
             onFocusBlocker={handleFocusTargetCard}
           />
         )

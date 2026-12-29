@@ -19,6 +19,8 @@ export interface MapTicketCardProps {
   readonly locale: LocaleCode
   readonly tr: TranslateFn
   readonly lit: boolean
+  readonly litPhase?: 'a' | 'b'
+  readonly onLitEnd?: (cardId: string | null, phase: 'a' | 'b') => void
   readonly onFocusBlocker?: (blockerCardId: string | null, targetLabel?: string) => void
 }
 
@@ -39,6 +41,8 @@ export function MapTicketCard({
   locale,
   tr,
   lit,
+  litPhase,
+  onLitEnd,
   onFocusBlocker,
 }: MapTicketCardProps) {
   const isClosed = Boolean(card.closed)
@@ -103,12 +107,18 @@ export function MapTicketCard({
     <article
       id={card.cardId ?? undefined}
       tabIndex={-1}
-      className={`ms-pixel-card ms-map-card is-${facts.status}${isClosed ? ' is-closed' : ''}${lit ? ' is-lit' : ''}`}
+      className={`ms-pixel-card ms-map-card is-${facts.status}${isClosed ? ' is-closed' : ''}${lit ? ` is-lit is-lit-${litPhase || 'a'}` : ''}`}
       data-testid={`map-v2-card-${rowKey}`}
       data-ticket-key={rowKey}
       data-ticket-status={facts.status}
       data-ticket-action={card.action || 'execute'}
       data-lit={lit ? '1' : '0'}
+      data-lit-phase={lit ? (litPhase || 'a') : undefined}
+      onAnimationEnd={(e) => {
+        if (lit && e.currentTarget === e.target) {
+          onLitEnd?.(card.cardId ?? null, litPhase || 'a')
+        }
+      }}
     >
       <div className="ms-pixel-card-hd ms-map-card-hd">
         <div className="ms-map-card-hd-leading">
