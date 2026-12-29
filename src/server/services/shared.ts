@@ -12,6 +12,7 @@ import {
   type ApiErrorCode,
 } from '../../shared/api-contract/index.js'
 import type { SidecarAssembly } from '../assembly.js'
+import { humanizeErrorMessage } from './error-sanitize.js'
 
 const WINDOWS_RENAME_RETRY_DELAYS_MS = [20, 30, 40, 50, 50] as const
 
@@ -134,7 +135,7 @@ export async function requireExistingWorkspaceCwd(
   absPath = path.resolve(absPath)
 
   if (!isExistingDirSync(absPath)) {
-    return { ok: false, err: apiErr('workspace_not_found', `工作区目录不存在或不是有效目录：${absPath}`) }
+    return { ok: false, err: apiErr('workspace_not_found', '工作区目录不存在或不是有效目录，请确认路径正确且目录存在') }
   }
 
   let canonicalRoot = absPath
@@ -151,15 +152,15 @@ export async function requireExistingWorkspaceCwd(
 }
 
 /**
- * 将宿主/领域返回结构化错误映射为十种冻结 ApiErrorCode 之一，避免堆栈信息外泄。
+ * 将宿主/领域返回结构化错误映射为十种冻结 ApiErrorCode 之一，避免堆栈、路径、裸错误码或凭证外泄。
  */
 export function mapHostErrorToApiErr(
   raw: unknown,
-  fallbackMessage = '操作未能完成',
+  fallbackMessage = '操作未能完成，请稍后重试',
   fallbackCode: ApiErrorCode = 'internal',
 ): ApiErr {
   if (!raw || typeof raw !== 'object') {
-    const msg = typeof raw === 'string' && raw.trim() ? raw.trim() : fallbackMessage
+    const msg = humanizeErrorMessage(raw, fallbackMessage)
     return apiErr(fallbackCode, msg)
   }
 
@@ -174,34 +175,35 @@ export function mapHostErrorToApiErr(
       || '',
   ).toLowerCase()
 
-  const message = String(
-    (typeof nestedErr.message === 'string' && nestedErr.message)
-      || (typeof obj.error === 'string' && obj.error)
-      || (typeof obj.text === 'string' && obj.text)
-      || (typeof nestedErr.error === 'string' && nestedErr.error)
-      || fallbackMessage,
-  ).slice(0, 500)
+  const rawMessage = (typeof nestedErr.message === 'string' && nestedErr.message)
+    || (typeof obj.error === 'string' && obj.error)
+    || (typeof obj.text === 'string' && obj.text)
+    || (typeof nestedErr.error === 'string' && nestedErr.error)
+    || ''
 
   if (kind.includes('no-backend') || kind === 'backend_unselected' || kind === 'not-picked') {
-    return apiErr('backend_unselected', message)
+    return apiErr('backend_unselected', humanizeErrorMessage(rawMessage, '当前工作区尚未选定工单后端'))
   }
   if (kind === 'unsupported' || kind === 'backend-unsupported' || kind === 'backend_unsupported') {
-    return apiErr('backend_unsupported', message)
+    return apiErr('backend_unsupported', humanizeErrorMessage(rawMessage, '当前后端不支持此操作'))
   }
   if (kind === 'rate-limit' || kind === 'rate_limited' || kind === 'gate-defer' || kind === 'ai-tool-refused') {
-    return apiErr('rate_limited', message, { retryable: true })
+    return apiErr('rate_limited', humanizeErrorMessage(rawMessage, '请求过于频繁或触发限流，请稍后重试'), { retryable: true })
   }
   if (kind === 'auth' || kind === 'auth_required' || kind === 'no-permit' || kind === 'permission') {
-    return apiErr('auth_required', message)
+    return apiErr('auth_required', humanizeErrorMessage(rawMessage, '鉴权失败或缺少访问权限，请检查授权状态'))
   }
   if (kind === 'conflict' || kind === 'multi-match' || kind === 'version-newer' || kind === 'readonly') {
-    return apiErr('conflict', message)
+    const conflictFallback = kind === 'readonly'
+      ? '当前工作区处于只读模式，无法执行写操作'
+      : '数据存在冲突或版本已过期，请刷新后重试'
+    return apiErr('conflict', humanizeErrorMessage(rawMessage, conflictFallback))
   }
   if (kind === 'timeout' || kind === 'backend-timeout') {
-    return apiErr('timeout', message, { retryable: true })
+    return apiErr('timeout', humanizeErrorMessage(rawMessage, '操作超时，请稍后重试'), { retryable: true })
   }
   if (kind === 'not-found' || kind === 'no-dir' || kind === 'absent' || kind === 'missing') {
-    return apiErr('workspace_not_found', message)
+    return apiErr('workspace_not_found', humanizeErrorMessage(rawMessage, '未找到目标数据或目录'))
   }
   if (
     kind === 'invalid'
@@ -212,18 +214,18 @@ export function mapHostErrorToApiErr(
     || kind === 'unknown-backend'
     || kind === 'no-record-for-none'
   ) {
-    return apiErr('invalid_input', message)
+    return apiErr('invalid_input', humanizeErrorMessage(rawMessage, '请求参数格式不正确，请检查后重试'))
   }
   if (kind === 'runtime-sqlite-unavailable' || kind === 'runtime_unavailable') {
-    return apiErr('runtime_unavailable', message)
+    return apiErr('runtime_unavailable', humanizeErrorMessage(rawMessage, '当前运行环境暂不可用，请稍后重试'))
   }
-  return apiErr(fallbackCode, message)
+  const byKind = kind ? humanizeErrorMessage(kind, '') : ''
+  return apiErr(fallbackCode, humanizeErrorMessage(rawMessage, byKind || fallbackMessage))
 }
 
 export function safeUnexpectedError(err: unknown, contextLabel: string): ApiErr {
-  const msg = err instanceof Error ? err.message : typeof err === 'string' ? err : '未知内部异常'
-  const firstLine = msg.split(/\r?\n/)[0]?.slice(0, 300) || '未知内部异常'
-  return apiErr('internal', `${contextLabel}：${firstLine}`)
+  const detail = humanizeErrorMessage(err, '出现未预期异常，请稍后重试或查看诊断日志')
+  return apiErr('internal', `${contextLabel}：${detail}`)
 }
 
 /**

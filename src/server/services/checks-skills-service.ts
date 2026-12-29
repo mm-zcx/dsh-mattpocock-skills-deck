@@ -9,12 +9,14 @@ import {
   type ApiResult,
   type ChecksData,
   type ChecksRequest,
+  type ChecksSnapshotStats,
   type SkillsListData,
   type SkillsListRequest,
   type SkillsReadDocData,
   type SkillsReadDocRequest,
 } from '../../shared/api-contract/index.js'
 import type { SidecarAssembly } from '../assembly.js'
+import { redactReplayableSecrets } from './error-sanitize.js'
 import {
   assertPathInsideRoot,
   isExistingDirSync,
@@ -60,8 +62,12 @@ function mapChainReplyToChecksData(
       id: String(rawStep.id ?? ''),
       title: String(rawStep.title ?? rawStep.label ?? rawStep.name ?? rawStep.id ?? ''),
       status,
-      ...(typeof rawStep.detail === 'string' && rawStep.detail ? { detail: rawStep.detail } : {}),
-      ...(typeof rawStep.hint === 'string' && rawStep.hint ? { hint: rawStep.hint } : {}),
+      ...(typeof rawStep.detail === 'string' && rawStep.detail
+        ? { detail: redactReplayableSecrets(rawStep.detail) }
+        : {}),
+      ...(typeof rawStep.hint === 'string' && rawStep.hint
+        ? { hint: redactReplayableSecrets(rawStep.hint) }
+        : {}),
     })
   }
 
@@ -71,6 +77,43 @@ function mapChainReplyToChecksData(
     items,
     passed,
     total: items.length,
+  }
+}
+
+/**
+ * 经既有只读端口读取快照库诊断读数（库文件字节数、票行数、读写模式与存储类别）。
+ * 读取失败、句柄未接入或返回非有限数值时静默返回 undefined，绝不拖垮环境检查主流程。
+ */
+async function readOptionalSnapshotStats(
+  assembly: SidecarAssembly,
+  canonicalRoot: string,
+): Promise<ChecksSnapshotStats | undefined> {
+  if (typeof assembly.snapshotOps?.handleSnapshotStoreStats !== 'function') {
+    return undefined
+  }
+  try {
+    const raw = (await assembly.snapshotOps.handleSnapshotStoreStats({
+      cwd: canonicalRoot,
+    })) as Record<string, unknown> | null
+    if (!isPlainObject(raw) || raw.ok === false) return undefined
+
+    const stats: ChecksSnapshotStats = {}
+    if (typeof raw.bytes === 'number' && Number.isFinite(raw.bytes) && raw.bytes >= 0) {
+      stats.bytes = Math.floor(raw.bytes)
+    }
+    const rowCount = typeof raw.rows === 'number' ? raw.rows : raw.issueRows
+    if (typeof rowCount === 'number' && Number.isFinite(rowCount) && rowCount >= 0) {
+      stats.issueRows = Math.floor(rowCount)
+    }
+    if (raw.mode === 'writable' || raw.mode === 'readonly') {
+      stats.mode = raw.mode
+    }
+    if (typeof raw.storageKind === 'string' && raw.storageKind.trim() && raw.storageKind !== 'unknown') {
+      stats.storageKind = raw.storageKind.trim()
+    }
+    return Object.keys(stats).length > 0 ? stats : undefined
+  } catch {
+    return undefined
   }
 }
 
@@ -97,7 +140,9 @@ export function createChecksSkillsService(assembly: SidecarAssembly): ChecksSkil
         return mapHostErrorToApiErr(reply, '环境检查执行失败')
       }
 
-      return apiOk(mapChainReplyToChecksData(cwdRes.canonicalRoot, reply))
+      const checksData = mapChainReplyToChecksData(cwdRes.canonicalRoot, reply)
+      const snapshotStats = await readOptionalSnapshotStats(assembly, cwdRes.canonicalRoot)
+      return apiOk(snapshotStats ? { ...checksData, snapshotStats } : checksData)
     } catch (err) {
       return safeUnexpectedError(err, '环境检查执行失败')
     }

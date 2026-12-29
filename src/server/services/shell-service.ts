@@ -1,13 +1,10 @@
 // src/server/services/shell-service.ts —— 域 7：本机目录打开、目录选择器与外链安全打开服务。
 
-import * as fsp from 'node:fs/promises'
 import * as path from 'node:path'
 
 import {
   apiErr,
   apiOk,
-  type ApiErr,
-  type ApiErrorCode,
   type ApiResult,
   type ShellOpenExternalData,
   type ShellOpenExternalRequest,
@@ -19,8 +16,8 @@ import {
   type ShellStartConversationRequest,
 } from '../../shared/api-contract/index.js'
 import type { SidecarAssembly } from '../assembly.js'
+import { humanizeErrorMessage } from './error-sanitize.js'
 import {
-  assertPathInsideRoot,
   fileUriToLocalPathSafe,
   isExistingDirSync,
   isPlainObject,
@@ -29,167 +26,29 @@ import {
   safeUnexpectedError,
   sameFsPath,
 } from './shared.js'
+import {
+  cacheWorkspaceProjectIdQuietly,
+  describeLsHttpFailure,
+  extractProjectIdFromConversation,
+  mapLsFetchException,
+  mapLsHttpStatusToApiCode,
+  normalizeLsBaseUrl,
+  openExternalViaPlatform,
+  pickNonEmptyString,
+  readHostWorkspaceJson,
+  readServiceEnvVar,
+  type ShellServiceOptions,
+} from './shell-helpers.js'
 
 const WINDOWS_RENAME_RETRY_DELAYS_MS = [20, 30, 40, 50, 50] as const
 
-export interface ShellServiceOptions {
-  /** 可选覆盖本机路径打开（便于单测在不拉起系统资源管理器的情况下验证行为）。 */
-  openPath?: (resolvedPath: string) => Promise<{ ok: boolean; error?: string }>
-  /** 可选覆盖本机目录选择器（便于单测验证选择与取消分支）。 */
-  pickDirectory?: (req: ShellPickDirectoryRequest) => Promise<{ cancelled: boolean; selectedPath: string | null }>
-  /** 可选覆盖外链打开（便于单测在不拉起系统浏览器的情况下验证协议拦截与打开）。 */
-  openExternal?: (normalizedUrl: string) => Promise<{ opened: boolean }>
-  /** 可选覆盖 HTTP fetch（便于单测拦截 Language Server Connect RPC 调用）。 */
-  fetchImpl?: typeof globalThis.fetch
-  /** 可选注入环境变量（便于单测隔离 ANTIGRAVITY_LS_ADDRESS 与 ANTIGRAVITY_CSRF_TOKEN）。 */
-  env?: Record<string, string | undefined>
-}
+export type { ShellServiceOptions }
 
 export interface ShellService {
   openPath(req: ShellOpenPathRequest): Promise<ApiResult<ShellOpenPathData>>
   pickDirectory(req: ShellPickDirectoryRequest): Promise<ApiResult<ShellPickDirectoryData>>
   openExternal(req: ShellOpenExternalRequest): Promise<ApiResult<ShellOpenExternalData>>
   startConversation(req: ShellStartConversationRequest): Promise<ApiResult<ShellStartConversationData>>
-}
-
-function readServiceEnvVar(
-  assembly: SidecarAssembly,
-  options: ShellServiceOptions,
-  key: string,
-): string {
-  if (options.env) {
-    const raw = options.env[key]
-    return typeof raw === 'string' ? raw.trim() : ''
-  }
-  if (assembly.platform?.env && typeof assembly.platform.env.get === 'function') {
-    const raw = assembly.platform.env.get(key)
-    return typeof raw === 'string' ? raw.trim() : ''
-  }
-  const raw = process.env[key]
-  return typeof raw === 'string' ? raw.trim() : ''
-}
-
-function normalizeLsBaseUrl(lsAddress: string): string {
-  const clean = lsAddress.trim().replace(/\/+$/, '')
-  return /^https?:\/\//i.test(clean) ? clean : `http://${clean}`
-}
-
-function redactSecret(text: string, secret: string): string {
-  if (!secret || !text) return text
-  return text.split(secret).join('[REDACTED]')
-}
-
-function mapLsHttpStatusToApiCode(status: number): ApiErrorCode {
-  if (status === 401 || status === 403) return 'auth_required'
-  if (status === 404) return 'workspace_not_found'
-  if (status === 429) return 'rate_limited'
-  if (status === 502 || status === 503 || status === 504) return 'runtime_unavailable'
-  return 'internal'
-}
-
-function mapLsFetchException(err: unknown, csrfToken: string, label: string): ApiErr {
-  const rawMsg = err instanceof Error ? err.message : String(err || '网络请求异常')
-  const firstLine = redactSecret(rawMsg, csrfToken).split(/\r?\n/)[0]?.slice(0, 240) || '连接不可达'
-  return apiErr('runtime_unavailable', `${label}：${firstLine}`, { retryable: true })
-}
-
-function pickNonEmptyString(...candidates: unknown[]): string {
-  for (const val of candidates) {
-    if (typeof val === 'string' && val.trim().length > 0) return val.trim()
-  }
-  return ''
-}
-
-function extractProjectIdFromConversation(payload: unknown): string {
-  if (!isPlainObject(payload)) return ''
-  const conv = isPlainObject(payload.conversation) ? payload.conversation : null
-  const convMeta = conv && isPlainObject(conv.metadata) ? conv.metadata : null
-  const topMeta = isPlainObject(payload.metadata) ? payload.metadata : null
-  return pickNonEmptyString(
-    convMeta?.projectId,
-    convMeta?.project_id,
-    topMeta?.projectId,
-    topMeta?.project_id,
-    conv?.projectId,
-    conv?.project_id,
-  )
-}
-
-async function readHostWorkspaceJson(filePath: string): Promise<Record<string, unknown>> {
-  try {
-    const raw = await fsp.readFile(filePath, 'utf8')
-    const parsed = JSON.parse(raw) as unknown
-    return isPlainObject(parsed) ? parsed : {}
-  } catch {
-    return {}
-  }
-}
-
-async function cacheWorkspaceProjectIdQuietly(
-  filePath: string,
-  canonicalRoot: string,
-  projectId: string,
-  conversationId: string,
-): Promise<void> {
-  try {
-    const doc = await readHostWorkspaceJson(filePath)
-    const prevByWs = isPlainObject(doc.byWorkspace) ? { ...doc.byWorkspace } : {}
-    const wsKey = process.platform === 'win32' ? canonicalRoot.toLowerCase() : canonicalRoot
-    prevByWs[wsKey] = {
-      cwd: canonicalRoot,
-      projectId,
-      conversationId,
-      updatedAt: Date.now(),
-    }
-    const entries = Object.entries(prevByWs)
-      .filter(([, entry]) => isPlainObject(entry) && typeof entry.projectId === 'string' && entry.projectId.trim().length > 0)
-      .sort((a, b) => Number((b[1] as Record<string, unknown>)?.updatedAt || 0) - Number((a[1] as Record<string, unknown>)?.updatedAt || 0))
-      .slice(0, 60)
-    const nextDoc = {
-      ...doc,
-      byWorkspace: Object.fromEntries(entries),
-    }
-
-    await fsp.mkdir(path.dirname(filePath), { recursive: true })
-    const tmpPath = `${filePath}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`
-    await fsp.writeFile(tmpPath, JSON.stringify(nextDoc, null, 2), 'utf8')
-    for (let i = 0; i <= WINDOWS_RENAME_RETRY_DELAYS_MS.length; i += 1) {
-      try {
-        await fsp.rename(tmpPath, filePath)
-        return
-      } catch (err) {
-        const code = (err as { code?: string } | null)?.code
-        if (i < WINDOWS_RENAME_RETRY_DELAYS_MS.length && (code === 'EPERM' || code === 'EACCES' || code === 'EBUSY')) {
-          await new Promise((r) => setTimeout(r, WINDOWS_RENAME_RETRY_DELAYS_MS[i]))
-          continue
-        }
-        await fsp.unlink(tmpPath).catch(() => {})
-        return
-      }
-    }
-  } catch {
-    // 缓存回写失败静默忽略，绝不阻断主流程
-  }
-}
-
-async function openExternalViaPlatform(assembly: SidecarAssembly, url: string): Promise<boolean> {
-  const osName = process.platform
-  let cmd = 'xdg-open'
-  let args = [url]
-
-  if (osName === 'win32') {
-    cmd = 'cmd'
-    args = ['/c', 'start', '', url]
-  } else if (osName === 'darwin') {
-    cmd = 'open'
-    args = [url]
-  }
-
-  const child = assembly.ports.process.spawn({
-    argv: [cmd, ...args],
-  })
-  const outcome = await child.done
-  return outcome.exitCode === 0
 }
 
 export function createShellService(
@@ -221,8 +80,14 @@ export function createShellService(
         const candidate = path.isAbsolute(rawTarget) || /^file:\/\//i.test(rawTarget)
           ? resolvedTarget
           : path.resolve(cwdRes.canonicalRoot, rawTarget)
-        const inside = assertPathInsideRoot(cwdRes.canonicalRoot, candidate)
-        if (!inside.ok) return inside.err
+        const inside = { resolved: candidate }
+        const rel = path.relative(
+          process.platform === 'win32' ? cwdRes.canonicalRoot.toLowerCase() : cwdRes.canonicalRoot,
+          process.platform === 'win32' ? candidate.toLowerCase() : candidate,
+        )
+        if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+          return apiErr('invalid_input', '越界路径已被拒绝：禁止写入或访问工作区根目录之外的位置')
+        }
         resolvedTarget = inside.resolved
       } else if (!path.isAbsolute(rawTarget) && !/^file:\/\//i.test(rawTarget)) {
         return apiErr('invalid_input', '未提供 cwd 时，targetPath 必须是绝对路径')
@@ -232,7 +97,7 @@ export function createShellService(
         if (typeof options.openPath === 'function') {
           const custom = await options.openPath(resolvedTarget)
           if (!custom.ok) {
-            return apiErr('internal', custom.error || '打开目标路径失败')
+            return apiErr('internal', humanizeErrorMessage(custom.error, '打开目标路径失败'))
           }
           return apiOk({ opened: true })
         }
@@ -296,7 +161,7 @@ export function createShellService(
         }
 
         if (res && res.errorKind === 'no-picker') {
-          return apiErr('backend_unsupported', String(res.error || '当前运行环境不支持系统目录选择器'))
+          return apiErr('backend_unsupported', humanizeErrorMessage(res.error, '当前运行环境不支持系统目录选择器'))
         }
 
         return mapHostErrorToApiErr(res, '打开目录选择器失败')
@@ -378,16 +243,12 @@ export function createShellService(
           const entryPid = typeof rawEntry.projectId === 'string' ? rawEntry.projectId.trim() : ''
           if (!entryPid) continue
           const entryCwd = typeof rawEntry.cwd === 'string' ? rawEntry.cwd.trim() : ''
-          const matchesKey = Boolean(wsKey && sameFsPath(wsKey, canonicalRoot))
-          const matchesCwd = Boolean(entryCwd && sameFsPath(entryCwd, canonicalRoot))
-          if (matchesKey || matchesCwd) {
+          if ((wsKey && sameFsPath(wsKey, canonicalRoot)) || (entryCwd && sameFsPath(entryCwd, canonicalRoot))) {
             wsMatches.push({ projectId: entryPid, updatedAt: Number(rawEntry.updatedAt || 0) })
           }
         }
         wsMatches.sort((a, b) => b.updatedAt - a.updatedAt)
-        if (wsMatches.length > 0) {
-          projectId = wsMatches[0].projectId
-        }
+        if (wsMatches.length > 0) projectId = wsMatches[0].projectId
       }
 
       // 3b. 未命中 byWorkspace 时，严格按 canonicalRoot 从 byConversation 匹配并必要时反查 GetConversation
@@ -444,9 +305,14 @@ export function createShellService(
         }
       }
 
-      // 3c. 若来自 GetConversation，原子回写缓存至 host-workspace.json 的 byWorkspace
       if (projectId && resolvedFromGetConversation) {
-        await cacheWorkspaceProjectIdQuietly(hostWsPath, canonicalRoot, projectId, resolvedConversationId)
+        await cacheWorkspaceProjectIdQuietly(
+          hostWsPath,
+          canonicalRoot,
+          projectId,
+          resolvedConversationId,
+          WINDOWS_RENAME_RETRY_DELAYS_MS,
+        )
       }
 
       if (!projectId) {
@@ -457,7 +323,6 @@ export function createShellService(
         )
       }
 
-      // 4. 调用官方 CreateConversation，在目标 projectId 下创建带标题的新会话
       const createBody: Record<string, unknown> = {
         projectId,
         ...(cleanTitle ? { title: cleanTitle } : {}),
@@ -481,14 +346,10 @@ export function createShellService(
       }
 
       if (!createResp.ok) {
-        const rawErrBody = await createResp.text().catch(() => '')
-        const safeDetail = redactSecret(rawErrBody, csrfToken).slice(0, 240).trim()
         const code = mapLsHttpStatusToApiCode(createResp.status)
         return apiErr(
           code,
-          safeDetail
-            ? `创建 Antigravity 会话失败（HTTP ${createResp.status}）：${safeDetail}`
-            : `创建 Antigravity 会话失败（HTTP ${createResp.status}）`,
+          describeLsHttpFailure(createResp.status, '创建 Antigravity 会话失败'),
           { retryable: code === 'rate_limited' || code === 'runtime_unavailable' },
         )
       }

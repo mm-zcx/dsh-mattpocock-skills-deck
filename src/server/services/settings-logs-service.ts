@@ -26,6 +26,13 @@ import {
 } from '../../shared/api-contract/index.js'
 import type { SidecarAssembly } from '../assembly.js'
 import {
+  finalizeExportedLogFile,
+  MAX_LOG_EXPORT_BYTES,
+  MAX_SINGLE_LOG_FILE_BYTES,
+  sanitizeExportPayload,
+  sanitizeLogBatchEntries,
+} from './log-export-guard.js'
+import {
   assertPathInsideRoot,
   isPlainObject,
   mapHostErrorToApiErr,
@@ -36,6 +43,10 @@ import {
 export interface SettingsLogsServiceOptions {
   /** 可选覆盖打开日志目录的桌面动作（主要供自动化测试拦截 OS 弹窗）。 */
   openLogDir?: (dirPath: string) => Promise<{ opened: boolean }>
+  /** 可选覆盖单次导出总字节上限（供自动化测试验证大文件截断防 OOM 边界）。 */
+  maxExportBytes?: number
+  /** 可选覆盖单份日志读取字节上限（供自动化测试验证大文件截断防 OOM 边界）。 */
+  maxSingleFileBytes?: number
 }
 
 export interface SettingsLogsService {
@@ -52,50 +63,6 @@ export interface SettingsLogsService {
   logsBatch(req: LogsBatchRequest): Promise<ApiResult<LogsBatchData>>
 }
 
-const SENSITIVE_KEY_RE = /(?:token|secret|password|passwd|authorization|cookie|credential|api[-_]?key|private[-_]?key)/i
-const SENSITIVE_VAL_RE = /^(?:Bearer\s+\S+|Basic\s+\S+|(?:ghp|gho|ghu|ghs|ghr|glpat)-[A-Za-z0-9_-]{8,}|[0-9a-f]{64})$/i
-const ALLOWED_LOG_LEVELS = new Set(['debug', 'info', 'warn', 'error'])
-
-function sanitizeLogScalar(value: unknown, depth = 0): unknown {
-  if (value === null || value === undefined) return value
-  if (typeof value === 'boolean' || typeof value === 'number') {
-    return typeof value === 'number' && !Number.isFinite(value) ? null : value
-  }
-  if (typeof value === 'string') {
-    if (SENSITIVE_VAL_RE.test(value.trim())) return '[REDACTED]'
-    return value.length > 512 ? `${value.slice(0, 512)}…` : value
-  }
-  if (depth >= 2) return '[Object]'
-  if (Array.isArray(value)) {
-    return value.slice(0, 32).map((item) => sanitizeLogScalar(item, depth + 1))
-  }
-  if (isPlainObject(value)) {
-    const out: Record<string, unknown> = {}
-    for (const [k, v] of Object.entries(value)) {
-      if (SENSITIVE_KEY_RE.test(k)) {
-        out[k] = '[REDACTED]'
-      } else {
-        out[k] = sanitizeLogScalar(v, depth + 1)
-      }
-    }
-    return out
-  }
-  return String(value)
-}
-
-function sanitizeLogFields(rawFields: unknown): Record<string, unknown> {
-  if (!isPlainObject(rawFields)) return {}
-  const out: Record<string, unknown> = {}
-  for (const [k, v] of Object.entries(rawFields)) {
-    if (SENSITIVE_KEY_RE.test(k)) {
-      out[k] = '[REDACTED]'
-    } else {
-      out[k] = sanitizeLogScalar(v, 0)
-    }
-  }
-  return out
-}
-
 const DEFAULT_SETTINGS_DOC: Record<string, unknown> = {
   version: 1,
   ui: {},
@@ -109,6 +76,8 @@ export function createSettingsLogsService(
   options: SettingsLogsServiceOptions = {},
 ): SettingsLogsService {
   const prefsStore = new SharedUiPrefsStore(assembly.ports.env.dataDir)
+  const maxExportBytes = options.maxExportBytes ?? MAX_LOG_EXPORT_BYTES
+  const maxSingleFileBytes = options.maxSingleFileBytes ?? MAX_SINGLE_LOG_FILE_BYTES
 
   function getLogDir(): string {
     return path.join(assembly.ports.env.cacheDir, 'logs')
@@ -244,7 +213,6 @@ export function createSettingsLogsService(
         await fsp.mkdir(logDir, { recursive: true })
 
         let exportedPath = ''
-        let exportedBytes = 0
         let exportText = ''
 
         try {
@@ -254,7 +222,6 @@ export function createSettingsLogsService(
               const inside = assertPathInsideRoot(assembly.ports.env.cacheDir, raw.path)
               if (inside.ok) {
                 exportedPath = inside.resolved
-                exportedBytes = Number(raw.bytes ?? 0)
               }
             }
             if (typeof raw.text === 'string') {
@@ -265,36 +232,40 @@ export function createSettingsLogsService(
           // 导出接口异常时兜底生成诊断摘要文件
         }
 
-        if (!exportedPath) {
-          const fileName = `sidecar-diagnostic-export-${Date.now()}.txt`
-          const targetPath = path.join(logDir, fileName)
-          const bodyText = exportText || [
-            `# MattSkillsDeck Sidecar Diagnostic Export`,
-            `generatedAt: ${new Date().toISOString()}`,
-            `instanceId: ${assembly.instanceId}`,
-            `pluginVersion: ${assembly.ports.env.pluginVersion}`,
-            `nodeVersion: ${assembly.runtime.nodeVersion}`,
-            `sqliteAvailable: ${String(assembly.runtime.sqliteAvailable)}`,
-            `activeRoots: ${JSON.stringify(assembly.attention.getActiveRoots())}`,
-            `gateStats: ${JSON.stringify(assembly.hostAccess.getGateStats())}`,
-          ].join('\n')
-
-          await fsp.writeFile(targetPath, bodyText, 'utf8')
-          const stat = await fsp.stat(targetPath)
-          exportedPath = targetPath
-          exportedBytes = stat.size
-        } else if (exportedBytes <= 0) {
+        if (exportedPath) {
           try {
-            const stat = await fsp.stat(exportedPath)
-            exportedBytes = stat.size
+            const finalized = await finalizeExportedLogFile(exportedPath, logDir, {
+              maxBytes: maxExportBytes,
+              singleFileMaxBytes: maxSingleFileBytes,
+            })
+            return apiOk(finalized)
           } catch {
-            exportedBytes = Buffer.byteLength(exportText, 'utf8')
+            // 上游返回路径不可读时回落至受控文本摘要导出
+            exportedPath = ''
           }
         }
 
+        const fileName = `sidecar-diagnostic-export-${Date.now()}.txt`
+        const targetPath = path.join(logDir, fileName)
+        const fallbackBody = [
+          `# MattSkillsDeck Sidecar Diagnostic Export`,
+          `generatedAt: ${new Date().toISOString()}`,
+          `instanceId: ${assembly.instanceId}`,
+          `pluginVersion: ${assembly.ports.env.pluginVersion}`,
+          `nodeVersion: ${assembly.runtime.nodeVersion}`,
+          `sqliteAvailable: ${String(assembly.runtime.sqliteAvailable)}`,
+          `activeRoots: ${JSON.stringify(assembly.attention.getActiveRoots())}`,
+          `gateStats: ${JSON.stringify(assembly.hostAccess.getGateStats())}`,
+        ].join('\n')
+
+        const sanitized = sanitizeExportPayload(exportText || fallbackBody, {
+          maxBytes: Math.min(maxExportBytes, maxSingleFileBytes),
+        })
+        await fsp.writeFile(targetPath, sanitized.text, 'utf8')
+        const stat = await fsp.stat(targetPath)
         return apiOk({
-          exportPath: exportedPath,
-          sizeBytes: exportedBytes,
+          exportPath: targetPath,
+          sizeBytes: stat.size,
         })
       } catch (err) {
         return safeUnexpectedError(err, '导出诊断日志失败')
@@ -396,28 +367,21 @@ export function createSettingsLogsService(
         return apiErr('invalid_input', 'droppedCount 必须是非负数字')
       }
 
-      const sanitizedEntries: Array<{ level: string; event: string; fields: Record<string, unknown> }> = []
-      for (const item of req.entries) {
-        if (!isPlainObject(item) || typeof item.event !== 'string' || item.event.trim().length === 0) {
-          return apiErr('invalid_input', 'entries 中每条日志必须包含非空字符串 event')
-        }
-        const rawLevel = typeof item.level === 'string' ? item.level.trim().toLowerCase() : 'info'
-        const level = ALLOWED_LOG_LEVELS.has(rawLevel) ? rawLevel : 'info'
-        sanitizedEntries.push({
-          level,
-          event: item.event.trim().slice(0, 128),
-          fields: sanitizeLogFields(item.fields),
-        })
+      const sanitizedBatch = sanitizeLogBatchEntries(req.entries)
+      if (!sanitizedBatch.ok) {
+        return apiErr('invalid_input', sanitizedBatch.message)
       }
+      const { entries: sanitizedEntries, overflowDropped } = sanitizedBatch
 
       try {
         const logDirCheck = assertPathInsideRoot(assembly.ports.env.cacheDir, getLogDir())
         if (!logDirCheck.ok) return logDirCheck.err
 
         if (typeof assembly.logger.handleLogBatch === 'function') {
+          const totalDropped = Math.floor(req.droppedCount ?? 0) + overflowDropped
           const raw = (await assembly.logger.handleLogBatch({
             entries: sanitizedEntries,
-            ...(req.droppedCount !== undefined ? { droppedCount: Math.floor(req.droppedCount) } : {}),
+            ...(totalDropped > 0 ? { droppedCount: totalDropped } : {}),
           })) as { ok?: unknown; accepted?: unknown } | undefined
           return apiOk({
             ok: raw?.ok !== false,

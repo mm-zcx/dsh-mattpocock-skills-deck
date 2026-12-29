@@ -23,6 +23,7 @@ import {
   type WorkspaceSummaryItem,
 } from '../../shared/api-contract/index.js'
 import type { SidecarAssembly } from '../assembly.js'
+import { humanizeErrorMessage } from './error-sanitize.js'
 import {
   fileUriToLocalPathSafe,
   isExistingDirSync,
@@ -199,7 +200,7 @@ export function createWorkspaceService(assembly: SidecarAssembly): WorkspaceServ
               )
               available = Boolean(hit)
             } catch (err) {
-              reason = err instanceof Error ? err.message : String(err)
+              reason = humanizeErrorMessage(err, '探测该后端时发生异常，请稍后重试')
             }
           }
           candidates.push(reason ? { id, available, reason } : { id, available })

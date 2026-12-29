@@ -604,12 +604,21 @@ export interface ChecksRequest extends WorkspaceScopedRequest {
   force?: boolean
 }
 
+/** 环境检查页透出的只读快照库诊断读数（字节数、票行数、读写模式与存储类别）。 */
+export interface ChecksSnapshotStats {
+  bytes?: number
+  issueRows?: number
+  mode?: 'writable' | 'readonly'
+  storageKind?: string
+}
+
 export interface ChecksData {
   cwd: string
   backendId: string | null
   items: Array<Record<string, unknown>>
   passed: number
   total: number
+  snapshotStats?: ChecksSnapshotStats
 }
 
 export interface SkillsListRequest {

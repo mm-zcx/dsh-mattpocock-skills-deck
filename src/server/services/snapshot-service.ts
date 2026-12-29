@@ -20,6 +20,7 @@ import {
   type SnapshotRefreshRequest,
 } from '../../shared/api-contract/index.js'
 import type { SidecarAssembly } from '../assembly.js'
+import { humanizeErrorMessage } from './error-sanitize.js'
 import {
   isPlainObject,
   mapHostErrorToApiErr,
@@ -49,7 +50,10 @@ function computeSnapshotEtag(canonicalRoot: string, rev: number): string {
 }
 
 function sqliteUnavailableError(assembly: SidecarAssembly): ApiErr {
-  const errDetail = assembly.runtime.sqliteError ? `（${assembly.runtime.sqliteError}）` : ''
+  const safeReason = assembly.runtime.sqliteError
+    ? humanizeErrorMessage(assembly.runtime.sqliteError, '当前运行环境缺少内置 SQLite 组件')
+    : ''
+  const errDetail = safeReason ? `（${safeReason}）` : ''
   return apiErr(
     'runtime_unavailable',
     `内置 SQLite（node:sqlite）不可用，无法执行本地工作区快照读写${errDetail}。`,
@@ -60,6 +64,31 @@ function sqliteUnavailableError(assembly: SidecarAssembly): ApiErr {
       },
     },
   )
+}
+
+/** 优先采用响应自带的有效非负版本号；缺省时安全补查 SQLite 真版本号，避免把未知版本伪造成 0。 */
+async function resolveSnapshotRev(
+  assembly: SidecarAssembly,
+  canonicalRoot: string,
+  candidate: unknown,
+  fallbackRev: number,
+): Promise<number> {
+  if (typeof candidate === 'number' && Number.isFinite(candidate) && candidate >= 0) {
+    return Math.floor(candidate)
+  }
+  if (typeof assembly.snapshotOps?.handleSnapshotVersion === 'function') {
+    try {
+      const verRes = (await assembly.snapshotOps.handleSnapshotVersion({
+        cwd: canonicalRoot,
+      })) as Record<string, unknown> | null
+      if (verRes && typeof verRes.version === 'number' && Number.isFinite(verRes.version) && verRes.version >= 0) {
+        return Math.floor(verRes.version)
+      }
+    } catch {
+      // 版本补读失败时沿用安全兜底值
+    }
+  }
+  return fallbackRev
 }
 
 function projectViewSnapshot(
@@ -120,7 +149,7 @@ export function createSnapshotService(assembly: SidecarAssembly): SnapshotServic
         const backendId = (typeof selection?.backendId === 'string' && selection.backendId)
           ? selection.backendId
           : (typeof repository?.backend === 'string' && repository.backend ? repository.backend : null)
-        const rev = typeof raw.version === 'number' && Number.isFinite(raw.version) ? raw.version : 0
+        const rev = await resolveSnapshotRev(assembly, cwdCheck.canonicalRoot, raw.version, 0)
         const updatedAt = typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt) ? raw.updatedAt : null
 
         return apiOk(
@@ -173,7 +202,7 @@ export function createSnapshotService(assembly: SidecarAssembly): SnapshotServic
           return mapHostErrorToApiErr(res, '查询快照增量变化失败')
         }
 
-        const rev = typeof res.version === 'number' && Number.isFinite(res.version) ? res.version : req.sinceRev
+        const rev = await resolveSnapshotRev(assembly, cwdCheck.canonicalRoot, res.version, sinceVersion)
         const full = Boolean(res.full)
         const hasChangedItems = Array.isArray(res.changed) ? res.changed.length > 0 : Boolean(res.changed)
         const hasMissingItems = Array.isArray(res.missing) && res.missing.length > 0
@@ -235,7 +264,7 @@ export function createSnapshotService(assembly: SidecarAssembly): SnapshotServic
           return mapHostErrorToApiErr(res, '刷新工作区快照失败')
         }
 
-        const rev = typeof res.version === 'number' && Number.isFinite(res.version) ? res.version : 0
+        const rev = await resolveSnapshotRev(assembly, cwdCheck.canonicalRoot, res.version, 0)
         return apiOk(
           {
             cwd: cwdCheck.canonicalRoot,
