@@ -51,9 +51,10 @@ export function setResyncScheduler(scheduler: LibraryResyncScheduler | null): vo
   resyncScheduler = (typeof scheduler === 'function') ? scheduler : null
 }
 
-/** 库身份三格不完整时不记账：没有工作区的失败重试没有意义，也找不到该给哪个库清状态。 */
+/** 库身份三格不完整时不记账：没有工作区（含纯空白）或后端缺失的失败重试没有意义，也找不到该给哪个库清状态。 */
 function keyOf(input: SnapshotLibraryKey): string {
-  if (!input || typeof input.workspaceRoot !== 'string' || !input.workspaceRoot) return ''
+  if (!input || typeof input.workspaceRoot !== 'string' || !input.workspaceRoot.trim()) return ''
+  if (typeof input.backend !== 'string' || !input.backend.trim()) return ''
   return cacheKeyOf(input)
 }
 

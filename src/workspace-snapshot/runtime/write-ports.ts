@@ -18,11 +18,12 @@ import type {
   SnapshotLogEvent,
   SnapshotMode,
   SnapshotStorageKind,
+  SyncBookkeeping,
   SyncBookkeepingResult,
   SyncBookkeepingWrite,
   WriteBatch,
 } from '../contract/types.js'
-import { applySyncBookkeepingRow, readSyncBookkeepingRow } from '../persistence/sync-bookkeeping.js'
+import { applySyncBookkeepingRow, emptySyncBookkeeping, readSyncBookkeepingRow } from '../persistence/sync-bookkeeping.js'
 import { readMergeVersion } from '../persistence/schema.js'
 import { ingestWrites } from './ingest.js'
 import { describeError } from './open-schema.js'
@@ -136,9 +137,12 @@ export function createWritePorts(input: WritePortsInput): WritePorts {
       if (input.legacyWriteBlocked()) {
         return { committed: false, state: readSyncBookkeepingRow(db), reason: 'legacy-writer' }
       }
-      db.exec('BEGIN IMMEDIATE')
+      let current: SyncBookkeeping | null = null
+      let begun = false
       try {
-        const current = readSyncBookkeepingRow(db)
+        db.exec('BEGIN IMMEDIATE')
+        begun = true
+        current = readSyncBookkeepingRow(db)
         const applied = applySyncBookkeepingRow(db, write, current)
         if (!applied.committed) {
           db.exec('ROLLBACK')
@@ -147,8 +151,19 @@ export function createWritePorts(input: WritePortsInput): WritePorts {
         db.exec('COMMIT')
         return { committed: true, state: applied.state }
       } catch (error) {
-        try { db.exec('ROLLBACK') } catch { /* 事务可能已因约束错误自动回滚 */ }
-        return { committed: false, state: readSyncBookkeepingRow(db), reason: 'write-failed', detail: describeError(error) }
+        if (begun) {
+          try { db.exec('ROLLBACK') } catch { /* 事务可能已因约束错误自动回滚 */ }
+        }
+        let fallback = current
+        if (!fallback) {
+          try {
+            fallback = readSyncBookkeepingRow(db)
+          } catch {
+            // BEGIN IMMEDIATE 或后续回读都失败时仍返回结构化写失败，不向外抛裸异常。
+            fallback = emptySyncBookkeeping()
+          }
+        }
+        return { committed: false, state: fallback, reason: 'write-failed', detail: describeError(error) }
       }
     },
     markMissing(entries: readonly MissingTicket[], startMergeVersion: number): MarkMissingResult {

@@ -60,6 +60,30 @@ interface NotificationStoreDeps {
   maxEvents?: number
 }
 
+/** 判断异常是否明确表示文件或父目录尚不存在（此时视为空历史，允许后续写入新建文件）。 */
+function isFileMissingError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false
+  const code = String((err as { code?: unknown }).code || '').toUpperCase()
+  if (code === 'ENOENT' || code === 'ENOTDIR') return true
+  const cause = (err as { cause?: unknown }).cause
+  if (!cause || typeof cause !== 'object') return false
+  const causeCode = String((cause as { code?: unknown }).code || '').toUpperCase()
+  return causeCode === 'ENOENT' || causeCode === 'ENOTDIR'
+}
+
+/** 轻量遮蔽常见可重放凭据样式，防止错误摘要里的令牌原文随通知事件落盘。 */
+function maskTokenText(text: string): string {
+  return text
+    .replace(/\bgh[pousr]_[A-Za-z0-9]{8,}/g, '***')
+    .replace(/\bgithub_pat_[A-Za-z0-9_]{8,}/g, '***')
+    .replace(/\bglpat-[A-Za-z0-9_\-]{8,}/g, '***')
+    .replace(/(Bearer\s+)[A-Za-z0-9._\-+/=]{8,}/gi, '$1***')
+    .replace(/(Authorization\s*:\s*)\S+/gi, '$1***')
+    .replace(/(PRIVATE-TOKEN\s*:\s*)[^\s]+/gi, '$1***')
+    .replace(/([?&](?:private_token|access_token|token)=)[^&\s]+/gi, '$1***')
+    .replace(/(\/\/[^/\s:@]+:)([^@\s/]+)(@)/g, '$1***$3')
+}
+
 /** 日志只需要仓库散列：仓库名原文不落日志（与宿主其它埋点同一口径）。 */
 function hash8(text: unknown): string {
   let h = 5381
@@ -110,36 +134,49 @@ export function createNotificationStore(deps: unknown) {
     } catch (e) { return null }
   }
 
-  async function loadText(file: string): Promise<string> {
-    try { const txt = await (d.fs as any).readText(file); return typeof txt === 'string' ? txt : '' } catch (e) { return '' }
+  /**
+   * 读文件原文并区分「文件不存在」与「真实读盘失败」：前者可按空历史新建，
+   * 后者必须标出 unreadable，避免瞬时读取异常时用单条新事件覆写冲掉既有历史。
+   */
+  async function loadText(file: string): Promise<{ text: string; unreadable: boolean }> {
+    try {
+      const txt = await (d.fs as any).readText(file)
+      return { text: typeof txt === 'string' ? txt : '', unreadable: false }
+    } catch (e) {
+      if (isFileMissingError(e)) return { text: '', unreadable: false }
+      return { text: '', unreadable: true }
+    }
   }
 
   /** 读历史并顺手清理；pruned 说清理掉了东西，调用方要把清理结果落盘（清理挂在读取节拍上）。 */
-  async function loadHistory(repo: string): Promise<{ events: NotificationEvent[]; pruned: boolean }> {
+  async function loadHistory(repo: string, now: number): Promise<{ events: NotificationEvent[]; pruned: boolean; unreadable: boolean }> {
     const file = await pathOf(repo)
-    if (!file) return { events: [], pruned: false }
-    const txt = await loadText(file)
+    if (!file) return { events: [], pruned: false, unreadable: true }
+    const readRes = await loadText(file)
+    if (readRes.unreadable) return { events: [], pruned: false, unreadable: true }
     let raw: unknown = null
-    try { raw = txt ? JSON.parse(txt) : null } catch (e) { raw = null }
+    try { raw = readRes.text ? JSON.parse(readRes.text) : null } catch (e) { raw = null }
     const events = parseNotificationEventFile(raw, repo)
-    const kept = pruneNotificationEvents(events, { now: nowMs(), retentionMs: retentionMs, maxEvents: maxEvents })
-    return { events: kept, pruned: kept.length !== events.length }
+    const kept = pruneNotificationEvents(events, { now: now, retentionMs: retentionMs, maxEvents: maxEvents })
+    return { events: kept, pruned: kept.length !== events.length, unreadable: false }
   }
 
   /**
-   * 整份覆写落盘，回 this time 有没有落上（写失败静默：下一次有事件时会再写一遍）。
+   * 整份覆写落盘，回本次有没有落上（写失败静默：下一次有事件时会再写一遍）。
    * quiet 为真时只落盘不记日志：读盘清理与纯 prune 落盘不算「新历史」，不能伪造一行 notification.event。
+   * eventType 明确传入本次新增或合并的事件类型，防止去重原地更新非末尾条目时日志记成别的类型。
    */
-  async function persist(repo: string, events: NotificationEvent[], quiet?: boolean): Promise<boolean> {
+  async function persist(repo: string, events: NotificationEvent[], now: number, quiet?: boolean, eventType?: string): Promise<boolean> {
     try {
       const file = await pathOf(repo)
       if (!file) return false
-      await (d.fs as any).writeText(file, JSON.stringify(buildNotificationEventFile(repo, events, nowMs())))
+      await (d.fs as any).writeText(file, JSON.stringify(buildNotificationEventFile(repo, events, now)))
       writes += 1
       if (!quiet) {
         try {
           const logCtx = d.logCtx as any
-          if (logCtx && typeof logCtx.fire === 'function') logCtx.fire('info', 'notification.event', { repoHash: hash8(repo), events: events.length, type: events.length ? events[events.length - 1].type : '' })
+          const loggedType = eventType || (events.length ? events[events.length - 1].type : '')
+          if (logCtx && typeof logCtx.fire === 'function') logCtx.fire('info', 'notification.event', { repoHash: hash8(repo), events: events.length, type: loggedType })
         } catch (eL) { /* 日志失败不影响落盘 */ }
       }
       return true
@@ -151,10 +188,12 @@ export function createNotificationStore(deps: unknown) {
     return enqueue(async function (): Promise<NotificationEvent[]> {
       const repo = await repoOf(cwd)
       if (!repo) return []
-      const loaded = await loadHistory(repo)
+      const now = nowMs()
+      const loaded = await loadHistory(repo, now)
+      if (loaded.unreadable) return []
       reads += 1
       // 读盘清理是维护动作，不是新历史：落盘可以，日志不打（quiet）。
-      if (loaded.pruned) await persist(repo, loaded.events, true)
+      if (loaded.pruned) await persist(repo, loaded.events, now, true)
       return loaded.events
     }, [])
   }
@@ -167,22 +206,27 @@ export function createNotificationStore(deps: unknown) {
     return enqueue(async function (): Promise<number | null> {
       const repo = await repoOf(cwd)
       if (!repo) return null
-      const loaded = await loadHistory(repo)
+      const now = nowMs()
+      const loaded = await loadHistory(repo, now)
+      if (loaded.unreadable) return null
       let events = loaded.events
       let changed = false
+      let eventType = ''
       const view = currentDegradedOf(snap, events)
       if (view.degraded && view.openStartedAt === null) {
         // 只记「哪种原因」这一枚机器码（quota 才允许界面提配额），具体说法由客户端按词条渲染。
         const rawReason = (snap && typeof snap === 'object') ? (snap as any).fallbackReason : ''
-        events = appendDegradedStart(events, { repo: repo, now: nowMs(), code: 'degraded-start', params: { reason: String(rawReason) === 'quota' ? 'quota' : 'other' } })
+        events = appendDegradedStart(events, { repo: repo, now: now, code: 'degraded-start', params: { reason: String(rawReason) === 'quota' ? 'quota' : 'other' } })
         changed = true
+        eventType = 'degraded-start'
       } else if (!view.degraded && view.openStartedAt !== null) {
-        events = appendDegradedRecovery(events, { repo: repo, now: nowMs(), code: 'degraded-recovery', params: {} })
+        events = appendDegradedRecovery(events, { repo: repo, now: now, code: 'degraded-recovery', params: {} })
         changed = true
+        eventType = 'degraded-recovery'
       }
       if (!changed && !loaded.pruned) return null
-      // 有病历（changed）落盘才记一行日志；这次只是顺手清理（!changed && pruned）就安静落盘。
-      const written = await persist(repo, events, !changed)
+      // 有新状态迁移（changed）落盘才记一行日志；这次只是顺手清理（!changed && pruned）就安静落盘。
+      const written = await persist(repo, events, now, !changed, eventType)
       return changed && written ? events.length : null
     }, null)
   }
@@ -199,7 +243,9 @@ export function createNotificationStore(deps: unknown) {
     return enqueue(async function (): Promise<number | null> {
       const repo = await repoOf(cwd)
       if (!repo) return null
-      const loaded = await loadHistory(repo)
+      const now = nowMs()
+      const loaded = await loadHistory(repo, now)
+      if (loaded.unreadable) return null
       const bag = (info && typeof info === 'object' ? info : {}) as any
       const stage = notificationCodeOf(bag.stage, '')
       // 拼接后仍要过一遍上限：环节名本身可截 60 字，加前缀会超过事件代码的 60 字上限。
@@ -209,11 +255,11 @@ export function createNotificationStore(deps: unknown) {
         // 原因类别只存机器码（errorKind / failKind 的原值，归一后放 params.kind），界面再翻成词条。
         params.kind = notificationCodeOf(bag.kind, '') || 'other'
       } else {
-        const reason = clipNotificationText(error, 80)
+        const reason = clipNotificationText(maskTokenText(String(error == null ? '' : error)), 80)
         if (reason) params.reason = reason
       }
-      const events = appendInstant(loaded.events, { repo: repo, now: nowMs(), type: 'refresh-failed', code: code, params: params, dedupeMs: dedupeMs })
-      const written = await persist(repo, events)
+      const events = appendInstant(loaded.events, { repo: repo, now: now, type: 'refresh-failed', code: code, params: params, dedupeMs: dedupeMs })
+      const written = await persist(repo, events, now, false, 'refresh-failed')
       return written ? events.length : null
     }, null)
   }
@@ -224,13 +270,15 @@ export function createNotificationStore(deps: unknown) {
       const bag = (info && typeof info === 'object' ? info : {}) as any
       const repo = await repoOf(bag.cwd)
       if (!repo) return null
+      const now = nowMs()
       const tool = clipNotificationText(bag.tool) || 'deck-write'
-      const reason = clipNotificationText(bag.reason, 80)
+      const reason = clipNotificationText(maskTokenText(String(bag.reason == null ? '' : bag.reason)), 80)
       const params: Record<string, string> = { tool: tool }
       if (reason) params.reason = reason
-      const loaded = await loadHistory(repo)
-      const events = appendInstant(loaded.events, { repo: repo, now: nowMs(), type: 'write-failed', code: 'write-failed', params: params, dedupeMs: dedupeMs })
-      const written = await persist(repo, events)
+      const loaded = await loadHistory(repo, now)
+      if (loaded.unreadable) return null
+      const events = appendInstant(loaded.events, { repo: repo, now: now, type: 'write-failed', code: 'write-failed', params: params, dedupeMs: dedupeMs })
+      const written = await persist(repo, events, now, false, 'write-failed')
       return written ? events.length : null
     }, null)
   }

@@ -60,6 +60,10 @@ interface HandleEntry {
   key: string
   /** 若缓存的是本地磁盘上的只读降级句柄，记录上次尝试升级为可写的时刻；非只读或网络盘为 null。 */
   readonlySince: number | null
+  /** 正在进行的只读→可写升级任务：并发调用共享同一趟探测，避免重复开库与互关活句柄。 */
+  upgrading: Promise<void> | null
+  /** 已被 LRU 淘汰或统一关闭：异步升级返回后据此直接关闭新开句柄，避免泄漏与回写废条目。 */
+  closed: boolean
 }
 
 /** 可选的取句柄参数：允许写前强制尝试升级本地只读句柄，或由测试注入当前时刻。 */
@@ -69,6 +73,8 @@ export interface HandleOfOptions {
 }
 
 const handles = new Map<string, HandleEntry>()
+const inFlightOpens = new Map<string, Promise<WorkspaceSnapshotHandle | null>>()
+let cacheGeneration = 0
 let leaseSeq = 0
 
 /** #1869：快照库四族事件（开库、租约、写入、损坏重建）的出口；由宿主装配时注入。 */
@@ -150,43 +156,88 @@ export async function handleOf(input: SnapshotLibraryKey, options?: HandleOfOpti
     // Map 的插入顺序当 LRU：每次命中挪到队尾。
     handles.delete(key)
     handles.set(key, hit)
+    if (hit.upgrading) {
+      await hit.upgrading
+      if (hit.closed || handles.get(key) !== hit) return handles.get(key)?.handle ?? null
+      return hit.handle
+    }
     if (isUpgradeableLocalReadonly(hit)) {
-      if (hit.readonlySince === null) hit.readonlySince = at
+      // 时钟回拨时重置冷却起点，避免只读句柄被卡在未来时间戳上长期无法重试升级。
+      if (hit.readonlySince === null || at < hit.readonlySince) hit.readonlySince = at
       const elapsed = at - hit.readonlySince >= SNAPSHOT_WRITE_RETRY_FIRST_MS
       if (options?.preferWritable === true || elapsed) {
-        // 先开新句柄、确认已可写再关旧句柄，避免升级失败时把仍可读的缓存句柄弄丢。
-        const upgraded = await openLibraryHandle(input)
-        if (upgraded && upgraded.mode === 'writable') {
-          try { hit.handle.close() } catch { /* 幂等关闭 */ }
-          hit.handle = upgraded
-          hit.readonlySince = null
-        } else {
-          if (upgraded) {
-            try { upgraded.close() } catch { /* 仍为只读，丢弃本次探测句柄 */ }
+        const startGen = cacheGeneration
+        const upgradePromise = (async (): Promise<void> => {
+          // 先开新句柄、确认已可写再替换并关闭旧句柄，避免升级失败或并发竞争时把活句柄弄丢。
+          const upgraded = await openLibraryHandle(input)
+          if (hit.closed || cacheGeneration !== startGen || handles.get(key) !== hit) {
+            if (upgraded) {
+              try { upgraded.close() } catch { /* 缓存已关闭或条目已淘汰，丢弃新句柄防止泄漏 */ }
+            }
+            return
           }
-          hit.readonlySince = at
-        }
+          if (upgraded && upgraded.mode === 'writable') {
+            const oldHandle = hit.handle
+            hit.handle = upgraded
+            hit.readonlySince = null
+            try { oldHandle.close() } catch { /* 幂等关闭旧只读句柄 */ }
+          } else {
+            if (upgraded) {
+              try { upgraded.close() } catch { /* 仍为只读，丢弃本次探测句柄 */ }
+            }
+            if (isUpgradeableLocalReadonly(hit)) hit.readonlySince = at
+          }
+        })().finally(() => {
+          if (hit.upgrading === upgradePromise) hit.upgrading = null
+        })
+        hit.upgrading = upgradePromise
+        await upgradePromise
+        if (hit.closed || handles.get(key) !== hit) return handles.get(key)?.handle ?? null
       }
     }
     return hit.handle
   }
-  const openedHandle = await openLibraryHandle(input)
-  if (!openedHandle) return null
-  while (handles.size >= MAX_HANDLES) {
-    const oldestKey = handles.keys().next().value as string | undefined
-    if (oldestKey === undefined) break
-    const oldest = handles.get(oldestKey)
-    handles.delete(oldestKey)
-    try { if (oldest) oldest.handle.close() } catch (e) { /* 关不掉也不影响新句柄 */ }
-  }
-  const readonlySince = openedHandle.mode === 'readonly' && openedHandle.storageKind === 'local' ? at : null
-  handles.set(key, { handle: openedHandle, key, readonlySince })
-  return openedHandle
+  const existingOpen = inFlightOpens.get(key)
+  if (existingOpen) return existingOpen
+  const startGen = cacheGeneration
+  const openPromise = (async (): Promise<WorkspaceSnapshotHandle | null> => {
+    const openedHandle = await openLibraryHandle(input)
+    if (!openedHandle) return null
+    if (cacheGeneration !== startGen) {
+      try { openedHandle.close() } catch { /* 等待期间已统一关闭缓存，丢弃迟到句柄 */ }
+      return null
+    }
+    const existingEntry = handles.get(key)
+    if (existingEntry) {
+      try { openedHandle.close() } catch { /* 已有条目占住该键，避免重复句柄泄漏 */ }
+      return existingEntry.handle
+    }
+    while (handles.size >= MAX_HANDLES) {
+      const oldestKey = handles.keys().next().value as string | undefined
+      if (oldestKey === undefined) break
+      const oldest = handles.get(oldestKey)
+      handles.delete(oldestKey)
+      if (oldest) {
+        oldest.closed = true
+        try { oldest.handle.close() } catch (e) { /* 关不掉也不影响新句柄 */ }
+      }
+    }
+    const readonlySince = openedHandle.mode === 'readonly' && openedHandle.storageKind === 'local' ? at : null
+    handles.set(key, { handle: openedHandle, key, readonlySince, upgrading: null, closed: false })
+    return openedHandle
+  })().finally(() => {
+    if (inFlightOpens.get(key) === openPromise) inFlightOpens.delete(key)
+  })
+  inFlightOpens.set(key, openPromise)
+  return openPromise
 }
 
 /** 测试与进程收尾用：关掉所有缓存句柄；之后再用会重新开库。 */
 export function closeSnapshotLibraries(): void {
+  cacheGeneration += 1
+  inFlightOpens.clear()
   for (const entry of handles.values()) {
+    entry.closed = true
     try { entry.handle.close() } catch (e) { /* 幂等关闭 */ }
   }
   handles.clear()
