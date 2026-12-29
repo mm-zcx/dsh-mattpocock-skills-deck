@@ -1,8 +1,8 @@
 /**
- * src/web/inline/suggest-bubble/suggest-bubble.css —— suggest_next_steps 对话内联建议气泡样式
+ * src/web/inline/suggest-bubble/suggest-bubble.css —— 对话内联建议气泡样式
  *
- * 与右侧 Sidecar 主面板共享 src/web/styles/tokens.css 单一真源，零裸色值、零全局覆盖，
- * 并在亮/暗双模下自动跟随宿主主题，彻底消除浅色宿主浅底浅字风险。
+ * 与右侧主面板共享 src/web/styles/tokens.css 单一真源，零裸十六进制色值、零强制优先声明、零全局覆盖；
+ * 统一建议胶囊字重与反馈行固定高度，确保悬停、聚焦、切换与异步反馈时零尺寸抖动。
  */
 
 :root {
@@ -26,18 +26,24 @@ body,
   display: flex;
   flex-direction: column;
   gap: var(--ms-space-8);
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .ag-sug-row {
   display: flex;
   flex-wrap: wrap;
   gap: var(--ms-space-6);
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .ag-sug-chip {
   display: inline-flex;
   align-items: center;
   gap: var(--ms-space-6);
+  max-width: 100%;
+  min-height: 26px;
   padding: var(--ms-space-4) var(--ms-space-10);
   border-radius: var(--ms-radius-pill);
   border: 1px solid var(--ms-card-border);
@@ -46,12 +52,20 @@ body,
   cursor: pointer;
   font-family: var(--ms-font-sans);
   font-size: var(--ms-text-sm);
-  line-height: 1.4;
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: left;
+  box-sizing: border-box;
   transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
 }
 
-.ag-sug-chip:hover {
-  background: var(--ms-interactive-hover);
+.ag-sug-chip-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ag-sug-chip:hover:not(.active) {
+  background: var(--ms-bg);
   border-color: var(--ms-spec-border);
 }
 
@@ -59,10 +73,10 @@ body,
   border-color: var(--ms-spec-border);
   background: var(--ms-spec-bg);
   color: var(--ms-spec-fg);
-  font-weight: 500;
 }
 
 .ag-sug-score {
+  flex: 0 0 auto;
   font-family: var(--ms-font-mono);
   font-size: var(--ms-text-xs);
   color: var(--ms-muted-fg);
@@ -85,6 +99,14 @@ body,
   font-size: var(--ms-text-sm);
   line-height: 1.5;
   box-shadow: var(--ms-shadow-xs);
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.ag-sug-line {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .ag-sug-line b {
@@ -101,8 +123,11 @@ body,
   border: 1px dashed var(--ms-card-border);
   color: var(--ms-fg);
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
   word-break: break-word;
   font-size: var(--ms-text-sm);
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .ag-sug-actions {
@@ -116,6 +141,7 @@ body,
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: 0 0 auto;
   height: 26px;
   padding: 0 var(--ms-space-10);
   border-radius: var(--ms-radius-sm);
@@ -124,33 +150,80 @@ body,
   color: var(--ms-fg);
   font-family: var(--ms-font-sans);
   font-size: var(--ms-text-sm);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
+  box-sizing: border-box;
   transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
-.ag-sug-btn:hover {
-  background: var(--ms-interactive-hover);
+.ag-sug-btn:hover:not(:disabled) {
+  background: var(--ms-secondary);
+  border-color: var(--ms-muted-fg);
 }
 
 .ag-sug-btn.primary {
   border-color: var(--ms-primary);
   background: var(--ms-primary);
   color: var(--ms-primary-fg);
-  font-weight: 500;
 }
 
-.ag-sug-btn.primary:hover {
+.ag-sug-btn.primary:hover:not(:disabled) {
   border-color: var(--ms-primary-hover);
   background: var(--ms-primary-hover);
+}
+
+.ag-sug-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 .ag-sug-chip:focus-visible,
 .ag-sug-btn:focus-visible {
   outline: 2px solid var(--ms-ring);
   outline-offset: 1px;
+  position: relative;
+  z-index: 1;
 }
 
+/* 预留固定单行反馈高度，确保操作反馈出现与更新时零高度跳变 */
 .ag-sug-note {
-  font-size: var(--ms-text-sm);
+  min-height: 18px;
+  height: 18px;
+  line-height: 18px;
+  font-size: var(--ms-text-xs);
   color: var(--ms-muted-fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  box-sizing: border-box;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ag-sug-chip,
+  .ag-sug-btn {
+    transition: none;
+  }
+}
+
+/* 窄宽度自适应（320px–600px）：收紧边距，避免长标题与操作按钮撑破容器 */
+@media (max-width: 480px) {
+  .ag-sug-card {
+    padding: var(--ms-space-8) var(--ms-space-10);
+  }
+  .ag-sug-chip {
+    padding: var(--ms-space-4) var(--ms-space-8);
+  }
+}
+
+@media (max-width: 360px) {
+  .ag-sug-actions {
+    gap: var(--ms-space-4);
+  }
+  .ag-sug-btn {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 0 var(--ms-space-8);
+  }
 }
