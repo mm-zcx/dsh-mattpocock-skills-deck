@@ -64,7 +64,7 @@ export function pickFallbackReason(err: unknown, ctx: GhHostCtx): FallbackReason
     const inner = (bag && bag.error && typeof bag.error === 'object' ? (bag.error as Record<string, unknown>) : null) as Record<string, unknown> | null;
     const msg = String((bag && (bag.stderr || bag.message || bag.stdout || (inner && inner.message))) || err || '')
     const s = msg.toLowerCase()
-    if (/timeout|timed out|timedout|etimedout/i.test(msg)) return 'timeout'
+    if (bag?.timedOut === true || inner?.timedOut === true || /timeout|timed out|timedout|etimedout|没有回话/i.test(msg)) return 'timeout'
     if (/rate limit|429|api rate limit exceeded|secondary rate limit/i.test(s)) return 'rate-limit'
     if (isGheHostName(readGhHost(ctx))) return 'ghe-host'
     if (/github enterprise|ghes|enterprise server/i.test(s)) return 'ghe-host'

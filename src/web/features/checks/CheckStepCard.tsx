@@ -144,7 +144,7 @@ export function CheckStepCard({
               <span
                 className="ms-muted-text ms-check-step-hint"
                 role={stepFeedback?.ok ? 'status' : 'alert'}
-                aria-live="polite"
+                aria-live={stepFeedback?.ok ? 'polite' : undefined}
                 data-testid={`check-step-raw-copy-status-${step.id}`}
               >
                 {rawFeedbackText}
@@ -175,7 +175,7 @@ export function CheckStepCard({
             <span
               className="ms-muted-text ms-check-step-hint"
               role={stepFeedback?.ok ? 'status' : 'alert'}
-              aria-live="polite"
+              aria-live={stepFeedback?.ok ? 'polite' : undefined}
               data-testid={`check-step-copy-status-${step.id}`}
             >
               {diagFeedbackText}

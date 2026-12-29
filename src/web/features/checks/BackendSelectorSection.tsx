@@ -113,7 +113,7 @@ export function BackendSelectorSection({
           className="ms-check-step"
           data-step-tone={feedback.tone === 'pass' ? 'pass' : feedback.tone === 'fail' ? 'fail' : 'pending'}
           role={feedback.tone === 'fail' ? 'alert' : 'status'}
-          aria-live="polite"
+          aria-live={feedback.tone === 'fail' ? undefined : 'polite'}
           data-testid="backend-feedback-banner"
         >
           <span className="ms-muted-text ms-check-step-detail">{feedback.text}</span>

@@ -469,10 +469,20 @@ export function createWorkspaceCwd(deps: Deps) {
     try {
       let cwdHash: string | undefined = undefined
       try { if (typeof cwdRaw === 'string' && (cwdRaw as string)) cwdHash = hash8(cwdRaw) } catch {}
-      const errorKindOf = function (r: any) { try { const k = r && ((r as any).errorKind || ((r as any).error && (r as any).error.reason) || ((r as any).workspaceFile && (r as any).workspaceFile.error && (r as any).workspaceFile.error.reason)); return (typeof k === 'string' && k) ? k : undefined } catch { return undefined } }
-      if (err !== undefined && err !== null) { if (logCtx) { const eHash = hash8(String(((err as any) && (err as any).message) || err)); if (cwdHash) logCtx.fire('warn', 'host.call.fail', { method: method, kind: kind, errorHash: eHash, cwdHash: cwdHash }); else logCtx.fire('warn', 'host.call.fail', { method: method, kind: kind, errorHash: eHash }) } }
+      const errorTextOf = function (v: any): string {
+        if (typeof v === 'string') return v
+        if (v && typeof v === 'object') {
+          for (const cand of [v.message, v.kind, v.reason]) {
+            if (typeof cand === 'string' && cand) return cand
+          }
+          return ''
+        }
+        return (v === undefined || v === null) ? '' : String(v)
+      }
+      const errorKindOf = function (r: any) { try { const k = r && ((r as any).errorKind || ((r as any).error && ((r as any).error.reason || (r as any).error.kind)) || ((r as any).workspaceFile && (r as any).workspaceFile.error && (r as any).workspaceFile.error.reason)); return (typeof k === 'string' && k) ? k : undefined } catch { return undefined } }
+      if (err !== undefined && err !== null) { if (logCtx) { const eHash = hash8(errorTextOf(err) || 'workspace-error'); if (cwdHash) logCtx.fire('warn', 'host.call.fail', { method: method, kind: kind, errorHash: eHash, cwdHash: cwdHash }); else logCtx.fire('warn', 'host.call.fail', { method: method, kind: kind, errorHash: eHash }) } }
       else if (res && (res as any).ok) { if (logCtx) { if (cwdHash) logCtx.fire('info', 'host.call', { method: method, latencyMs: Date.now() - t0, ok: true, kind: kind, cwdHash: cwdHash }); else logCtx.fire('info', 'host.call', { method: method, latencyMs: Date.now() - t0, ok: true, kind: kind }) } }
-      else if (logCtx) { const eHash = hash8(String((res && ((res as any).error || (res as any).errorKind)) || 'workspace-not-ok')); const ek = errorKindOf(res); if (ek && cwdHash) logCtx.fire('warn', 'host.call.fail', { method: method, kind: kind, errorHash: eHash, cwdHash: cwdHash, errorKind: ek }); else if (ek) logCtx.fire('warn', 'host.call.fail', { method: method, kind: kind, errorHash: eHash, errorKind: ek }); else if (cwdHash) logCtx.fire('warn', 'host.call.fail', { method: method, kind: kind, errorHash: eHash, cwdHash: cwdHash }); else logCtx.fire('warn', 'host.call.fail', { method: method, kind: kind, errorHash: eHash }) } } catch (eL) {} }
+      else if (logCtx) { const eHash = hash8(errorTextOf(res && (res as any).error) || errorTextOf(res && (res as any).errorKind) || 'workspace-not-ok'); const ek = errorKindOf(res); if (ek && cwdHash) logCtx.fire('warn', 'host.call.fail', { method: method, kind: kind, errorHash: eHash, cwdHash: cwdHash, errorKind: ek }); else if (ek) logCtx.fire('warn', 'host.call.fail', { method: method, kind: kind, errorHash: eHash, errorKind: ek }); else if (cwdHash) logCtx.fire('warn', 'host.call.fail', { method: method, kind: kind, errorHash: eHash, cwdHash: cwdHash }); else logCtx.fire('warn', 'host.call.fail', { method: method, kind: kind, errorHash: eHash }) } } catch (eL) {} }
   function loggedPhone(method: string, kind: string, fn: (...args: any[]) => Promise<any>) { return async function (...args: any[]) { const t0 = Date.now(); let cwdRaw: unknown = undefined; try { const a0 = args && args[0]; cwdRaw = (a0 && typeof (a0 as any).cwd === 'string') ? (a0 as any).cwd : undefined } catch {} try { const r = await fn.apply(null, args); phoneLog(method, kind, t0, r, null, cwdRaw); return r } catch (e) { phoneLog(method, kind, t0, null, e, cwdRaw); throw e } } }
   return { normCwd: normCwd, handleBind: loggedPhone('wf.bind', 'bind', handleBind), handleSetupLayout: loggedPhone('wf.setupLayout', 'setup-layout', handleSetupLayout), handleBindings: loggedPhone('wf.bindings', 'bindings', handleBindings), handleRegistry: loggedPhone('wf.registry', 'registry', handleRegistry), handleSelection: loggedPhone('wf.selection', 'selection', handleSelection), handleListLabels: loggedPhone('wf.listLabels', 'label-colors', handleListLabels), handleSetLabelColors: loggedPhone('wf.setLabelColors', 'label-colors', handleSetLabelColors), _migrateChoiceToFile: migrateChoiceToFile, resolveSandboxPolicy: resolveSandboxPolicy }
 }
