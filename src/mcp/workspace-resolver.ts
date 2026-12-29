@@ -65,13 +65,15 @@ function readEnvValue(env: EnvLookup | null | undefined, key: string): string {
   return typeof raw === 'string' ? raw.trim() : ''
 }
 
+const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/
+
 function normalizePath(raw: string): string {
   const trimmed = String(raw || '').trim()
-  if (!trimmed) return ''
+  if (!trimmed || CONTROL_CHAR_RE.test(trimmed)) return ''
   try {
     return path.resolve(trimmed)
   } catch {
-    return trimmed
+    return ''
   }
 }
 
@@ -273,10 +275,9 @@ export function createThinWorkspaceResolver(
     },
 
     async resolveCwd(explicitCwd?: unknown, opts?: { conversationId?: string }): Promise<string> {
-      // 1. 显式传入的 cwd 参数优先级最高。
+      // 1. 显式传入的 cwd 参数优先级最高；若显式传入了非法控制字符路径，直接返回空串拒绝，绝不静默串仓到别的根目录。
       if (typeof explicitCwd === 'string' && explicitCwd.trim().length > 0) {
-        const norm = normalizePath(explicitCwd)
-        if (norm) return norm
+        return normalizePath(explicitCwd)
       }
 
       // 2. MCP 客户端通告的实时 roots[0]。

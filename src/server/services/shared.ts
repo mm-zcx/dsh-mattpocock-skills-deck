@@ -15,13 +15,50 @@ import type { SidecarAssembly } from '../assembly.js'
 import { humanizeErrorMessage } from './error-sanitize.js'
 
 const WINDOWS_RENAME_RETRY_DELAYS_MS = [20, 30, 40, 50, 50] as const
+const STRICT_CTRL_RE = /[\x00-\x1f\x7f]/
+const MULTILINE_CTRL_RE = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/
+const WIN_INVALID_SEGMENT_RE = /[:*?"<>|]/
+const FORBIDDEN_OBJ_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+export const MAX_PATH_ARG_LEN = 4096
+export const MAX_SEGMENT_LEN = 200
+export const MAX_PREF_KEY_LEN = 128
+export const MAX_PREF_VALUE_LEN = 16 * 1024
+
+export function hasInvalidControlChars(raw: string, allowMultilineWhitespace = false): boolean {
+  return (allowMultilineWhitespace ? MULTILINE_CTRL_RE : STRICT_CTRL_RE).test(raw)
+}
+
+export function isForbiddenObjectKey(key: string): boolean {
+  return FORBIDDEN_OBJ_KEYS.has(key)
+}
+
+/** 校验用户文本字段（标题、评论、交接笔记、标签等）：拦截空字节、非法控制字符与超长入参。 */
+export function validateSafeText(
+  raw: unknown,
+  fieldName: string,
+  opts: { maxLen: number; allowMultilineWhitespace?: boolean; allowEmpty?: boolean },
+): { ok: true; value: string } | { ok: false; err: ApiErr } {
+  if (typeof raw !== 'string') {
+    return { ok: false, err: apiErr('invalid_input', `${fieldName} 必须是字符串`) }
+  }
+  if (!opts.allowEmpty && raw.trim().length === 0) {
+    return { ok: false, err: apiErr('invalid_input', `${fieldName} 不能为空`) }
+  }
+  if (raw.length > opts.maxLen) {
+    return { ok: false, err: apiErr('invalid_input', `${fieldName} 长度超出上限（最多 ${opts.maxLen} 字符）`) }
+  }
+  if (hasInvalidControlChars(raw, opts.allowMultilineWhitespace === true)) {
+    return { ok: false, err: apiErr('invalid_input', `${fieldName} 包含非法控制字符`) }
+  }
+  return { ok: true, value: raw }
+}
 
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 }
 
 export function isExistingDirSync(dirPath: string): boolean {
-  if (!dirPath || dirPath.includes('\0')) return false
+  if (!dirPath || dirPath.length > MAX_PATH_ARG_LEN || hasInvalidControlChars(dirPath)) return false
   try {
     return fsSync.statSync(dirPath).isDirectory()
   } catch {
@@ -31,7 +68,7 @@ export function isExistingDirSync(dirPath: string): boolean {
 
 export function fileUriToLocalPathSafe(uri: string): string | null {
   const raw = String(uri || '').trim()
-  if (!raw || raw.includes('\0')) return null
+  if (!raw || raw.length > MAX_PATH_ARG_LEN || hasInvalidControlChars(raw)) return null
   if (/^file:\/\//i.test(raw)) {
     try {
       const local = fileURLToPath(raw)
@@ -59,7 +96,7 @@ export function sameFsPath(a: string, b: string): boolean {
 export function validateSafeSegment(
   raw: unknown,
   fieldName: string,
-  opts: { allowDotInName?: boolean } = {},
+  opts: { allowDotInName?: boolean; maxLength?: number } = {},
 ): { ok: true; value: string } | { ok: false; err: ApiErr } {
   if (typeof raw !== 'string') {
     return { ok: false, err: apiErr('invalid_input', `${fieldName} 必须是非空字符串`) }
@@ -68,19 +105,25 @@ export function validateSafeSegment(
   if (!trimmed) {
     return { ok: false, err: apiErr('invalid_input', `${fieldName} 不能为空`) }
   }
+  const maxLen = opts.maxLength ?? MAX_SEGMENT_LEN
+  if (trimmed.length > maxLen) {
+    return { ok: false, err: apiErr('invalid_input', `非法 ${fieldName}：长度超出上限（最多 ${maxLen} 字符）`) }
+  }
   if (
-    trimmed.includes('\0')
+    hasInvalidControlChars(raw)
     || trimmed.includes('/')
     || trimmed.includes('\\')
+    || WIN_INVALID_SEGMENT_RE.test(trimmed)
     || trimmed === '.'
     || trimmed === '..'
     || trimmed.includes('..')
+    || /[. ]$/.test(trimmed)
     || /^[A-Za-z]:/.test(trimmed)
     || (!opts.allowDotInName && trimmed.startsWith('.'))
   ) {
     return {
       ok: false,
-      err: apiErr('invalid_input', `非法 ${fieldName}：不允许包含路径分隔符或路径穿越片段（..）`),
+      err: apiErr('invalid_input', `非法 ${fieldName}：不允许包含路径分隔符、控制字符或路径穿越片段（..）`),
     }
   }
   return { ok: true, value: trimmed }
@@ -121,8 +164,8 @@ export async function requireExistingWorkspaceCwd(
     return { ok: false, err: apiErr('invalid_input', '缺少必填的工作区目录（cwd）') }
   }
   const raw = rawCwd.trim()
-  if (raw.includes('\0')) {
-    return { ok: false, err: apiErr('invalid_input', '工作区目录（cwd）包含非法空字节') }
+  if (raw.length > MAX_PATH_ARG_LEN || hasInvalidControlChars(raw)) {
+    return { ok: false, err: apiErr('invalid_input', '工作区目录（cwd）包含非法控制字符或长度超出上限') }
   }
   if (/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(raw)) {
     return { ok: false, err: apiErr('invalid_input', '工作区目录（cwd）不允许包含未归一的 .. 穿越段') }
@@ -240,6 +283,12 @@ export class SharedUiPrefsStore {
     this.filePath = path.join(dataDir, 'ui-prefs.json')
   }
 
+  private validateKey(key: string): void {
+    if (typeof key !== 'string' || !key.trim() || key.length > MAX_PREF_KEY_LEN || hasInvalidControlChars(key) || isForbiddenObjectKey(key.trim())) {
+      throw new Error('偏好键名非法、含控制字符或超过长度上限')
+    }
+  }
+
   private async readFromDisk(): Promise<Record<string, string>> {
     try {
       const raw = await fsp.readFile(this.filePath, 'utf8')
@@ -247,7 +296,9 @@ export class SharedUiPrefsStore {
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
         const clean: Record<string, string> = {}
         for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
-          if (typeof v === 'string') clean[k] = v
+          if (typeof v === 'string' && !isForbiddenObjectKey(k) && !hasInvalidControlChars(k)) {
+            clean[k] = v
+          }
         }
         return clean
       }
@@ -289,18 +340,25 @@ export class SharedUiPrefsStore {
   }
 
   async set(key: string, value: string): Promise<Record<string, string>> {
+    this.validateKey(key)
+    if (typeof value !== 'string' || value.length > MAX_PREF_VALUE_LEN || value.includes('\0')) {
+      throw new Error('偏好值必须是合法字符串且不得超过长度上限')
+    }
+    const cleanKey = key.trim()
     return this.enqueue(async () => {
       const current = await this.readFromDisk()
-      current[key] = value
+      current[cleanKey] = value
       await this.writeAtomically(current)
       return { ...current }
     })
   }
 
   async remove(key: string): Promise<Record<string, string>> {
+    this.validateKey(key)
+    const cleanKey = key.trim()
     return this.enqueue(async () => {
       const current = await this.readFromDisk()
-      delete current[key]
+      delete current[cleanKey]
       await this.writeAtomically(current)
       return { ...current }
     })

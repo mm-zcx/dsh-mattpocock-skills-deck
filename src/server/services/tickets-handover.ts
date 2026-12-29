@@ -18,6 +18,7 @@ import {
   requireExistingWorkspaceCwd,
   safeUnexpectedError,
   validateSafeSegment,
+  validateSafeText,
 } from './shared.js'
 import { validateOptionalScope } from './tickets-helpers.js'
 
@@ -67,7 +68,7 @@ export async function executeTicketsHandover(
         : String(latest.file.name || '')
       const safeFile = validateSafeSegment(fileName, 'handoffFile', { allowDotInName: false })
       if (!safeFile.ok) {
-        return apiOk({ handover: { key: keyCheck.value, name: fileName } })
+        return apiOk({ handover: null })
       }
 
       const absFileCheck = assertPathInsideRoot(
@@ -93,9 +94,8 @@ export async function executeTicketsHandover(
       })
     }
 
-    if (typeof req.note !== 'string' || req.note.trim().length === 0) {
-      return apiErr('invalid_input', '写入交接记录时 note 不能为空')
-    }
+    const noteCheck = validateSafeText(req.note, '交接记录（note）', { maxLen: 256 * 1024, allowMultilineWhitespace: true })
+    if (!noteCheck.ok) return noteCheck.err
 
     const safeSlug = keyCheck.value.replace(/[^a-zA-Z0-9_-]+/g, '-').slice(0, 40) || 'ticket'
     const fileName = `${Date.now()}-${safeSlug}.md`
@@ -106,14 +106,14 @@ export async function executeTicketsHandover(
     if (!targetCheck.ok) return targetCheck.err
 
     await fsp.mkdir(handoffDirCheck.resolved, { recursive: true })
-    await fsp.writeFile(targetCheck.resolved, req.note, 'utf8')
+    await fsp.writeFile(targetCheck.resolved, noteCheck.value, 'utf8')
 
     return apiOk({
       handover: {
         key: keyCheck.value,
         name: fileName,
         mtime: Date.now(),
-        content: req.note,
+        content: noteCheck.value,
       },
     })
   } catch (err) {

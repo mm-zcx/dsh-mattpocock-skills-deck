@@ -12,10 +12,39 @@ import type { SidecarAssembly } from '../assembly.js'
 import { redactReplayableSecrets } from './error-sanitize.js'
 import {
   assertPathInsideRoot,
+  hasInvalidControlChars,
   isPlainObject,
   mapHostErrorToApiErr,
   validateSafeSegment,
 } from './shared.js'
+
+const MAX_LABEL_NAME_LEN = 100
+const MAX_LABEL_COUNT = 50
+
+/** 校验标签名数组：每项必须是非空字符串、无控制字符且不超过长度上限。 */
+export function validateLabelArray(
+  raw: unknown,
+  fieldName: string,
+): { ok: true; value: string[] } | { ok: false; err: ApiErr } {
+  if (!Array.isArray(raw)) {
+    return { ok: false, err: apiErr('invalid_input', `${fieldName} 必须是标签名字符串数组`) }
+  }
+  if (raw.length > MAX_LABEL_COUNT) {
+    return { ok: false, err: apiErr('invalid_input', `${fieldName} 标签数量超出上限（最多 ${MAX_LABEL_COUNT} 个）`) }
+  }
+  const clean: string[] = []
+  for (const item of raw) {
+    if (typeof item !== 'string') {
+      return { ok: false, err: apiErr('invalid_input', `${fieldName} 中每个标签名都必须是非空字符串`) }
+    }
+    const trimmed = item.trim()
+    if (!trimmed || trimmed.length > MAX_LABEL_NAME_LEN || hasInvalidControlChars(item)) {
+      return { ok: false, err: apiErr('invalid_input', `${fieldName} 包含非法标签名（空值、控制字符或超长）`) }
+    }
+    clean.push(trimmed)
+  }
+  return { ok: true, value: clean }
+}
 
 export const VALID_CREATE_KINDS = new Set([
   'map',

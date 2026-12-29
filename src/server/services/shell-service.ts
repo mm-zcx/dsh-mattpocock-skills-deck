@@ -19,12 +19,15 @@ import type { SidecarAssembly } from '../assembly.js'
 import { humanizeErrorMessage } from './error-sanitize.js'
 import {
   fileUriToLocalPathSafe,
+  hasInvalidControlChars,
   isExistingDirSync,
   isPlainObject,
   mapHostErrorToApiErr,
+  MAX_PATH_ARG_LEN,
   requireExistingWorkspaceCwd,
   safeUnexpectedError,
   sameFsPath,
+  validateSafeText,
 } from './shared.js'
 import {
   cacheWorkspaceProjectIdQuietly,
@@ -64,8 +67,8 @@ export function createShellService(
         return apiErr('invalid_input', 'targetPath 不能为空')
       }
       const rawTarget = req.targetPath.trim()
-      if (rawTarget.includes('\0') || /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(rawTarget)) {
-        return apiErr('invalid_input', '非法 targetPath：禁止包含空字节或路径穿越（..）片段')
+      if (rawTarget.length > MAX_PATH_ARG_LEN || hasInvalidControlChars(rawTarget) || /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(rawTarget)) {
+        return apiErr('invalid_input', '非法 targetPath：禁止包含控制字符、超长路径或路径穿越（..）片段')
       }
 
       let resolvedTarget = fileUriToLocalPathSafe(rawTarget)
@@ -125,10 +128,14 @@ export function createShellService(
       let normalizedInitialDir: string | undefined
       if (typeof req?.initialDir === 'string' && req.initialDir.trim().length > 0) {
         const trimmed = req.initialDir.trim()
-        if (trimmed.includes('\0') || /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(trimmed)) {
-          return apiErr('invalid_input', 'initialDir 包含非法路径片段')
+        if (trimmed.length > MAX_PATH_ARG_LEN || hasInvalidControlChars(trimmed) || /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(trimmed)) {
+          return apiErr('invalid_input', 'initialDir 包含非法路径片段或控制字符')
         }
         normalizedInitialDir = path.resolve(trimmed)
+      }
+      if (req?.title !== undefined && req.title !== null) {
+        const titleCheck = validateSafeText(req.title, 'title', { maxLen: 200, allowEmpty: true })
+        if (!titleCheck.ok) return titleCheck.err
       }
 
       try {
@@ -177,10 +184,14 @@ export function createShellService(
       if (typeof req.url !== 'string' || req.url.trim().length === 0) {
         return apiErr('invalid_input', 'url 不能为空')
       }
+      const rawUrl = req.url.trim()
+      if (rawUrl.length > MAX_PATH_ARG_LEN || hasInvalidControlChars(rawUrl)) {
+        return apiErr('invalid_input', 'url 含非法控制字符或长度超出上限')
+      }
 
       let parsedUrl: URL
       try {
-        parsedUrl = new URL(req.url.trim())
+        parsedUrl = new URL(rawUrl)
       } catch {
         return apiErr('invalid_input', '非法 URL 格式，请提供完整的 http:// 或 https:// 链接')
       }
@@ -212,12 +223,17 @@ export function createShellService(
       const cwdRes = await requireExistingWorkspaceCwd(req.cwd, assembly)
       if (!cwdRes.ok) return cwdRes.err
 
-      if (typeof req.message !== 'string' || req.message.trim().length === 0) {
-        return apiErr('invalid_input', 'message 不能为空')
-      }
-      const message = req.message.trim()
+      const msgCheck = validateSafeText(req.message, 'message', { maxLen: 64 * 1024, allowMultilineWhitespace: true })
+      if (!msgCheck.ok) return msgCheck.err
+      const message = msgCheck.value.trim()
       const cleanTitle = typeof req.title === 'string' && req.title.trim().length > 0 ? req.title.trim() : ''
+      if (cleanTitle && (cleanTitle.length > 200 || hasInvalidControlChars(cleanTitle))) {
+        return apiErr('invalid_input', 'title 含非法控制字符或超过 200 字符上限')
+      }
       const cleanModel = typeof req.model === 'string' && req.model.trim().length > 0 ? req.model.trim() : ''
+      if (cleanModel && (cleanModel.length > 120 || hasInvalidControlChars(cleanModel))) {
+        return apiErr('invalid_input', 'model 含非法控制字符或超过 120 字符上限')
+      }
 
       const lsAddress = readServiceEnvVar(assembly, options, 'ANTIGRAVITY_LS_ADDRESS')
       const csrfToken = readServiceEnvVar(assembly, options, 'ANTIGRAVITY_CSRF_TOKEN')

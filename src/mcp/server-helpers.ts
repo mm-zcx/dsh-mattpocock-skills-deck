@@ -64,11 +64,22 @@ export interface ThinMcpCliConfig {
   dataDir: string
 }
 
+const SAFE_CONTROL_RE = /[\x00-\x1f\x7f]/
+
+function safeStringifyArg(value: unknown): string {
+  if (typeof value === 'string') return value
+  try {
+    return JSON.stringify(value)
+  } catch {
+    return String(value)
+  }
+}
+
 /** 保护 MCP Stdio stdout：将所有 `console` 非协议输出统一重定向到 `stderr`。 */
 export function redirectConsoleToStderr(): void {
   const write = (tag: string, args: unknown[]) => {
     try {
-      const line = args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' ')
+      const line = sanitizeDiagnosticText(args.map(safeStringifyArg).join(' '), 512)
       process.stderr.write(`[matt-deck:${tag}] ${line}\n`)
     } catch {
       // 忽略序列化或 stderr 异常，确保协议 stdout 不被污染。
@@ -103,16 +114,29 @@ export function parseThinMcpCliArgs(
   let pluginRoot = detectDefaultPluginRoot()
   let dataDir = resolvePluginDataDir({ env, homeDir }) || path.join(os.homedir(), '.mattpocock-skills-deck')
 
+  const resolveCliPath = (raw: string): string | null => {
+    if (!raw || raw.includes('\0') || SAFE_CONTROL_RE.test(raw)) return null
+    try {
+      return path.resolve(raw)
+    } catch {
+      return null
+    }
+  }
+
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
     if (arg.startsWith('--plugin-root=')) {
-      pluginRoot = path.resolve(arg.slice('--plugin-root='.length))
+      const p = resolveCliPath(arg.slice('--plugin-root='.length))
+      if (p) pluginRoot = p
     } else if (arg === '--plugin-root' && argv[i + 1]) {
-      pluginRoot = path.resolve(argv[++i])
+      const p = resolveCliPath(argv[++i])
+      if (p) pluginRoot = p
     } else if (arg.startsWith('--data-dir=')) {
-      dataDir = path.resolve(arg.slice('--data-dir='.length))
+      const p = resolveCliPath(arg.slice('--data-dir='.length))
+      if (p) dataDir = p
     } else if (arg === '--data-dir' && argv[i + 1]) {
-      dataDir = path.resolve(argv[++i])
+      const p = resolveCliPath(argv[++i])
+      if (p) dataDir = p
     }
   }
 
@@ -176,8 +200,10 @@ export function readUiHtmlResource(
   fallbackTitle: string,
 ): string {
   const overridePath = process.env[envOverrideKey]
+  const safeOverride =
+    overridePath && !SAFE_CONTROL_RE.test(overridePath) ? path.resolve(overridePath) : ''
   const candidates = [
-    overridePath ? path.resolve(overridePath) : '',
+    safeOverride,
     path.join(pluginRoot, 'dist', filename),
     path.join(pluginRoot, filename),
   ].filter(Boolean)

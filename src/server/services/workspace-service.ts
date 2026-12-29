@@ -26,9 +26,11 @@ import type { SidecarAssembly } from '../assembly.js'
 import { humanizeErrorMessage } from './error-sanitize.js'
 import {
   fileUriToLocalPathSafe,
+  hasInvalidControlChars,
   isExistingDirSync,
   isPlainObject,
   mapHostErrorToApiErr,
+  MAX_PATH_ARG_LEN,
   requireExistingWorkspaceCwd,
   safeUnexpectedError,
   sameFsPath,
@@ -111,8 +113,9 @@ export function createWorkspaceService(assembly: SidecarAssembly): WorkspaceServ
         if (req !== undefined && !isPlainObject(req)) {
           return apiErr('invalid_input', 'workspace.list 请求体必须是 JSON 对象')
         }
-        const rawUris = Array.isArray(req?.workspaceUris) ? req.workspaceUris : []
-        const conversationId = typeof req?.conversationId === 'string' ? req.conversationId.trim() : ''
+        const rawUris = Array.isArray(req?.workspaceUris) ? req.workspaceUris.slice(0, 64) : []
+        const rawConvId = typeof req?.conversationId === 'string' ? req.conversationId.trim() : ''
+        const conversationId = rawConvId.length <= 128 && !hasInvalidControlChars(rawConvId) ? rawConvId : ''
 
         const candidates: string[] = []
         const addUnique = (dir: string | null): void => {
@@ -228,8 +231,8 @@ export function createWorkspaceService(assembly: SidecarAssembly): WorkspaceServ
         if (req.backendId !== null && typeof req.backendId !== 'string') {
           return apiErr('invalid_input', 'backendId 必须是字符串或 null')
         }
-        if (typeof req.backendId === 'string' && req.backendId.trim().length === 0) {
-          return apiErr('invalid_input', 'backendId 不能为空字符串')
+        if (typeof req.backendId === 'string' && (req.backendId.trim().length === 0 || req.backendId.trim().length > 64 || hasInvalidControlChars(req.backendId))) {
+          return apiErr('invalid_input', 'backendId 非法、含控制字符或超过长度上限')
         }
 
         const res = (await assembly.workspace.handleBind({
@@ -313,8 +316,12 @@ export function createWorkspaceService(assembly: SidecarAssembly): WorkspaceServ
           return apiErr('invalid_input', 'changes 必须是标签配色更改数组')
         }
         for (const item of req.changes) {
-          if (!isPlainObject(item) || typeof item.name !== 'string' || !item.name.trim() || typeof item.color !== 'string') {
-            return apiErr('invalid_input', 'changes 数组中的每一项都必须包含有效的 name 和 color 字符串')
+          if (
+            !isPlainObject(item)
+            || typeof item.name !== 'string' || !item.name.trim() || item.name.trim().length > 100 || hasInvalidControlChars(item.name)
+            || typeof item.color !== 'string' || item.color.length > 40 || hasInvalidControlChars(item.color)
+          ) {
+            return apiErr('invalid_input', 'changes 数组中的每一项都必须包含合法的 name 和 color 字符串')
           }
         }
 
@@ -347,8 +354,8 @@ export function createWorkspaceService(assembly: SidecarAssembly): WorkspaceServ
         if (!isPlainObject(req)) {
           return apiErr('invalid_input', 'workspace.attention 请求体必须是 JSON 对象')
         }
-        if (typeof req.windowId !== 'string' || req.windowId.trim().length === 0) {
-          return apiErr('invalid_input', 'workspace.attention 必须提供非空 windowId')
+        if (typeof req.windowId !== 'string' || req.windowId.trim().length === 0 || req.windowId.trim().length > 128 || hasInvalidControlChars(req.windowId)) {
+          return apiErr('invalid_input', 'workspace.attention 必须提供合法的非空 windowId')
         }
         if (typeof req.visible !== 'boolean') {
           return apiErr('invalid_input', 'workspace.attention 的 visible 字段必须是布尔值')
@@ -356,8 +363,8 @@ export function createWorkspaceService(assembly: SidecarAssembly): WorkspaceServ
         if (req.cwd !== null && typeof req.cwd !== 'string') {
           return apiErr('invalid_input', 'workspace.attention 的 cwd 字段必须是字符串或 null')
         }
-        if (typeof req.cwd === 'string' && req.cwd.includes('\0')) {
-          return apiErr('invalid_input', 'workspace.attention 的 cwd 包含非法空字节')
+        if (typeof req.cwd === 'string' && (req.cwd.length > MAX_PATH_ARG_LEN || hasInvalidControlChars(req.cwd) || /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(req.cwd))) {
+          return apiErr('invalid_input', 'workspace.attention 的 cwd 含非法控制字符、越界段或长度超限')
         }
 
         if (req.cwd === null && !req.visible) {

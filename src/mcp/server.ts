@@ -43,6 +43,12 @@ import {
   type ThinMcpIpcClientOptions,
 } from './ipc-client.js'
 import {
+  parseOptionalCwdArg,
+  parsePrefsMutateArgs,
+  sanitizeStatusNote,
+  sanitizeUpstreamError,
+} from './ipc-transport.js'
+import {
   buildToolList,
   DECK_TOOL_NAMES,
   detectDefaultPluginRoot,
@@ -181,7 +187,7 @@ export function createThinMcpServer(options: ThinMcpServerOptions = {}): ThinMcp
         contents: [{ uri: STATUS_APP_URI, mimeType: MCP_APP_MIME, text: html, _meta: { ui: { prefersBorder: false, csp: UI_RESOURCE_CSP } } }],
       }
     }
-    throw new Error(`未知资源地址：${uri}`)
+    throw new Error(`未知资源地址：${formatToolFailureMessage(uri)}`)
   })
 
   // ---------- Tools：12 个模型可见工具 + 2 个 app-only 窄转发口 ----------
@@ -190,9 +196,9 @@ export function createThinMcpServer(options: ThinMcpServerOptions = {}): ThinMcp
   }))
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
-    const name = request.params.name
+    const name = typeof request.params?.name === 'string' ? request.params.name : ''
     const rawArgs = (
-      request.params.arguments && typeof request.params.arguments === 'object'
+      request.params?.arguments && typeof request.params.arguments === 'object' && !Array.isArray(request.params.arguments)
         ? request.params.arguments
         : {}
     ) as Record<string, unknown>
@@ -215,50 +221,31 @@ export function createThinMcpServer(options: ThinMcpServerOptions = {}): ThinMcp
 
       // 2. deck_status_bar 与 app-only deck_status_refresh：经 /ipc/v1/statusBar.read 转发。
       if (name === 'deck_status_bar' || name === 'deck_status_refresh') {
-        const explicitCwd = typeof rawArgs.cwd === 'string' && rawArgs.cwd.trim() ? rawArgs.cwd.trim() : undefined
-        if (!explicitCwd) await refreshMcpRoots()
-        const cwd = await workspaces.resolveCwd(explicitCwd)
+        const cwdArg = parseOptionalCwdArg(rawArgs.cwd)
+        if (!cwdArg.ok) return { isError: true, content: [{ type: 'text', text: cwdArg.message }], structuredContent: { ok: false, error: 'invalid_input' } }
+        if (!cwdArg.cwd) await refreshMcpRoots()
+        const cwd = await workspaces.resolveCwd(cwdArg.cwd)
         const forceRefresh = rawArgs.force === true
-        const note = typeof rawArgs.note === 'string' ? rawArgs.note.trim() : ''
+        const note = sanitizeStatusNote(rawArgs.note)
 
         const res = await ipcClient.readStatusBar({ ...(cwd ? { cwd } : {}), forceRefresh })
         if (isSidecarUnreachablePayload(res)) return formatUnreachableToolResult(res)
         if (!res.ok) {
-          return {
-            isError: true,
-            content: [{ type: 'text', text: res.error.message }],
-            structuredContent: { ok: false, error: res.error },
-          }
+          const safeErr = sanitizeUpstreamError(res.error as { code: string; message: string; [k: string]: unknown })
+          return { isError: true, content: [{ type: 'text', text: safeErr.message }], structuredContent: { ok: false, error: safeErr } }
         }
         return formatStatusBarResult(res.data, note)
       }
 
       // 3. app-only deck_status_prefs：经 /ipc/v1/prefs.mutate 转发。
       if (name === 'deck_status_prefs') {
-        const action = rawArgs.action
-        let req: IpcPrefsMutateRequest
-        if (action === 'get') {
-          req = { action: 'get' }
-        } else if (action === 'set' && typeof rawArgs.key === 'string' && rawArgs.key.trim()) {
-          req = { action: 'set', key: rawArgs.key, value: String(rawArgs.value ?? '') }
-        } else if (action === 'remove' && typeof rawArgs.key === 'string' && rawArgs.key.trim()) {
-          req = { action: 'remove', key: rawArgs.key }
-        } else {
-          return {
-            isError: true,
-            content: [{ type: 'text', text: 'deck_status_prefs 参数无效：需要合法的 action 与 key' }],
-            structuredContent: { ok: false, error: 'invalid prefs action' },
-          }
-        }
-
-        const res = await ipcClient.mutatePrefs(req)
+        const parsed = parsePrefsMutateArgs(rawArgs)
+        if (!parsed.ok) return { isError: true, content: [{ type: 'text', text: parsed.message }], structuredContent: { ok: false, error: 'invalid prefs action' } }
+        const res = await ipcClient.mutatePrefs(parsed.req as IpcPrefsMutateRequest)
         if (isSidecarUnreachablePayload(res)) return formatUnreachableToolResult(res)
         if (!res.ok) {
-          return {
-            isError: true,
-            content: [{ type: 'text', text: res.error.message }],
-            structuredContent: { ok: false, error: res.error },
-          }
+          const safeErr = sanitizeUpstreamError(res.error as { code: string; message: string; [k: string]: unknown })
+          return { isError: true, content: [{ type: 'text', text: safeErr.message }], structuredContent: { ok: false, error: safeErr } }
         }
         return {
           content: [{ type: 'text', text: 'ok' }],
@@ -268,9 +255,10 @@ export function createThinMcpServer(options: ThinMcpServerOptions = {}): ThinMcp
 
       // 4. 10 个 deck_* 工单工具：经 /ipc/v1/deck.exec 转发至唯一 Sidecar。
       if (DECK_TOOL_NAMES.has(name)) {
-        const explicitCwd = typeof rawArgs.cwd === 'string' && rawArgs.cwd.trim() ? rawArgs.cwd.trim() : undefined
-        if (!explicitCwd) await refreshMcpRoots()
-        const cwd = await workspaces.resolveCwd(explicitCwd)
+        const cwdArg = parseOptionalCwdArg(rawArgs.cwd)
+        if (!cwdArg.ok) return { isError: true, content: [{ type: 'text', text: cwdArg.message }], structuredContent: { ok: false, error: 'invalid_input' } }
+        if (!cwdArg.cwd) await refreshMcpRoots()
+        const cwd = await workspaces.resolveCwd(cwdArg.cwd)
         if (!cwd) {
           return {
             content: [{ type: 'text', text: '未检测到当前工作区目录，请在调用参数中传入 cwd（工作区绝对路径），或先激活目标工作区后重试。' }],
@@ -289,11 +277,8 @@ export function createThinMcpServer(options: ThinMcpServerOptions = {}): ThinMcp
         })
         if (isSidecarUnreachablePayload(res)) return formatUnreachableToolResult(res)
         if (!res.ok) {
-          return {
-            isError: true,
-            content: [{ type: 'text', text: res.error.message }],
-            structuredContent: { ok: false, error: res.error },
-          }
+          const safeErr = sanitizeUpstreamError(res.error as { code: string; message: string; [k: string]: unknown })
+          return { isError: true, content: [{ type: 'text', text: safeErr.message }], structuredContent: { ok: false, error: safeErr } }
         }
         if (!res.data || !Array.isArray(res.data.content)) {
           return {

@@ -22,6 +22,7 @@ import {
 import type { SidecarAssembly } from '../assembly.js'
 import { humanizeErrorMessage } from './error-sanitize.js'
 import {
+  hasInvalidControlChars,
   isPlainObject,
   mapHostErrorToApiErr,
   requireExistingWorkspaceCwd,
@@ -115,9 +116,20 @@ function projectViewSnapshot(
   }
 }
 
+const MAX_ACK_IDS_CACHE = 2000
+
 export function createSnapshotService(assembly: SidecarAssembly): SnapshotService {
   const acknowledgedIds = new Set<string>()
   let ackAllTimestamp = 0
+
+  function markAcknowledged(id: string): void {
+    acknowledgedIds.add(id)
+    while (acknowledgedIds.size > MAX_ACK_IDS_CACHE) {
+      const oldest = acknowledgedIds.values().next().value
+      if (oldest === undefined) break
+      acknowledgedIds.delete(oldest)
+    }
+  }
 
   function notificationIdOf(item: Record<string, unknown>, idx: number): string {
     if (typeof item.id === 'string' && item.id) return item.id
@@ -187,8 +199,8 @@ export function createSnapshotService(assembly: SidecarAssembly): SnapshotServic
         if (typeof req.sinceRev !== 'number' || !Number.isFinite(req.sinceRev) || req.sinceRev < 0) {
           return apiErr('invalid_input', 'sinceRev 必须是非负数字')
         }
-        if (req.etag !== undefined && typeof req.etag !== 'string') {
-          return apiErr('invalid_input', 'etag 必须是字符串')
+        if (req.etag !== undefined && (typeof req.etag !== 'string' || req.etag.length > 128 || hasInvalidControlChars(req.etag))) {
+          return apiErr('invalid_input', 'etag 必须是合法字符串')
         }
 
         const sinceVersion = Math.floor(req.sinceRev)
@@ -254,10 +266,15 @@ export function createSnapshotService(assembly: SidecarAssembly): SnapshotServic
         const cwdCheck = await requireExistingWorkspaceCwd(req.cwd, assembly)
         if (!cwdCheck.ok) return cwdCheck.err
 
+        const rawReason = typeof req.reason === 'string' && req.reason.trim() ? req.reason.trim() : 'manual'
+        if (rawReason.length > 64 || hasInvalidControlChars(rawReason)) {
+          return apiErr('invalid_input', 'refresh.reason 含非法控制字符或超过长度上限')
+        }
+
         const res = (await assembly.snapshotOps.handleRefresh({
           cwd: cwdCheck.canonicalRoot,
           force: req.force !== false,
-          reason: req.reason || 'manual',
+          reason: rawReason,
         })) as Record<string, unknown> | null
 
         if (!res || res.ok === false) {
@@ -335,16 +352,19 @@ export function createSnapshotService(assembly: SidecarAssembly): SnapshotServic
             targetCwd ? { cwd: targetCwd } : {},
           )) as { events?: Array<Record<string, unknown>> } | null
           const events = Array.isArray(raw?.events) ? raw.events : []
-          events.forEach((item, idx) => acknowledgedIds.add(notificationIdOf(item, idx)))
+          events.forEach((item, idx) => markAcknowledged(notificationIdOf(item, idx)))
           return apiOk({ acknowledged: events.length })
         }
 
-        const ids = Array.isArray(req?.ids) ? req.ids : []
+        const ids = Array.isArray(req?.ids) ? req.ids.slice(0, 500) : []
         let count = 0
         for (const id of ids) {
-          if (typeof id === 'string' && id.trim()) {
-            acknowledgedIds.add(id.trim())
-            count += 1
+          if (typeof id === 'string') {
+            const clean = id.trim()
+            if (clean && clean.length <= 256 && !hasInvalidControlChars(clean)) {
+              markAcknowledged(clean)
+              count += 1
+            }
           }
         }
         return apiOk({ acknowledged: count })

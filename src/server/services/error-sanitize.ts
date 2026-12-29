@@ -9,9 +9,10 @@ const STACK_FRAME_RE = /(?:\r?\n\s*at\s+|\s+at\s+(?:async\s+)?[\w.$<>[\]]+\s*\([
 const HEADER_SECRET_RE = /((?:authorization|proxy-authorization|x-antigravity-csrf-token|x-sidecar-token|cookie|set-cookie)\s*[:=]\s*)(?:(?:Bearer|Basic|Token)\s+)?[^\s"',;\r\n]+/gi
 const STANDALONE_AUTH_RE = /\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{6,}/gi
 const KNOWN_TOKEN_PREFIX_RE = /\b(?:ghp|gho|ghu|ghs|ghr|github_pat|glpat|xox[baprs]|sk)[-_][A-Za-z0-9_-]{8,}/gi
-const KV_SECRET_RE = /(["']?(?:access[-_]?token|refresh[-_]?token|csrf[-_]?token|auth[-_]?token|api[-_]?key|private[-_]?key|secret|password|passwd|credential|authorization|cookie|token)["']?\s*[:=]\s*["']?)([^"',;\s&}\]]+)/gi
+const KV_SECRET_RE = /(["']?(?:access[-_]?token|refresh[-_]?token|csrf[-_]?token|auth[-_]?token|api[-_]?key|x-api-key|private[-_]?key|client[-_]?secret|secret|password|passwd|credential|authorization|cookie|token)["']?\s*[:=]\s*["']?)([^"',;\s&}\]]+)/gi
 const URL_BASIC_AUTH_RE = /(https?:\/\/[^/\s:@]+:)[^/\s@]+(@)/gi
 const HEX_64_TOKEN_RE = /\b[0-9a-f]{64}\b/gi
+const CTRL_CHAR_RE = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]+/g
 
 const WIN_DRIVE_PATH_RE = /[A-Za-z]:[\\/][^\s"'`,;)[\]\r\n<>|]+/g
 const UNC_PATH_RE = /\\\\[A-Za-z0-9_.-]+\\[^\s"'`,;)[\]\r\n<>|]+/g
@@ -115,15 +116,18 @@ export function humanizeErrorMessage(
     return safeFallback
   }
 
-  const cleaned = noPaths.replace(/\s+/g, ' ').trim()
+  const cleaned = noPaths.replace(CTRL_CHAR_RE, '').replace(/\s+/g, ' ').trim()
   return cleaned.length > 240 ? `${cleaned.slice(0, 240)}…` : cleaned
 }
 
-/** 诊断详情专用：仅遮蔽凭证与截断堆栈，适合在日志记录时保留排查线索。 */
+/** 诊断详情专用：仅遮蔽凭证、剥离控制字符与截断堆栈，适合在日志记录时保留排查线索。 */
 export function sanitizeDiagnosticErrorLine(raw: unknown, extraSecret?: string): string {
   const rawStr = typeof raw === 'string'
     ? raw
     : (raw instanceof Error ? raw.message : String(raw ?? ''))
   const firstLine = stripStackTrace(redactReplayableSecrets(rawStr, extraSecret))
+    .replace(CTRL_CHAR_RE, '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .trim()
   return firstLine.length > 240 ? `${firstLine.slice(0, 240)}…` : firstLine
 }

@@ -16,12 +16,14 @@ import {
   requireExistingWorkspaceCwd,
   safeUnexpectedError,
   validateSafeSegment,
+  validateSafeText,
 } from './shared.js'
 import {
   assertMdWriteSandbox,
   normalizeTicketFromDeckData,
   readFullTicketViaDeck,
   refreshSnapshotAfterWrite,
+  validateLabelArray,
   validateOptionalScope,
 } from './tickets-helpers.js'
 
@@ -98,26 +100,50 @@ export async function executeTicketsPatch(
       key: keyCheck.value,
       ...(effortId ? { effort: effortId } : {}),
     }
-    if (typeof patch.title === 'string') deckArgs.title = patch.title
-    if (typeof patch.comment === 'string') deckArgs.comment = patch.comment
-    if (Array.isArray(patch.addLabels)) deckArgs.addLabels = patch.addLabels
-    if (Array.isArray(patch.removeLabels)) deckArgs.removeLabels = patch.removeLabels
+    if (typeof patch.title === 'string') {
+      const tCheck = validateSafeText(patch.title, 'title', { maxLen: 500, allowEmpty: true })
+      if (!tCheck.ok) return tCheck.err
+      deckArgs.title = tCheck.value
+    }
+    if (typeof patch.comment === 'string') {
+      const cCheck = validateSafeText(patch.comment, 'comment', { maxLen: 64 * 1024, allowMultilineWhitespace: true, allowEmpty: true })
+      if (!cCheck.ok) return cCheck.err
+      deckArgs.comment = cCheck.value
+    }
+    if (Array.isArray(patch.addLabels)) {
+      const lblCheck = validateLabelArray(patch.addLabels, 'addLabels')
+      if (!lblCheck.ok) return lblCheck.err
+      deckArgs.addLabels = lblCheck.value
+    }
+    if (Array.isArray(patch.removeLabels)) {
+      const lblCheck = validateLabelArray(patch.removeLabels, 'removeLabels')
+      if (!lblCheck.ok) return lblCheck.err
+      deckArgs.removeLabels = lblCheck.value
+    }
     if (Array.isArray(patch.labels) && !patch.addLabels && !patch.removeLabels) {
-      deckArgs.addLabels = patch.labels
+      const lblCheck = validateLabelArray(patch.labels, 'labels')
+      if (!lblCheck.ok) return lblCheck.err
+      deckArgs.addLabels = lblCheck.value
     }
     if (Array.isArray(patch.assignees)) deckArgs.assignees = patch.assignees
     if (isPlainObject(patch.progress)) deckArgs.progress = patch.progress
     if (isPlainObject(patch.originalWords)) deckArgs.originalWords = patch.originalWords
     if (rawStatus === 'closed' || patch.close === true) {
       deckArgs.close = true
-      if (typeof patch.closeReason === 'string') deckArgs.closeReason = patch.closeReason
+      if (typeof patch.closeReason === 'string') {
+        const crCheck = validateSafeText(patch.closeReason, 'closeReason', { maxLen: 4096, allowMultilineWhitespace: true, allowEmpty: true })
+        if (!crCheck.ok) return crCheck.err
+        deckArgs.closeReason = crCheck.value
+      }
     }
     if (patch.resolveStatus === 'visible' || patch.resolveStatus === 'hidden') {
       deckArgs.resolveStatus = patch.resolveStatus
     }
 
     if (typeof patch.body === 'string') {
-      deckArgs.body = patch.body
+      const bCheck = validateSafeText(patch.body, 'body', { maxLen: 512 * 1024, allowMultilineWhitespace: true, allowEmpty: true })
+      if (!bCheck.ok) return bCheck.err
+      deckArgs.body = bCheck.value
       if (typeof patch.bodyDigest === 'string' && patch.bodyDigest.trim()) {
         deckArgs.bodyDigest = patch.bodyDigest.trim()
       } else {
@@ -189,9 +215,8 @@ export async function executeTicketsComments(
   try {
     let rev: number | undefined
     if (req.action === 'add') {
-      if (typeof req.body !== 'string' || req.body.trim().length === 0) {
-        return apiErr('invalid_input', '发表评论时 body 不能为空')
-      }
+      const bodyCheck = validateSafeText(req.body, '评论正文（body）', { maxLen: 64 * 1024, allowMultilineWhitespace: true })
+      if (!bodyCheck.ok) return bodyCheck.err
 
       if (/^\d+$/.test(keyCheck.value)) {
         const commentRes = (await assembly.ticketOps.handleCommentIssue({

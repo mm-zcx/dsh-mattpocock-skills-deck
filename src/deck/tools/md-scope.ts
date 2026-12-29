@@ -43,11 +43,14 @@ export const MD_SCOPE_LOCATE: Record<'effort' | 'feature', StringParam> = {
   },
 }
 
+const MAX_SCOPE_DIR_LEN = 120
+
 /** 目录名里不能出现的东西：返回一句人话原因，能用就返回空串。 */
 function badDirName(name: string): string {
   if (name === '.' || name === '..') return '它表示当前目录或上一级目录'
-  // 路径分隔符与 Windows 保留字符：拼进路径后会变成另一条路，或者写不出来。
-  if (/[\\/:*?"<>|\u0000-\u001f]/.test(name)) return '含有路径分隔符或文件名里不允许的字符'
+  if (name.length > MAX_SCOPE_DIR_LEN) return '目录名长度超过上限（最多 ' + MAX_SCOPE_DIR_LEN + ' 字符）'
+  // 路径分隔符与 Windows 保留字符及 DEL 控制字符：拼进路径后会变成另一条路，或者写不出来。
+  if (/[\\/:*?"<>|\u0000-\u001f\u007f]/.test(name)) return '含有路径分隔符或文件名里不允许的字符'
   // Windows 会把结尾的点和空格吞掉，导致「以为写了 A、实际落在 A」。
   if (/[. ]$/.test(name)) return '末尾是点或空格（Windows 上会被吞掉）'
   return ''
@@ -58,6 +61,13 @@ function badDirName(name: string): string {
  * 都没填 → 不限定（返回 ok，effortId 为空串）。选择困难时不猜，把话说明白让它重填。
  */
 export function readMdScope(a: Record<string, unknown>): MdScope {
+  if ((a.effort !== undefined && a.effort !== null && typeof a.effort !== 'string')
+    || (a.feature !== undefined && a.feature !== null && typeof a.feature !== 'string')) {
+    return {
+      ok: false,
+      message: 'effort 与 feature 必须是字符串目录名：请不要传入数字、数组或对象。',
+    }
+  }
   const effort = typeof a.effort === 'string' ? a.effort.trim() : ''
   const feature = typeof a.feature === 'string' ? a.feature.trim() : ''
   if (effort && feature) {

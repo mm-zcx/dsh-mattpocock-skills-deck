@@ -160,8 +160,9 @@ export async function openExternalViaPlatform(assembly: SidecarAssembly, url: st
   let args = [url]
 
   if (osName === 'win32') {
-    cmd = 'cmd'
-    args = ['/c', 'start', '', url]
+    // 经 rundll32 直接调用协议处理器，避免经 cmd.exe /c start 解释 URL 中的 &、|、^、% 等元字符引发命令注入。
+    cmd = 'rundll32.exe'
+    args = ['url.dll,FileProtocolHandler', url]
   } else if (osName === 'darwin') {
     cmd = 'open'
     args = [url]

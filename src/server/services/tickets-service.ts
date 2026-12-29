@@ -27,6 +27,7 @@ import {
   requireExistingWorkspaceCwd,
   safeUnexpectedError,
   validateSafeSegment,
+  validateSafeText,
 } from './shared.js'
 import { executeTicketsHandover } from './tickets-handover.js'
 import {
@@ -39,6 +40,7 @@ import {
   readMapFallbackFromSnapshot,
   refreshSnapshotAfterWrite,
   VALID_CREATE_KINDS,
+  validateLabelArray,
   validateOptionalScope,
   type ParsedContainerProjection,
 } from './tickets-helpers.js'
@@ -121,8 +123,21 @@ export function createTicketsService(assembly: SidecarAssembly): TicketsService 
         )
       }
 
-      if (typeof req.title !== 'string' || req.title.trim().length === 0) {
-        return apiErr('invalid_input', '工单标题（title）不能为空')
+      const titleCheck = validateSafeText(req.title, '工单标题（title）', { maxLen: 500 })
+      if (!titleCheck.ok) return titleCheck.err
+      if (typeof req.body === 'string') {
+        const bodyCheck = validateSafeText(req.body, '工单正文（body）', { maxLen: 256 * 1024, allowMultilineWhitespace: true, allowEmpty: true })
+        if (!bodyCheck.ok) return bodyCheck.err
+      }
+      if (typeof req.label === 'string' && req.label.trim()) {
+        const labelCheck = validateSafeText(req.label, 'label', { maxLen: 100 })
+        if (!labelCheck.ok) return labelCheck.err
+      }
+      let safeLabels: string[] | undefined
+      if (req.labels !== undefined) {
+        const labelsCheck = validateLabelArray(req.labels, 'labels')
+        if (!labelsCheck.ok) return labelsCheck.err
+        safeLabels = labelsCheck.value
       }
 
       const scopeCheck = validateOptionalScope(req)
@@ -150,12 +165,12 @@ export function createTicketsService(assembly: SidecarAssembly): TicketsService 
       try {
         const execArgs: Record<string, unknown> = {
           kind: req.kind,
-          title: req.title.trim(),
+          title: titleCheck.value.trim(),
           body: typeof req.body === 'string' ? req.body : '',
           ...(parentKey ? { parentKey } : {}),
           ...(effortId ? { effort: effortId } : {}),
           ...(typeof req.label === 'string' && req.label.trim() ? { label: req.label.trim() } : {}),
-          ...(Array.isArray(req.labels) ? { labels: req.labels } : {}),
+          ...(safeLabels ? { labels: safeLabels } : {}),
           ...(Array.isArray(req.blockedBy) ? { blockedBy: req.blockedBy } : {}),
         }
 
