@@ -217,14 +217,30 @@ export function renderSafeMarkdown({
         i += 1
       }
       if (i < lines.length) i += 1
-      const preProps: Record<string, unknown> = { key: nextKey(), className: 'ms-md-pre' }
+      const preKey = nextKey()
+      const preProps: Record<string, unknown> = { className: 'ms-md-pre' }
       const codeProps: Record<string, unknown> = {}
       if (fence.lang) {
         preProps['data-code-lang'] = fence.lang
         codeProps.className = `language-${fence.lang}`
         codeProps['data-lang'] = fence.lang
+        blocks.push(
+          h(
+            'div',
+            { key: preKey, className: 'ms-md-code-wrap', 'data-lang': fence.lang },
+            [
+              h(
+                'div',
+                { key: 'head', className: 'ms-md-code-head' },
+                h('span', { className: 'ms-md-code-lang' }, fence.lang),
+              ),
+              h('pre', { key: 'pre', ...preProps }, h('code', codeProps, codeLines.join('\n'))),
+            ],
+          ),
+        )
+      } else {
+        blocks.push(h('pre', { key: preKey, ...preProps }, h('code', codeProps, codeLines.join('\n'))))
       }
-      blocks.push(h('pre', preProps, h('code', codeProps, codeLines.join('\n'))))
       continue
     }
 

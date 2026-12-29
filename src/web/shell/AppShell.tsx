@@ -85,6 +85,7 @@ export function AppShell({
   const notifAnchorRef = React.useRef<HTMLDivElement | null>(null)
   const notifTriggerRef = React.useRef<HTMLButtonElement | null>(null)
   const toastTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
+  const tabBtnRefs = React.useRef<Partial<Record<AppTabId, HTMLButtonElement | null>>>({})
   const activePopoverRef = React.useRef<ActivePopoverKind>('none')
   activePopoverRef.current = activePopover
 
@@ -279,6 +280,21 @@ export function AppShell({
     { id: 'settings', label: tr(locale, 'cfg.status') },
   ]
 
+  const handleTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
+    if (isImeComposingKeyEvent(e) || e.ctrlKey || e.metaKey || e.altKey) return
+    let nextIndex = -1
+    if (e.key === 'ArrowRight') nextIndex = (currentIndex + 1) % tabs.length
+    else if (e.key === 'ArrowLeft') nextIndex = (currentIndex - 1 + tabs.length) % tabs.length
+    else if (e.key === 'Home') nextIndex = 0
+    else if (e.key === 'End') nextIndex = tabs.length - 1
+    if (nextIndex < 0) return
+    e.preventDefault()
+    const nextTab = tabs[nextIndex]
+    store.setActiveTab(nextTab.id)
+    const nextBtn = tabBtnRefs.current[nextTab.id]
+    if (nextBtn && typeof nextBtn.focus === 'function') nextBtn.focus()
+  }
+
   const renderCapsule = (tag: 'top' | 'bottom') => {
     const capProps = {
       counts,
@@ -337,17 +353,20 @@ export function AppShell({
         </form>
       )}
 
-      <nav className="ms-tabbar" role="tablist">
-        {tabs.map((tab) => (
-          <button key={tab.id} type="button" role="tab" aria-selected={view.activeTab === tab.id} className={`ms-tab ${view.activeTab === tab.id ? 'is-active' : ''}`} data-tab-id={tab.id} onClick={() => store.setActiveTab(tab.id)}>
-            {tab.label}
-          </button>
-        ))}
+      <nav className="ms-tabbar" role="tablist" aria-label={locale === 'zh' ? '主导航页签' : 'Primary navigation'}>
+        {tabs.map((tab, idx) => {
+          const isActive = view.activeTab === tab.id
+          return (
+            <button key={tab.id} ref={(el) => { tabBtnRefs.current[tab.id] = el }} id={`ms-tab-${tab.id}`} type="button" role="tab" aria-selected={isActive} aria-controls={`ms-tabpanel-${tab.id}`} tabIndex={isActive ? 0 : -1} className={`ms-tab ${isActive ? 'is-active' : ''}`} data-tab-id={tab.id} onClick={() => store.setActiveTab(tab.id)} onKeyDown={(e) => handleTabKeyDown(e, idx)}>
+              {tab.label}
+            </button>
+          )
+        })}
       </nav>
 
       {paneBarPos === 'top' && activeCwd && renderCapsule('top')}
 
-      <main className="ms-main">
+      <main id={`ms-tabpanel-${view.activeTab}`} role="tabpanel" aria-labelledby={`ms-tab-${view.activeTab}`} className="ms-main">
         {!activeCwd ? (
           <div className="ms-empty-state" data-testid="empty-workspace">
             <h3>{locale === 'zh' ? 'MattSkillsDeck 已就绪' : 'MattSkillsDeck Ready'}</h3>

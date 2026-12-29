@@ -38,7 +38,8 @@ export interface ParsedTableBlock {
   readonly nextIndex: number
 }
 
-const CODE_LANG_RE = /^[A-Za-z0-9_+#.-]{1,32}$/
+// 仅放行字母、数字、下划线、加号与连字符（上限 32 字符），防止畸形语言标识引发属性注入或撑破徽章头栏。
+const CODE_LANG_RE = /^[a-zA-Z0-9_+-]{1,32}$/
 const TABLE_SEP_CELL_RE = /^:?-{1,}:?$/
 
 /**
