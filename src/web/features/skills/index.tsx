@@ -46,6 +46,16 @@ export function SkillsFeature({
       aria-label={tr('panel.tabSkills')}
     >
       <div
+        className="ms-sr-only"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        data-testid="skills-live-status"
+      >
+        {ctrl.liveMessage}
+      </div>
+
+      <div
         className="ms-skills-rec-bar"
         data-testid="skills-recommended-bar"
         hidden={detailOpen}
@@ -61,7 +71,7 @@ export function SkillsFeature({
           type="button"
           className="ms-capsule-chip ms-skills-rec-pill"
           data-testid="skill-rec-ask-matt"
-          onClick={() => ctrl.openSkill(RECOMMENDED_SKILL_NAME)}
+          onClick={(e) => ctrl.openSkill(RECOMMENDED_SKILL_NAME, { from: 'rec', element: e.currentTarget })}
         >
           /{RECOMMENDED_SKILL_NAME}
         </button>
@@ -70,16 +80,23 @@ export function SkillsFeature({
       {ctrl.activeLayer ? (
         <SkillDetailReader
           layer={ctrl.activeLayer}
+          stack={ctrl.stack}
           stackDepth={ctrl.stack.length}
           locale={locale}
           tr={tr}
+          triggerFeedback={ctrl.triggerFeedback}
           onClose={ctrl.closeTopLayer}
+          onJumpToLayer={ctrl.jumpToLayer}
+          onCloseAll={ctrl.closeAllLayers}
           onRetry={ctrl.retryActiveLayer}
           onToggleLang={ctrl.toggleBodyLang}
           onCopyPath={ctrl.copyActivePath}
           onTrigger={ctrl.triggerSkill}
           onOpenSkill={ctrl.openSkill}
           onOpenExternalUrl={handleOpenExternalUrl}
+          onRecordScroll={ctrl.recordLayerScroll}
+          onConsumeRestore={ctrl.consumeRestoreForLayer}
+          onAnnounce={ctrl.announceLive}
         />
       ) : (
         <SkillsList
@@ -88,9 +105,13 @@ export function SkillsFeature({
           tr={tr}
           loading={ctrl.listLoading}
           error={ctrl.listError}
+          triggerFeedback={ctrl.triggerFeedback}
+          listRootRef={ctrl.listRootRef}
           onReload={() => void ctrl.reloadList()}
           onOpenDetail={ctrl.openSkill}
           onTrigger={(name) => void ctrl.triggerSkill(name)}
+          onAnnounce={ctrl.announceLive}
+          onConsumeRestore={ctrl.consumeRestoreForList}
         />
       )}
     </section>

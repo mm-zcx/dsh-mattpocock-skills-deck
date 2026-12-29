@@ -58,6 +58,116 @@ export interface CopyTextOutcome {
   readonly reason: 'clipboard' | 'fallback-needed'
 }
 
+export interface SkillTriggerFeedback {
+  readonly skillName: string
+  readonly status: 'done' | 'error'
+  readonly nonce: number
+}
+
+export interface SkillOpenOrigin {
+  readonly from: 'list' | 'rec' | 'ref'
+  readonly scrollTop?: number
+  readonly sourceSkillName?: string
+  readonly element?: HTMLElement | null
+}
+
+export interface SkillPendingRestore {
+  readonly mode: 'layer' | 'list'
+  readonly layerId?: number
+  readonly scrollTop: number
+  readonly focusSelector: string | null
+  readonly fallbackElement: HTMLElement | null
+}
+
+/**
+ * 统一判断按键事件是否处于输入法组词态，避免中文/日文选词按 Escape 误清空或误退出详情栈。
+ */
+export function isImeComposingKeyEvent(event: {
+  readonly isComposing?: boolean
+  readonly keyCode?: number
+  readonly nativeEvent?: { readonly isComposing?: boolean; readonly keyCode?: number }
+}): boolean {
+  const native = event.nativeEvent
+  return Boolean(
+    event.isComposing
+    || event.keyCode === 229
+    || native?.isComposing
+    || native?.keyCode === 229,
+  )
+}
+
+/**
+ * 判定 `deliverPrompt` 回执是否成功；同时兼容标准 `{ ok: boolean }` 对象与测试桩布尔返回值。
+ */
+export function isPromptDeliverySucceeded(outcome: unknown): boolean {
+  if (outcome === false) return false
+  if (outcome && typeof outcome === 'object' && 'ok' in outcome) {
+    return (outcome as { ok?: unknown }).ok !== false
+  }
+  return true
+}
+
+/**
+ * 按当前搜索词与重要度筛选组合生成清晰的空状态重置引导文案。
+ */
+export function buildEmptyFilterGuidance(opts: {
+  readonly query: string
+  readonly importance: 'all' | MattSkillImportance
+  readonly importanceLabel: string
+  readonly totalCount: number
+  readonly locale: 'zh' | 'en'
+}): string {
+  const trimmed = opts.query.trim()
+  if (opts.locale === 'zh') {
+    if (trimmed && opts.importance !== 'all') {
+      return `未找到匹配“${trimmed}”且属于“${opts.importanceLabel}”的技能，请调整关键词或重置筛选以查看全部 ${opts.totalCount} 项技能。`
+    }
+    if (trimmed) {
+      return `未找到匹配“${trimmed}”的技能，请换个关键词或重置筛选以查看全部 ${opts.totalCount} 项技能。`
+    }
+    if (opts.importance !== 'all') {
+      return `“${opts.importanceLabel}”分类下暂无匹配技能，请重置筛选以查看全部 ${opts.totalCount} 项技能。`
+    }
+    return `暂无可展示的技能，请重置筛选以查看全部 ${opts.totalCount} 项技能。`
+  }
+
+  if (trimmed && opts.importance !== 'all') {
+    return `No skills match "${trimmed}" under "${opts.importanceLabel}". Try another keyword or reset filters to view all ${opts.totalCount} skills.`
+  }
+  if (trimmed) {
+    return `No skills match "${trimmed}". Try another keyword or reset filters to view all ${opts.totalCount} skills.`
+  }
+  if (opts.importance !== 'all') {
+    return `No skills found under "${opts.importanceLabel}". Reset filters to view all ${opts.totalCount} skills.`
+  }
+  return `No skills to display. Reset filters to view all ${opts.totalCount} skills.`
+}
+
+/**
+ * 在元素链上查找最近的可滚动容器，用于从详情返回列表时精确还原外层滚动位置。
+ */
+export function findScrollableAncestor(el: HTMLElement | null | undefined): HTMLElement | null {
+  let cur: HTMLElement | null = el ?? null
+  while (cur) {
+    const view = cur.ownerDocument?.defaultView
+    const computed = view && typeof view.getComputedStyle === 'function'
+      ? view.getComputedStyle(cur)
+      : null
+    const overflowY = computed && typeof computed.getPropertyValue === 'function'
+      ? (computed as unknown as { overflowY?: string }).overflowY || computed.getPropertyValue('overflow-y')
+      : ''
+    const hasScrollStyle = overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay'
+    const hasScrollOverflow = typeof cur.scrollHeight === 'number'
+      && typeof cur.clientHeight === 'number'
+      && cur.scrollHeight > cur.clientHeight
+    if (hasScrollStyle || hasScrollOverflow || cur.scrollTop > 0) {
+      return cur
+    }
+    cur = cur.parentElement
+  }
+  return null
+}
+
 /**
  * 判定失败回包是否因切仓代次过期或请求中止产生。
  * 纯结构判定，避免直接引入 api/client 导致 esbuild 跨分包产生共享分片。
@@ -145,6 +255,32 @@ export function popSkillLayer(stack: ReadonlyArray<SkillDetailLayer>): SkillDeta
   return stack.slice(0, -1)
 }
 
+/**
+ * 面包屑直跳：保留指定 `layerId` 及其下层，弹出其上的所有层。
+ * 若目标层已不在栈中则返回原栈浅拷贝，避免误清当前阅读态。
+ */
+export function popToSkillLayer(
+  stack: ReadonlyArray<SkillDetailLayer>,
+  layerId: number,
+): SkillDetailLayer[] {
+  const idx = stack.findIndex((item) => item.layerId === layerId)
+  if (idx < 0) return [...stack]
+  return stack.slice(0, idx + 1)
+}
+
+/** 清理已不在栈中的层键（如滚动位置与返回焦点记录），防止长期阅读堆积过期引用。 */
+export function pruneLayerRecordMap<T>(
+  map: Map<number, T>,
+  activeStack: ReadonlyArray<SkillDetailLayer>,
+): void {
+  const alive = new Set(activeStack.map((item) => item.layerId))
+  for (const key of Array.from(map.keys())) {
+    if (!alive.has(key)) {
+      map.delete(key)
+    }
+  }
+}
+
 /** 按稳定 `layerId` 更新仍存在于栈中的层（已弹出或被挤出栈的晚到响应直接忽略）。 */
 export function updateSkillLayerById(
   stack: ReadonlyArray<SkillDetailLayer>,
@@ -158,6 +294,40 @@ export function updateSkillLayerById(
     return updater(item)
   })
   return changed ? next : [...stack]
+}
+
+/** 按初始缓存或加载态构造栈层快照对象，减少控制器中的重复字段模板。 */
+export function createSkillDetailLayer(
+  layerId: number,
+  skillName: string,
+  cached?: SkillDocPayload,
+): SkillDetailLayer {
+  if (cached) {
+    return {
+      layerId,
+      skillName,
+      phase: 'ready',
+      bodyLang: cached.en ? 'en' : 'zh',
+      en: cached.en,
+      zh: cached.zh,
+      path: cached.path,
+      pathZh: cached.pathZh,
+      errorMessage: null,
+      copied: false,
+    }
+  }
+  return {
+    layerId,
+    skillName,
+    phase: 'loading',
+    bodyLang: 'en',
+    en: null,
+    zh: null,
+    path: null,
+    pathZh: null,
+    errorMessage: null,
+    copied: false,
+  }
 }
 
 /** 获取当前层在当前阅读语种下应复制的文档路径（中文态优先 `pathZh`，回落 `path`）。 */
