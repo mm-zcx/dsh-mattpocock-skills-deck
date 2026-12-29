@@ -188,3 +188,21 @@ export function isCancelEscapeKey(event: {
 export function isTemplateDraftDirty(draftText: string, baselineText: string): boolean {
   return draftText !== baselineText
 }
+
+/**
+ * 从模板草稿中按首次出现顺序提取去重后的 `{xxx}` 占位符名称。
+ * 忽略双花括号模板指令（如 `{{shared:firstPrinciples}}`）、空括号与含空白/引号的文本。
+ */
+export function extractDraftPlaceholders(text: string): string[] {
+  if (!text) return []
+  const seen = new Set<string>()
+  const re = /\{([A-Za-z0-9_.-]+)\}/g
+  let match: RegExpExecArray | null
+  while ((match = re.exec(text)) !== null) {
+    const start = match.index
+    const end = start + match[0].length
+    if (text[start - 1] === '{' || text[end] === '}') continue
+    seen.add(match[1])
+  }
+  return Array.from(seen)
+}

@@ -12,6 +12,7 @@ import * as React from 'react'
 import type { LogsExportData, LogsStatusData } from '../../../shared/api-contract/index.js'
 import type { LocaleCode } from '../../inline/shared-prefs.js'
 import type { TranslateFn } from '../../shell/i18n.js'
+import { LogHealthStrip } from './LogHealthStrip.js'
 import { formatBytes, isCancelEscapeKey } from './settings-utils.js'
 
 export type LogsBusyAction = 'status' | 'switch' | 'export' | 'openDir' | 'clear' | null
@@ -159,6 +160,7 @@ export function LogsSection({
             {status?.logDir ?? '--'}
           </span>
         </div>
+        <LogHealthStrip locale={locale} tr={tr} summary={status?.logSummary} />
       </div>
 
       <div className="ms-action-row">

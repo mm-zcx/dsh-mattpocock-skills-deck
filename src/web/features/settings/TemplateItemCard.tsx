@@ -11,7 +11,24 @@ import * as React from 'react'
 
 import { PROMPT_TEMPLATE_DATA, type PromptTemplateId } from '../../generated/prompt-data.js'
 import type { LocaleCode } from '../../inline/shared-prefs.js'
-import { getTemplateDisplayMeta, isCancelEscapeKey } from './settings-utils.js'
+import { isImeComposingKeyEvent } from '../../shell/shell-parts.js'
+import { extractDraftPlaceholders, getTemplateDisplayMeta, isCancelEscapeKey } from './settings-utils.js'
+
+/** 判断按键事件是否为 Ctrl+S / Cmd+S 保存快捷键（跳过输入法组词态与 Alt/Shift 组合键）。 */
+export function isSaveShortcutKey(event: {
+  readonly key: string
+  readonly ctrlKey?: boolean
+  readonly metaKey?: boolean
+  readonly altKey?: boolean
+  readonly shiftKey?: boolean
+  readonly isComposing?: boolean
+  readonly keyCode?: number
+  readonly nativeEvent?: { readonly isComposing?: boolean; readonly keyCode?: number }
+}): boolean {
+  if (isImeComposingKeyEvent(event)) return false
+  if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return false
+  return event.key.toLowerCase() === 's'
+}
 
 export interface TemplateItemCardProps {
   readonly id: PromptTemplateId
@@ -63,6 +80,10 @@ export function TemplateItemCard({
   const confirmTitleId = `tpl-reset-confirm-title-${id}`
   const confirmDescId = `tpl-reset-confirm-desc-${id}`
   const errorId = `tpl-error-${id}`
+  const draftPlaceholders = React.useMemo(
+    () => (isEditing ? extractDraftPlaceholders(draftText) : []),
+    [isEditing, draftText],
+  )
 
   React.useEffect(() => {
     if (confirmingReset) {
@@ -115,6 +136,12 @@ export function TemplateItemCard({
       e.stopPropagation()
       cancelResetConfirm(true)
     }
+  }
+
+  const handleTextareaKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (!isSaveShortcutKey(e)) return
+    e.preventDefault()
+    void handleSaveClick()
   }
 
   return (
@@ -259,10 +286,25 @@ export function TemplateItemCard({
 
       {isEditing && (
         <div className="ms-tpl-editor">
+          {draftPlaceholders.length > 0 && (
+            <div
+              className="ms-tpl-placeholder-chips ms-chip-row ms-settings-chips"
+              role="list"
+              aria-label={isZh ? '当前草稿占位符' : 'Draft placeholders'}
+              data-testid={`tpl-draft-placeholders-${id}`}
+            >
+              {draftPlaceholders.map((name) => (
+                <span key={name} className="ms-pixel-chip" role="listitem">
+                  {`{${name}}`}
+                </span>
+              ))}
+            </div>
+          )}
           <textarea
             className="ms-textarea ms-tpl-textarea"
             value={draftText}
             onChange={(e) => onDraftChange(e.target.value)}
+            onKeyDown={handleTextareaKeyDown}
             aria-label={isZh ? `编辑 ${id} 模板` : `Edit ${id} template`}
             aria-invalid={errorMessage ? true : undefined}
             aria-describedby={errorMessage ? errorId : undefined}
