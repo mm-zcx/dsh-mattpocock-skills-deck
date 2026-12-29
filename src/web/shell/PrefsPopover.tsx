@@ -146,7 +146,7 @@ export function PrefsPopover({
             data-testid="auto-inline-btn"
             onClick={onToggleAutoInlineBar}
           >
-            <span className="ms-prefs-row-label">{locale === 'zh' ? '对话快捷条' : 'Inline bar'}</span>
+            <span className="ms-prefs-row-label">{locale === 'zh' ? '下一步建议' : 'Next steps'}</span>
             <span className="ms-prefs-row-val">{inlineBarValue}</span>
           </button>
         </div>

@@ -164,18 +164,18 @@ export function PrefsSection({
 
       <div className="ms-pref-row">
         <div className="ms-pref-row-head">
-          <span className="ms-pref-label">{isZh ? '对话流中间自动状态条' : 'Auto Inline Status Bar'}</span>
+          <span className="ms-pref-label">{isZh ? '对话自动推荐下一步' : 'Auto Next-Step Suggestions'}</span>
           <span className="ms-pref-hint">
             {prefs.autoInlineBar ? (isZh ? '开启' : 'On') : (isZh ? '关闭' : 'Off')}
           </span>
         </div>
         {renderSegment<'on' | 'off'>(
-          isZh ? '对话流中间自动状态条' : 'Auto Inline Status Bar',
+          isZh ? '对话自动推荐下一步' : 'Auto Next-Step Suggestions',
           PREF_KEY_AUTO_INLINE_BAR,
           serializeAutoInlineBar(prefs.autoInlineBar),
           [
-            { value: 'on', label: isZh ? '自动附带: 开' : 'Auto Bar: On', testId: 'pref-auto-inline-on' },
-            { value: 'off', label: isZh ? '自动附带: 关' : 'Auto Bar: Off', testId: 'pref-auto-inline-off' },
+            { value: 'on', label: isZh ? '自动推荐: 开' : 'Auto Suggest: On', testId: 'pref-auto-inline-on' },
+            { value: 'off', label: isZh ? '自动推荐: 关' : 'Auto Suggest: Off', testId: 'pref-auto-inline-off' },
           ],
         )}
       </div>

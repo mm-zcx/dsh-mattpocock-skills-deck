@@ -1,8 +1,8 @@
 /**
- * src/web/inline/suggest-bubble/suggest-bubble.css —— 对话内联建议气泡样式
+ * src/web/inline/suggest-bubble/suggest-bubble.css —— 对话内联下一步建议胶囊样式
  *
  * 与右侧主面板共享 src/web/styles/tokens.css 单一真源，零裸十六进制色值、零强制优先声明、零全局覆盖；
- * 统一建议胶囊字重与反馈行固定高度，确保悬停、聚焦、切换与异步反馈时零尺寸抖动。
+ * 默认收起为轻巧单行胶囊，展开卡片支持原地编辑与固定单行反馈槽，确保交互零抖动。
  */
 
 :root {
@@ -22,10 +22,10 @@ body,
 }
 
 .ag-sug-wrap {
-  padding: var(--ms-space-6) var(--ms-space-2);
+  padding: var(--ms-space-4) 1px;
   display: flex;
   flex-direction: column;
-  gap: var(--ms-space-8);
+  gap: var(--ms-space-6);
   max-width: 100%;
   box-sizing: border-box;
 }
@@ -33,31 +33,54 @@ body,
 .ag-sug-row {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--ms-space-6);
+  gap: var(--ms-space-4);
   max-width: 100%;
   box-sizing: border-box;
+}
+
+.ag-sug-pill-wrap {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  border-radius: var(--ms-radius-pill);
+  border: 1px solid var(--ms-card-border);
+  background: var(--ms-card);
+  overflow: hidden;
+  box-sizing: border-box;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.ag-sug-pill-wrap:hover {
+  border-color: var(--ms-spec-border);
+  background: var(--ms-bg);
+}
+
+.ag-sug-pill-wrap.active {
+  border-color: var(--ms-spec-border);
+  background: var(--ms-spec-bg);
 }
 
 .ag-sug-chip {
   display: inline-flex;
   align-items: center;
-  gap: var(--ms-space-6);
+  gap: var(--ms-space-4);
   min-width: 0;
   max-width: 100%;
-  min-height: 26px;
-  padding: var(--ms-space-4) var(--ms-space-10);
+  min-height: 24px;
+  padding: var(--ms-space-2) var(--ms-space-8);
+  border: none;
   border-radius: var(--ms-radius-pill);
-  border: 1px solid var(--ms-card-border);
-  background: var(--ms-card);
+  background: transparent;
   color: var(--ms-fg);
   cursor: pointer;
   font-family: var(--ms-font-sans);
   font-size: var(--ms-text-sm);
   font-weight: 500;
-  line-height: 1.35;
+  line-height: 1.3;
   text-align: left;
   box-sizing: border-box;
-  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+  transition: color 120ms ease;
 }
 
 .ag-sug-chip-title {
@@ -65,15 +88,39 @@ body,
   overflow-wrap: anywhere;
 }
 
-.ag-sug-chip:hover:not(.active) {
-  background: var(--ms-bg);
-  border-color: var(--ms-spec-border);
+.ag-sug-chip.active {
+  color: var(--ms-spec-fg);
 }
 
-.ag-sug-chip.active {
-  border-color: var(--ms-spec-border);
+.ag-sug-quick-send {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-left: 1px solid var(--ms-card-border);
+  background: transparent;
+  color: var(--ms-muted-fg);
+  font-family: var(--ms-font-sans);
+  font-size: var(--ms-text-xs);
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.ag-sug-quick-send:hover:not(:disabled) {
   background: var(--ms-spec-bg);
   color: var(--ms-spec-fg);
+}
+
+.ag-sug-quick-send:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .ag-sug-score-group {
@@ -84,7 +131,7 @@ body,
 }
 
 .ag-sug-prio-track {
-  width: 28px;
+  width: 18px;
   height: 4px;
   border-radius: var(--ms-radius-pill);
   background: var(--ms-border);
@@ -133,16 +180,57 @@ body,
   background: var(--ms-card);
   color: var(--ms-card-fg);
   border-radius: var(--ms-radius-md);
-  padding: var(--ms-space-10) var(--ms-space-12);
+  padding: var(--ms-space-8) var(--ms-space-10);
   display: flex;
   flex-direction: column;
   gap: var(--ms-space-6);
   font-size: var(--ms-text-sm);
-  line-height: 1.5;
+  line-height: 1.45;
   box-shadow: var(--ms-shadow-xs);
   min-width: 0;
   max-width: 100%;
   box-sizing: border-box;
+}
+
+.ag-sug-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ms-space-6);
+  padding-bottom: var(--ms-space-4);
+  border-bottom: 1px solid var(--ms-card-border);
+}
+
+.ag-sug-card-title {
+  font-weight: 600;
+  color: var(--ms-fg);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ag-sug-collapse-btn {
+  flex: 0 0 auto;
+  height: 22px;
+  padding: 0 var(--ms-space-6);
+  border: 1px solid transparent;
+  border-radius: var(--ms-radius-sm);
+  background: transparent;
+  color: var(--ms-muted-fg);
+  font-family: var(--ms-font-sans);
+  font-size: var(--ms-text-xs);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ag-sug-collapse-btn:hover {
+  background: var(--ms-bg);
+  color: var(--ms-fg);
+}
+
+.ag-sug-meta {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-space-2);
 }
 
 .ag-sug-line {
@@ -157,16 +245,19 @@ body,
 }
 
 .ag-sug-prompt {
-  margin-top: var(--ms-space-2);
+  width: 100%;
+  min-height: 48px;
   padding: var(--ms-space-6) var(--ms-space-8);
   border-radius: var(--ms-radius-sm);
   background: var(--ms-bg);
   border: 1px dashed var(--ms-card-border);
   color: var(--ms-fg);
-  white-space: pre-wrap;
+  font-family: var(--ms-font-sans);
+  font-size: var(--ms-text-sm);
+  line-height: 1.45;
+  resize: vertical;
   overflow-wrap: anywhere;
   word-break: break-word;
-  font-size: var(--ms-text-sm);
   min-width: 0;
   box-sizing: border-box;
 }
@@ -175,7 +266,6 @@ body,
   display: flex;
   flex-wrap: wrap;
   gap: var(--ms-space-6);
-  margin-top: var(--ms-space-4);
   max-width: 100%;
 }
 
@@ -222,6 +312,9 @@ body,
 }
 
 .ag-sug-chip:focus-visible,
+.ag-sug-quick-send:focus-visible,
+.ag-sug-collapse-btn:focus-visible,
+.ag-sug-prompt:focus-visible,
 .ag-sug-btn:focus-visible {
   outline: 2px solid var(--ms-ring);
   outline-offset: 1px;
@@ -242,8 +335,14 @@ body,
   box-sizing: border-box;
 }
 
+.ag-sug-note-compact {
+  padding: 0 var(--ms-space-4);
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .ag-sug-pill-wrap,
   .ag-sug-chip,
+  .ag-sug-quick-send,
   .ag-sug-btn,
   .ag-sug-prio-fill {
     transition: none;
@@ -253,10 +352,10 @@ body,
 /* 窄宽度自适应（320px–600px）：收紧边距，避免长标题与操作按钮撑破容器 */
 @media (max-width: 480px) {
   .ag-sug-card {
-    padding: var(--ms-space-8) var(--ms-space-10);
+    padding: var(--ms-space-8);
   }
   .ag-sug-chip {
-    padding: var(--ms-space-4) var(--ms-space-8);
+    padding: var(--ms-space-2) var(--ms-space-6);
   }
 }
 

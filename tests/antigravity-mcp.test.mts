@@ -532,8 +532,9 @@ test('Antigravity 单核打包产物双进程端到端全流程验证', async (t
     const preMsg0 = String(preOut0.injectSteps?.[0]?.systemMessage?.systemMessage || '')
     assert.ok(
       Array.isArray(preOut0.injectSteps)
-        && preMsg0.includes('deck_status_bar')
-        && preMsg0.includes('suggest_next_steps'),
+        && preMsg0.includes('suggest_next_steps')
+        && !preMsg0.includes('调用一次 deck_status_bar')
+        && preMsg0.includes('不要在回复末尾自动调用 deck_status_bar'),
     )
     assert.deepEqual(
       runHook({

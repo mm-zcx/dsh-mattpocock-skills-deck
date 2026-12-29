@@ -7,8 +7,8 @@
  *      ${PLUGIN_DATA}/host-workspace.json（供 MCP 工具与 Sidecar 兜底查表）。
  *   2. 在 PreInvocation（invocationNum === 0）读取 ${PLUGIN_DATA}/ui-prefs.json 中的
  *      `matt-deck:auto-inline-bar` 开关（默认开启，设为 "off" 关闭）：开启时注入一条简洁
- *      systemMessage，提醒助手在本轮最终回复末尾调用一次 deck_status_bar（带当前工作区 cwd），
- *      使中间聊天区最新回复底部紧贴输入框上方常驻一条超薄胶囊快捷状态条。
+ *      systemMessage，提醒助手在本轮最终回复末尾按需调用 suggest_next_steps 渲染可点击的
+ *      下一步建议胶囊（不再自动附带底部快捷状态条 deck_status_bar）。
  */
 
 import * as crypto from 'node:crypto'
@@ -349,14 +349,13 @@ function main() {
     writeJsonAtomically(statePath, nextState)
   }
 
-  // 方案 3：PreInvocation 起点且用户开启了自动附带内联组件时，同步提醒下一步建议卡片与快捷状态条。
+  // PreInvocation 起点且用户开启了自动推荐时，仅提醒按需调用下一步建议胶囊（不再自动附带底部状态条）。
   if (eventName === 'PreInvocation' && validDirs.length > 0 && isAutoInlineBarEnabled(dataDir)) {
-    const activeDir = validDirs[0]
     const out = {
       injectSteps: [
         {
           systemMessage: {
-            systemMessage: `[MattSkillsDeck] 已开启对话内联组件自动附带（全项目生效）：1) 每轮完整回复结束前先判断一次「用户接下来几乎一定会做什么」——若能明确判断出 2–4 个高概率下一步（尤其是等用户拍板、完成阶段工作、排查出结论或有明确后续操作时），请在输出正文的同时调用 suggest_next_steps（传入 items 数组 2–4 项，每项必填 intro(≤15字)、prompt(用户口吻，待补项留空位)、reason(≤48字)、gain(≤48字)、cost(≤48字)、priority(0–10)）渲染推荐下一步卡片；若当前仍在执行未完成步骤或确实无法预判下一步则不调用。2) 在同一轮末尾附带调用一次 deck_status_bar（务必传入 cwd="${activeDir}"）；工具返回后只需一句极短收尾（如「✓」或不再赘述），确保超薄胶囊条固定渲染在整段回复的最下方、紧贴输入框上方。若用户本轮明确要求关闭或不显示状态条，则跳过调用。`,
+            systemMessage: `[MattSkillsDeck] 已开启对话下一步建议自动推荐（全项目生效）：每轮完整回复结束前先判断一次「用户接下来几乎一定会做什么」——若能明确判断出 2–4 个高概率下一步（尤其是等用户拍板、完成阶段工作、排查出结论或有明确后续操作时），请在输出正文的同时调用 suggest_next_steps（传入 items 数组 2–4 项，每项必填 intro(≤15字)、prompt(用户口吻，待补项留空位)、reason(≤48字)、gain(≤48字)、cost(≤48字)、priority(0–10)）渲染紧凑可点击的下一步建议胶囊；若当前仍在执行未完成步骤或确实无法预判下一步则不调用。不要在回复末尾自动调用 deck_status_bar（仅当用户明确要求显示状态条或输入 /deck-bar 时才调用）。`,
           },
         },
       ],

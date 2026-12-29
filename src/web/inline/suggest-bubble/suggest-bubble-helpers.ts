@@ -41,3 +41,46 @@ export function resolveSuggestNextIndex(key: string, currentIdx: number, count: 
   if (key === 'End') return count - 1
   return null
 }
+
+/**
+ * 判断建议提示词是否仍包含待用户补全的空位（中文方括号、填写提示、连续下划线 ____ 或结尾冒号）。
+ * 用于决定默认主动作是「附为上下文（补全后发送）」还是「直接发送」。
+ */
+export function needsPromptFill(prompt: string): boolean {
+  return /【[^】]*】|\[在此填写|_{2,}|：\s*$|:\s*$/.test(prompt.trim())
+}
+
+/**
+ * 安全复制文本到剪贴板：优先 Clipboard API，失败时回落临时 textarea + execCommand('copy')。
+ * 仅在真实复制成功时返回 true，绝不伪造成功状态。
+ */
+export async function copyPromptSafely(text: string): Promise<boolean> {
+  const clean = text.trim()
+  if (!clean) return false
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.clipboard?.writeText === 'function') {
+      await navigator.clipboard.writeText(clean)
+      return true
+    }
+  } catch {
+    // 沙箱内 Clipboard API 可能被拦截，继续尝试 execCommand 回落。
+  }
+  if (typeof document === 'undefined' || !document.body) return false
+  let el: HTMLTextAreaElement | null = null
+  try {
+    el = document.createElement('textarea')
+    el.value = clean
+    el.setAttribute('readonly', 'true')
+    el.style.position = 'fixed'
+    el.style.opacity = '0'
+    document.body.appendChild(el)
+    el.select()
+    return typeof document.execCommand === 'function' ? document.execCommand('copy') === true : false
+  } catch {
+    return false
+  } finally {
+    try {
+      if (el && el.parentNode) el.parentNode.removeChild(el)
+    } catch {}
+  }
+}
