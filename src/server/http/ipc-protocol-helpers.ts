@@ -14,7 +14,6 @@ import {
   type IpcStatusBarReadRequest,
 } from '../../shared/api-contract/index.js'
 
-const WINDOWS_RENAME_RETRY_DELAYS_MS = [20, 30, 40, 50, 50] as const
 const LOOPBACK_HOST_HEADER_RE = /^(127\.0\.0\.1|localhost)(?::(\d{1,5}))?$/i
 
 function delayMs(ms: number): Promise<void> {
