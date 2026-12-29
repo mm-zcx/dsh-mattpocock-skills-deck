@@ -37,7 +37,7 @@ zh:
   list.kpi.blocked: 阻塞
   list.kpi.closed: 已关闭
   list.healthCheck: 体检
-  list.healthCheckTitle: 体检：开一个新会话，对当前ISSUE的健康程度进行检查。
+  list.healthCheckTitle: 体检：开一个新会话，对当前工单的健康程度进行检查。
   list.refresh: 刷新
   list.refreshing: 刷新中…
   list.envWarn: "{n} 项环境未就绪，点此查看"
@@ -50,7 +50,7 @@ zh:
   list.none: 暂无
   list.closedN: 已关闭 {n}（已加载 {x}）
   list.partial: 这份清单不全
-  list.partialTitle: ISSUE 未完全加载，体检可能遗漏。
+  list.partialTitle: 工单未完全加载，体检可能遗漏。
   list.partialMissing: 缺 {n} 张未关闭票，体检可能遗漏。
   # #1698 计数诚实：拿不到整仓计数、这份清单又不全时不显示数字（不显示假 0）；待校准时给出上次校准时刻。
   list.countsUnknown: 未知
@@ -230,7 +230,7 @@ zh:
   cfg.dbgSwitchFailTimeout: 开关保存失败：宿主超过 {{SETTINGS_DEBUG_PUSH_WAIT_MS/1000}} 秒没有回应，已保持原状态，请重试
   cfg.dbgSwitchFailRejected: 开关保存失败：宿主拒收这个值，已保持原状态（宿主诊断日志里有一条 host.call.fail 分类行）
   cfg.dbgSwitchFailStale: 开关保存失败：这次点击已被后来的一次取代，已保持原状态（以后来那次的结果为准）
-  cfg.dbgSwitchFailUnknownEndpoint: 开关保存失败：宿主不认识「写调试开关」这条电话（面板与宿主版本可能对不上），已保持原状态
+  cfg.dbgSwitchFailUnknownEndpoint: 开关保存失败：宿主不认识「写调试开关」这个宿主方法（面板与宿主版本可能对不上），已保持原状态
   cfg.dbgExportOk: 已导出今日日志 + 系统信息摘要：{file}
   cfg.dbgExportFallback: （宿主暂不支持压缩，已回退为原文件直接发送）
   cfg.dbgExportFail: 导出失败，请重试
@@ -333,7 +333,7 @@ en:
   list.kpi.blocked: Blocked
   list.kpi.closed: Closed
   list.healthCheck: Health check
-  list.healthCheckTitle: "Health check: open a new session to check the health of the current ISSUE."
+  list.healthCheckTitle: "Health check: open a new session to check the health of the current issue."
   list.refresh: Refresh
   list.refreshing: Refreshing…
   list.envWarn: "{n} check(s) not ready — click to view"
@@ -345,8 +345,8 @@ en:
   list.none: None
   list.closedN: Closed {n} ({x} loaded)
   list.partial: This list is incomplete
-  list.partialTitle: ISSUEs not fully loaded — the health check may miss some.
-  list.partialMissing: Missing {n} open ISSUE(s) — the health check may miss some.
+  list.partialTitle: Issues not fully loaded — the health check may miss some.
+  list.partialMissing: Missing {n} open issue(s) — the health check may miss some.
   # #1698 honest counts: show no number (never a fake 0) when the backend count is unavailable and this list is incomplete; when pending, show the last calibration time.
   list.countsUnknown: Unknown
   list.countsUnknownTitle: Counts not available yet — this local copy is incomplete, so no exact number is shown.
@@ -524,7 +524,7 @@ en:
   cfg.dbgSwitchFailTimeout: "Could not save the switch: the host did not answer within {{SETTINGS_DEBUG_PUSH_WAIT_MS/1000}} seconds — kept the previous state, please retry"
   cfg.dbgSwitchFailRejected: "Could not save the switch: the host refused to write this value — kept the previous state (see the host.call.fail line in the host diagnostic log)"
   cfg.dbgSwitchFailStale: "Could not save the switch: a later click replaced this one — kept the previous state (the later click decides)"
-  cfg.dbgSwitchFailUnknownEndpoint: "Could not save the switch: the host does not know the write-debug-switch call (panel and host versions may not match) — kept the previous state"
+  cfg.dbgSwitchFailUnknownEndpoint: "Could not save the switch: the host does not know the \"write debug switch\" host method (panel and host versions may not match) — kept the previous state"
   cfg.dbgExportOk: "Exported today’s log + system summary: {file}"
   cfg.dbgExportFallback: (host cannot zip yet — fell back to raw files)
   cfg.dbgExportFail: Export failed — please retry

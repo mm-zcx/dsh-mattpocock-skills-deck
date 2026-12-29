@@ -22,7 +22,7 @@ zh:
   nav.bug: 故障
   nav.bugTitle: 过滤：open + bug 标签
   nav.bugNew: 新增
-  nav.bugNewTitle: 新会话中打开 /wayfinder 新增 BUG 单 prompt
+  nav.bugNewTitle: 在新会话中打开 /wayfinder 新增缺陷单提示词
   nav.takeableNew: 新建需求
   nav.takeableNewTitle: 点一下弹出两张卡：探索地图或实施地图，由你自己选
   nav.triage: 诊断
@@ -31,7 +31,7 @@ zh:
   nav.refreshing: 更新中…
   nav.refreshTitle: 重新检查 + 刷新快照
   nav.refreshTip: 点一下重新检查有没有新变化
-  nav.fixateTitle: 保存进度快照，注入零丢失 prompt
+  nav.fixateTitle: 保存进度快照，注入零丢失提示词
   nav.handoff: 交接
   nav.handoffReady: 交接给新会话
   nav.handoffTitle: 交接：发送 /handoff 生成交接文档
@@ -148,8 +148,8 @@ zh:
   env.diagWriteModel.legacy: 还有窗口在用旧版本写这个工作区，请重启所有窗口
   env.diagRepo: 仓库
   env.diagLocal: (本地)
-  env.diagFields: 字段 presence
-  env.diagNote: 诊断双轨：host 记每字段填/空，client 记渲染/隐藏；G5 能力视图不进任何 if(capability) 隐藏分支。
+  env.diagFields: 字段填充情况
+  env.diagNote: 诊断双轨：宿主记录每个字段是否填值，界面记录是否渲染；能力视图不做隐藏分支裁剪。
   env.diagViewLog: 查看日志
   env.diagLogged: 能力诊断已输出到控制台
   env.actRun: 执行
@@ -189,19 +189,19 @@ zh:
   panel.refreshing: 刷新中…
   panel.closeTitle: 关闭面板
   panel.closeDetailTitle: 关闭详情
-  panel.openUnavailable: 面板没打开：宿主现在没有提供 DSH 右侧边栏的控制器，面板暂时没有落点。
+  panel.openUnavailable: 面板没打开：宿主现在没有提供右侧边栏控制器，面板暂时没有显示位置。
   panel.deckClosed: 这个工作区的 deck 工具箱已经关了；在设置页把它打开之后，右侧面板里才会显示内容。
   panel.newWayfinder: 新建需求
   panel.newWayfinderTitle: 点一下弹出两张卡：探索地图或实施地图，由你自己选
   panel.newBug: + bug
-  panel.newBugTitle: 新会话中打开 /wayfinder 新增 BUG 单 prompt（继承当前工作区）
+  panel.newBugTitle: 在新会话中打开 /wayfinder 新增缺陷单提示词（沿用当前工作区）
   panel.diffRemoved: "{n} 个已关闭/移除"
   panel.repoTitle: 打开仓库
   panel.noRepo: 没有后端
   panel.repoLoading: 正在读取仓库信息…
   panel.noRepoTitle: 当前工作区不是 Git 仓库 —— 请先 git init 或进入仓库目录
   panel.repoUnidentified: 未识别仓库
-  panel.repoUnidentifiedTitle: 已选后端但仓库引用缺失（如 git remote 未解析）—— 详见环境检查红牌
+  panel.repoUnidentifiedTitle: 已选后端但仓库引用缺失（如未解析到远端仓库地址），详见环境检查页的未通过项
   cfg.wsMergedCount: （共 {n} 个目录）
   cfg.wsHintWait: 还没就绪：正在准备，稍后点刷新重试
   cfg.wsHintCheck: 没能查清绑定状态：先看该工作区根下的 docs/agents/workspace.yaml 在不在、能不能读，还不行再点刷新
@@ -214,7 +214,7 @@ zh:
   panel.noRepoCardDesc: 点击将它变成 GitHub 仓库并发布
   panel.noRepoCardAction: 创建并发布
   panel.noRepoCardDismiss: 忽略
-  panel.noRepoCardDone: 已在首屏引导 · 切换到 ListTab 完成
+  panel.noRepoCardDone: 已在首屏引导，请切换到列表页签完成
   panel.noRepoFormName: 仓库名
   panel.noRepoFormNameHint: 仅支持字母、数字、._- · ≤100
   panel.noRepoFormVisibility: 可见性
@@ -458,7 +458,7 @@ en:
   env.diagRepo: Repository
   env.diagLocal: (local)
   env.diagFields: Field presence
-  env.diagNote: "Two-track diagnostics: host counts filled/empty per field, client counts rendered/hidden; the G5 capability view never hides behind any if(capability) branch."
+  env.diagNote: "Two-track diagnostics: host records whether each field is filled, and the panel records whether it is rendered; the capability view does not hide branches."
   env.diagViewLog: View log
   env.diagLogged: Capability diagnostics written to console
   env.actRun: Run
@@ -523,7 +523,7 @@ en:
   panel.noRepoCardDesc: Turn this workspace into a GitHub repo and publish it
   panel.noRepoCardAction: Create and publish
   panel.noRepoCardDismiss: Ignore
-  panel.noRepoCardDone: Already guided on first screen · switch to ListTab
+  panel.noRepoCardDone: Already guided on first screen — switch to the List tab to finish
   panel.noRepoFormName: Repository name
   panel.noRepoFormNameHint: Letters, digits, ._- only · ≤100
   panel.noRepoFormVisibility: Visibility

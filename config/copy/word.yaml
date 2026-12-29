@@ -65,17 +65,17 @@ zh:
   logtoast.cleared: 今日日志已清空（删了 {n} 个文件）
   logtoast.clearEmpty: 今日暂无日志可清
   logtoast.clearFailed: 清空失败：{err}
-  logtoast.hostUnavailable: 宿主日志电话不可用，请稍后重试
-  toast.newSessionOpened: 已在新会话中打开并预填指令（同 cwd）
+  logtoast.hostUnavailable: 宿主日志方法不可用，请稍后重试
+  toast.newSessionOpened: 已在新会话中打开并预填指令（同一工作区目录）
   toast.newSessionManual: 请手动新建会话并命名为「{title}」；指令已预填当前输入框
-  toast.newSessionPresetBlocked: 新建会话预设异常，已阻止进入 code 会话；指令已预填当前输入框，请重试或手动新建 PTC 会话
+  toast.newSessionPresetBlocked: 新建会话预设异常，已阻止进入异常预设会话；指令已预填当前输入框，请重试或手动新建 PTC 会话
   toast.newSessionOpenFailed: 会话已创建但未能自动打开，请在会话列表中找到「{title}」继续
   toast.newSessionKeepPlaceholder: 创建超时，仍为 [New] 占位，请重试
   toast.sessionRenamed: 已重命名为 [#{n}] {title}
   toast.sessionRenameFailed: 自动重命名失败，仍为 [New] 占位，请手动检查
   toast.resetPanelWidthDone: 面板宽度已重置 · 下次打开生效
-  toast.resetPanelWidthFail: layout 服务暂不支持重置 · 请更新 DSH harness
-  switch.gateOtherErr: Other 已弃用，请选择 GitHub / Markdown / GitLab
+  toast.resetPanelWidthFail: 布局服务暂不支持重置，请更新宿主应用
+  switch.gateOtherErr: Other 已弃用，请选择 GitHub / Markdown / GitLab / Gitea
   switch.pleaseSelectTracker: 请选择 Tracker 后端以继续
   switch.gateIntro: 不同后端的初始化与前置检查不同，选择后将回到主线流程
   switch.title: 切换后端
@@ -84,9 +84,9 @@ zh:
   switch.promptLabel: 提示词（可编辑）
   switch.promptHint: 可编辑后确认，默认：现有 issues 保留在原后端，切换后不可见，切回可见
   switch.optKeep: 保留（推荐）
-  switch.optKeepDesc: 仅切换指向，三缓存失效后重取快照，零风险，可随时切回。
+  switch.optKeepDesc: 仅切换指向，重新从新后端读取本地快照，零风险，可随时切回。
   switch.optMigrate: 迁移
-  switch.optMigrateDesc: 尽力复制 issues 到新后端（分批 20 + 映射），有损，仅说明不落地。源仓不动。
+  switch.optMigrateDesc: 尽力复制工单到新后端（每批 20 条并建立映射），可能有信息损耗，当前仅作说明、暂未实现。源仓库不变。
   switch.optClear: 清空
   switch.optClearDesc: 清空当前视图（GitHub=批量关闭 / Markdown=删除文件），不可逆。今天没有实现，这一项按不动。
   switch.badgeExp: 实验
@@ -94,7 +94,7 @@ zh:
   switch.criOk: 前置检查通过（迁移可用）
   switch.criBlocked: 前置检查未通过 — 迁移已阻断
   switch.criHintFallback: 切换前置检查未全部通过，请按上方清单处理后重试
-  switch.migrateNote: 受限：目标单 feature 99 上限、标签/拓扑可能有损、500/5000 限额需分批；仅 UI 说明，后端零改动。
+  switch.migrateNote: 受限：单个功能目录最多 99 张票、标签与关系可能有损耗、接口限额需分批处理；当前仅作界面说明，暂不改动后端。
   switch.clearWarn: 确认清空（不可逆）
   switch.clearDesc: 仅清空当前视图，不删除远端仓库本身；请输入“确认清空”后方可执行。
   switch.clearInputLabel: 输入确认：
@@ -172,10 +172,10 @@ zh:
   progress.confirm: 95% · 待确认
   progress.accept: 100% · 待验收
   progress.done: 完成
-  err.hostUnavailable: host.call 不可用（Host 半未加载）
-  err.connUnavailable: connection 服务不可用（Host 半未加载）
+  err.hostUnavailable: 宿主调用通道不可用（宿主服务未加载）
+  err.connUnavailable: 连接服务不可用（宿主服务未加载）
   err.chainEmpty: 检查链快照返回空结果
-  err.snapshotEmpty: wf.snapshot 返回异常
+  err.snapshotEmpty: 读取工作区快照返回异常
   err.guideMissing: 当前后端没有声明这条指引文案，本次没有注入任何内容——请按上面的错误提示手动处理
   cfg.starTip: 去 GitHub 点 Star
   cfg.updateCheck: 检查更新
@@ -210,9 +210,9 @@ zh:
   tpl.desc.discuss: wayfinder:grilling 票的行级动作
   tpl.desc.handoff1: 生成交接文档（含时间戳，两击文件名一致）
   tpl.desc.handoff2: 读取交接文档
-  tpl.desc.fixate: 零丢失快照 prompt
+  tpl.desc.fixate: 零丢失快照提示词
   run.loaded: 已加载
-  run.desc: 环境检查链（wf.chain）+ 面板（wf.snapshot）均已接真。
+  run.desc: 环境检查与面板数据接口已连接就绪。
   run.openPanel: 打开面板
   run.openCfg: 打开配置
   run.cfgGuide: 配置页：设置 → 插件 → MattSkills
@@ -246,7 +246,7 @@ en:
   toast.copyFailed: Copy failed — copy manually
   toast.clipboardUnavailable: Clipboard unavailable
   toast.snapFail: "Snapshot refresh failed: {err}"
-  toast.copiedLink: "Link # {n} copied"
+  toast.copiedLink: "Link #{n} copied"
   logmenu.title: "Diagnostics log: export / folder / path / clear"
   logmenu.titleOn: "Debug on: recording verbose logs"
   logmenu.export: Export today log
@@ -273,7 +273,7 @@ en:
   logtoast.clearEmpty: No log for today to clear
   logtoast.clearFailed: "Clear failed: {err}"
   logtoast.hostUnavailable: Host log call unavailable, please retry later
-  toast.newSessionOpened: Opened in a new session with the prompt prefilled (same cwd)
+  toast.newSessionOpened: Opened in a new session with the prompt prefilled (same workspace folder)
   toast.newSessionManual: Please create a new session manually and name it "{title}"; the prompt is prefilled in the current input
   toast.newSessionPresetBlocked: New session preset abnormal — blocked from entering a code session; the prompt is prefilled in the current input, please retry or manually create a PTC session
   toast.newSessionOpenFailed: Session created but could not be opened automatically — find "{title}" in the session list to continue
@@ -281,8 +281,8 @@ en:
   toast.sessionRenamed: Renamed to [#{n}] {title}
   toast.sessionRenameFailed: Auto-rename failed, staying as [New] placeholder
   toast.resetPanelWidthDone: Panel width reset · takes effect on next open
-  toast.resetPanelWidthFail: Layout service doesn't support reset yet · please update DSH harness
-  switch.gateOtherErr: Other is deprecated — pick GitHub / Markdown / GitLab
+  toast.resetPanelWidthFail: Layout service doesn't support reset yet — please update the host app
+  switch.gateOtherErr: Other is deprecated — pick GitHub / Markdown / GitLab / Gitea
   switch.pleaseSelectTracker: Choose a tracker backend to continue
   switch.gateIntro: Initialization and preflight differ per backend; picking one returns you to the main flow.
   switch.title: Switch backend
@@ -379,10 +379,10 @@ en:
   progress.confirm: 95% · confirming
   progress.accept: 100% · acceptance
   progress.done: Done
-  err.hostUnavailable: host.call unavailable (host half not loaded)
-  err.connUnavailable: connection service unavailable (host half not loaded)
+  err.hostUnavailable: Host call unavailable (host service not loaded)
+  err.connUnavailable: Connection service unavailable (host service not loaded)
   err.chainEmpty: chain snapshot returned an empty result
-  err.snapshotEmpty: wf.snapshot returned an error
+  err.snapshotEmpty: Reading workspace snapshot returned an error
   err.guideMissing: The current backend declares no guide text for this, so nothing was injected — follow the error bar above and handle it by hand
   cfg.starTip: Star on GitHub
   cfg.updateCheck: Check for updates
@@ -419,7 +419,7 @@ en:
   tpl.desc.handoff2: Read the handoff doc
   tpl.desc.fixate: Zero-loss snapshot prompt
   run.loaded: Loaded
-  run.desc: Environment check chain (wf.chain) and panel (wf.snapshot) are live.
+  run.desc: Environment checks and panel data endpoints are live.
   run.openPanel: Open panel
   run.openCfg: Open config
   run.cfgGuide: "Config: Settings → Plugins → MattSkills"

@@ -11,15 +11,15 @@
 #   · 想改界面上的字：改这里 → 跑 node scripts/generate-locale-config.mts → 重新构建。
 
 zh:
-  skilldesc.ask-matt: 技能路由器：不知道该用哪个 skill 时问它
+  skilldesc.ask-matt: 技能路由器：不知道该用哪个技能时问它
   skilldesc.setup-matt-pocock-skills: 仓库初始化：issue tracker / 标签 / 文档路径
   skilldesc.wayfinder: 为多议题项目建决策地图与子票拆解
-  skilldesc.triage: issue 分流：归类→验证→追问，直至 ready-for-agent
+  skilldesc.triage: 工单分流：归类→验证→追问，直至 ready-for-agent
   skilldesc.grilling: 在你拍板前反复追问澄清，直到设计落地
   skilldesc.grill-with-docs: 对照仓库文档追问，直到说法与文档一致
   skilldesc.grill-me: 不读写仓库，纯对话里反复追问
   skilldesc.domain-modeling: 梳理领域术语，让代码 / 文档 / 对话用同一套词
-  skilldesc.research: 后台调研，写进 repo 内 markdown 并引源
+  skilldesc.research: 后台调研，写进仓库内的 Markdown 并注明来源
   skilldesc.prototype: 一次性原型回答设计问题
   skilldesc.implement: 把规格文档拆成代码任务，逐项实现
   skilldesc.implement-spec: 把整份规格在集成分支上一次跑完
@@ -27,14 +27,14 @@ zh:
   skilldesc.retro: 复盘编码会话，只提环境改进
   skilldesc.code-review: 按仓库规范 + 原规格，双轴审查你的改动
   skilldesc.codebase-design: 为代码找清晰的模块边界与接口
-  skilldesc.diagnosing-bugs: 硬 bug / 性能回归：定位→假设→验证，循环往复
+  skilldesc.diagnosing-bugs: 疑难缺陷 / 性能回归：定位→假设→验证，循环往复
   skilldesc.improve-codebase-architecture: 扫出代码库的深化机会，输出 HTML 报告
   skilldesc.tdd: 测试驱动开发：先写失败测试，再写最小实现
   skilldesc.wizard: 生成一步一步带人操作的人工步骤向导
   skilldesc.handoff: 把当前对话压缩成交接文档
-  skilldesc.teach: 跨 session 教你新技能
+  skilldesc.teach: 跨会话教你新技能
   skilldesc.to-spec: 把零散讨论固化成可执行的规格文档
-  skilldesc.to-tickets: 把规格拆成 tickets
+  skilldesc.to-tickets: 把规格拆成可执行的实施票
   skilldesc.to-questionnaire: 把答不上来的决定整理成问卷请人填
   skilldesc.wait-what: 用大白话重讲上一段没听懂的内容
   skilldesc.writing-for-agents: 写给 agent 看的文档写法
