@@ -4,7 +4,9 @@
  * 契约约定：
  *   1. 基于原生 `<details>` + 绝对定位 `.ms-more-popover`，零几何测量、零卡片撑高抖动；
  *   2. 闭合态下子 `<button role="menuitem">` 始终保留在 DOM 中，100% 兼容既有 `data-testid` 自动化查询与点击；
- *   3. 点击菜单项、点击菜单外部（`pointerdown`）或按下 `Escape` 时自动收起。
+ *   3. 同屏多个菜单互斥展开：打开任一菜单时自动收起其他已展开菜单；
+ *   4. 点击菜单项、点击菜单外部（`pointerdown` / `mousedown`）自动收起，不抢夺外部焦点；
+ *   5. 按 `Escape` 收起（跳过输入法组词态）并把焦点归还 `<summary>` 触发器。
  */
 
 import * as React from 'react'
@@ -25,6 +27,25 @@ export interface CardMoreMenuProps {
   readonly title?: string
 }
 
+interface MenuControllerEntry {
+  close: () => void
+}
+
+// 模块级已挂载菜单集合，确保同屏任意时刻最多展开一个卡片「更多操作」菜单。
+const openMenuRegistry = new Set<MenuControllerEntry>()
+
+function closeOtherOpenMenus(current: MenuControllerEntry): void {
+  for (const entry of Array.from(openMenuRegistry)) {
+    if (entry !== current) {
+      entry.close()
+    }
+  }
+}
+
+function isImeComposingKeyEvent(ev: KeyboardEvent): boolean {
+  return Boolean(ev.isComposing || (ev as { keyCode?: number }).keyCode === 229)
+}
+
 export function CardMoreMenu({
   items,
   testId,
@@ -32,9 +53,10 @@ export function CardMoreMenu({
   title,
 }: CardMoreMenuProps) {
   const detailsRef = React.useRef<HTMLDetailsElement | null>(null)
+  const summaryRef = React.useRef<HTMLElement | null>(null)
   const [isOpen, setIsOpen] = React.useState(false)
 
-  const closeMenu = React.useCallback(() => {
+  const closeMenu = React.useCallback((restoreFocus = false) => {
     const el = detailsRef.current
     if (el) {
       el.open = false
@@ -43,30 +65,65 @@ export function CardMoreMenu({
       }
     }
     setIsOpen(false)
+    if (restoreFocus) {
+      const trigger = summaryRef.current
+      if (trigger && typeof trigger.focus === 'function') {
+        trigger.focus()
+      }
+    }
   }, [])
+
+  const controllerRef = React.useRef<MenuControllerEntry | null>(null)
+  if (!controllerRef.current) {
+    controllerRef.current = { close: () => closeMenu(false) }
+  } else {
+    // 原地更新闭包引用，保证注册表里登记与卸载清理的是同一个对象实例。
+    controllerRef.current.close = () => closeMenu(false)
+  }
+
+  React.useEffect(() => {
+    const entry = controllerRef.current
+    if (!entry) return
+    openMenuRegistry.add(entry)
+    return () => {
+      openMenuRegistry.delete(entry)
+    }
+  }, [])
+
+  React.useEffect(() => {
+    const entry = controllerRef.current
+    if (isOpen && entry) {
+      closeOtherOpenMenus(entry)
+    }
+  }, [isOpen])
 
   React.useEffect(() => {
     if (!isOpen || typeof document === 'undefined' || typeof document.addEventListener !== 'function') {
       return
     }
-    const handlePointerDown = (ev: Event) => {
+    const handleOutsidePointer = (ev: Event) => {
       const el = detailsRef.current
       const target = ev.target as Node | null
       if (el && target && typeof el.contains === 'function' && el.contains(target)) {
         return
       }
-      closeMenu()
+      closeMenu(false)
     }
     const handleKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') {
-        closeMenu()
+      if (ev.key !== 'Escape' || isImeComposingKeyEvent(ev)) {
+        return
       }
+      if (typeof ev.preventDefault === 'function') ev.preventDefault()
+      if (typeof ev.stopPropagation === 'function') ev.stopPropagation()
+      closeMenu(true)
     }
-    document.addEventListener('pointerdown', handlePointerDown, true)
-    document.addEventListener('keydown', handleKeyDown)
+    document.addEventListener('pointerdown', handleOutsidePointer, true)
+    document.addEventListener('mousedown', handleOutsidePointer, true)
+    document.addEventListener('keydown', handleKeyDown, true)
     return () => {
-      document.removeEventListener('pointerdown', handlePointerDown, true)
-      document.removeEventListener('keydown', handleKeyDown)
+      document.removeEventListener('pointerdown', handleOutsidePointer, true)
+      document.removeEventListener('mousedown', handleOutsidePointer, true)
+      document.removeEventListener('keydown', handleKeyDown, true)
     }
   }, [closeMenu, isOpen])
 
@@ -79,13 +136,19 @@ export function CardMoreMenu({
       onClick={(e) => e.stopPropagation()}
       onToggle={(e) => {
         const nextOpen = Boolean((e.currentTarget as HTMLDetailsElement).open)
+        if (nextOpen && controllerRef.current) {
+          closeOtherOpenMenus(controllerRef.current)
+        }
         setIsOpen(nextOpen)
       }}
     >
       <summary
+        ref={summaryRef}
         className="ms-btn is-ghost is-icon ms-more-trigger"
         data-testid={testId}
         aria-label={ariaLabel}
+        aria-haspopup="menu"
+        aria-expanded={isOpen}
         title={title ?? ariaLabel}
       >
         <span aria-hidden="true">···</span>
@@ -104,7 +167,7 @@ export function CardMoreMenu({
             onClick={(e) => {
               e.stopPropagation()
               if (item.disabled) return
-              closeMenu()
+              closeMenu(false)
               item.onClick()
             }}
           >

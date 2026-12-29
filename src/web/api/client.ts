@@ -4,7 +4,8 @@
  * 契约与防线：
  *   1. 直接消费 src/shared/api-contract/index.ts 的 WEB_ROUTES、WebRouteMap、ApiResult 与 ApiErrorCode；
  *   2. 内置单调切仓代次 switchEpoch 与按代次/请求域管理的 AbortController 防切仓串台；
- *   3. 网络断开或 5xx 时自动触发轻量退避探测 GET /api/v1/health，恢复后通知重同步。
+ *   3. 网络断开、超时或服务端异常时自动触发轻量退避探测 GET /api/v1/health，恢复后通知重同步；
+ *   4. 对外错误文案与重连原因统一走中文净化函数，杜绝裸英文或 HTTP 内部细节泄露。
  */
 
 import {
@@ -20,8 +21,12 @@ import {
   DEFAULT_HEALTH_BACKOFF_MS,
   GLOBAL_NON_WORKSPACE_ROUTES,
   ROUTE_METHOD_BY_PATH,
+  formatCancelMessage,
+  formatHttpStatusMessage,
+  formatNetworkErrorMessage,
   isAbortLikeError,
   isStaleOrAbortedResult,
+  isTimeoutLikeError,
   normalizeServerError,
   resolveDefaultFetch,
   staleEpochError,
@@ -130,11 +135,14 @@ export function createWebApiClient(options: WebApiClientOptions = {}): WebApiCli
     skipReconnectTrigger: boolean,
   ): Promise<ApiResult<WebRouteMap[P]['res']>> => {
     if (disposed) {
-      return apiErr('conflict', 'API 客户端已销毁', { retryable: false, detail: { aborted: true } })
+      return apiErr('conflict', '连接已关闭，请重新打开面板后重试', {
+        retryable: false,
+        detail: { aborted: true },
+      })
     }
     const method = ROUTE_METHOD_BY_PATH.get(path)
     if (!method) {
-      return apiErr('invalid_input', `未登记的 Web 路由路径：${String(path)}`)
+      return apiErr('invalid_input', '暂不支持此操作，请刷新面板后重试')
     }
 
     const workspaceScoped = reqOpts.workspaceScoped ?? !GLOBAL_NON_WORKSPACE_ROUTES.has(path)
@@ -160,9 +168,10 @@ export function createWebApiClient(options: WebApiClientOptions = {}): WebApiCli
     if (reqOpts.signal) {
       if (reqOpts.signal.aborted) {
         inFlight.delete(entry)
-        return apiErr('conflict', '请求已被调用方取消', {
+        const stale = workspaceScoped && requestEpoch !== currentEpoch
+        return apiErr('conflict', formatCancelMessage(stale, !stale), {
           retryable: false,
-          detail: { aborted: true, stale: workspaceScoped && requestEpoch !== currentEpoch },
+          detail: { aborted: true, stale },
         })
       }
       reqOpts.signal.addEventListener('abort', onExternalAbort, { once: true })
@@ -191,8 +200,11 @@ export function createWebApiClient(options: WebApiClientOptions = {}): WebApiCli
       }
 
       if (response.status >= 500) {
-        if (!skipReconnectTrigger && !reqOpts.skipReconnectProbe) scheduleHealthProbe(`http-${response.status}`)
-        return { ok: false, error: normalizeServerError(parsed, response.status) }
+        const normalized = normalizeServerError(parsed, response.status)
+        if (!skipReconnectTrigger && !reqOpts.skipReconnectProbe) {
+          scheduleHealthProbe(formatHttpStatusMessage(response.status))
+        }
+        return { ok: false, error: normalized }
       }
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
         return { ok: false, error: normalizeServerError(null, response.status || 500) }
@@ -210,21 +222,24 @@ export function createWebApiClient(options: WebApiClientOptions = {}): WebApiCli
 
       const err = normalizeServerError(env, response.status)
       if (!skipReconnectTrigger && !reqOpts.skipReconnectProbe && err.code === 'runtime_unavailable') {
-        scheduleHealthProbe('runtime-unavailable')
+        scheduleHealthProbe(err.message)
       }
       return { ok: false, error: err }
     } catch (err) {
       if (isAbortLikeError(err, controller.signal) || (workspaceScoped && requestEpoch !== currentEpoch)) {
-        return apiErr('conflict', '请求已中止', {
+        const stale = workspaceScoped && requestEpoch !== currentEpoch
+        const callerAborted = !stale && reqOpts.signal?.aborted === true
+        return apiErr('conflict', formatCancelMessage(stale, callerAborted), {
           retryable: false,
-          detail: { aborted: true, stale: workspaceScoped && requestEpoch !== currentEpoch },
+          detail: { aborted: true, stale },
         })
       }
-      const msg = err instanceof Error ? err.message : String(err)
-      if (!skipReconnectTrigger) scheduleHealthProbe(msg || 'network-error')
-      return apiErr('runtime_unavailable', `Sidecar 连接暂不可用：${msg || '网络异常'}`, {
+      const isTimedOut = isTimeoutLikeError(err)
+      const userMessage = formatNetworkErrorMessage(err)
+      if (!skipReconnectTrigger && !reqOpts.skipReconnectProbe) scheduleHealthProbe(userMessage)
+      return apiErr('runtime_unavailable', userMessage, {
         retryable: true,
-        detail: { networkError: true },
+        detail: isTimedOut ? { networkError: true, timedOut: true } : { networkError: true },
       })
     } finally {
       inFlight.delete(entry)

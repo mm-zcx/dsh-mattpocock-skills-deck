@@ -5,31 +5,36 @@
  *   1. 纯 TypeScript + `React.createElement` 实现，不依赖任何 feature 目录或 `node:*`，
  *      可被任务板详情/评论、探索地图 V2 详情/评论与双语技能阅读器同源复用；
  *   2. 严禁 `dangerouslySetInnerHTML` 或原生 HTML 拼接；
- *   3. 外链严格白名单 `/^https?:/i`（传入 `onOpenExternalUrl` 时拦截点击交由宿主 `openExternal` 打开），
- *      图片仅允许 `/^https:/i`，其它协议回落纯文本防 XSS；
- *   4. 支持连续 `>` 引用块（维护者原话）、窄栏横向滚动代码块（`.ms-md-pre`）、
- *      缩进嵌套有序/无序列表与只读任务清单（`- [ ]` / `- [x]`）；
- *   5. 通过可选 `inlineHooks` 供双语技能阅读器注入 `/<skill-name>` 交叉引用解析，避免解析逻辑分叉。
+ *   3. 行内解析与协议防护收口在 `safe-markdown-inline.ts`（拦截 `javascript:`/`data:`/`vbscript:` 等危险协议），
+ *      块级结构收口在 `safe-markdown-blocks.ts`（围栏代码块、嵌套列表、任务清单与 GFM 表格）；
+ *   4. 通过可选 `inlineHooks` 供双语技能阅读器注入 `/<skill-name>` 交叉引用解析，避免解析逻辑分叉。
  */
 
 import * as React from 'react'
+
+import {
+  buildTopLevelLists,
+  isFenceClose,
+  matchFenceOpen,
+  matchListLine,
+  parseTableBlock,
+  type FlatListItem,
+  type ListBlock,
+  type TableAlignment,
+} from './safe-markdown-blocks.js'
+import {
+  renderMarkdownInline,
+  sanitizeMarkdownUrl,
+  type SafeMarkdownInlineHooks,
+} from './safe-markdown-inline.js'
+
+export { sanitizeMarkdownUrl, type SafeMarkdownInlineHooks }
 
 export interface MarkdownHeading {
   readonly level: 2 | 3
   readonly text: string
   readonly id: string
   readonly index: number
-}
-
-export interface SafeMarkdownInlineHooks {
-  /** 行内反引号代码段命中业务扩展时返回自定义元素；返回 null 则走默认行内代码渲染。 */
-  readonly resolveCodeAtom?: (code: string, inLink: boolean, nextKey: () => string) => React.ReactNode | null
-  /** 在外链解析完成之后、强调语法解析之前，对非链接内文本做额外原子替换（例如技能交叉引用）。 */
-  readonly transformAfterLinks?: (
-    text: string,
-    mark: (node: React.ReactNode) => string,
-    nextKey: () => string,
-  ) => string
 }
 
 export interface RenderSafeMarkdownOptions {
@@ -52,22 +57,31 @@ export interface SafeMarkdownProps {
   readonly inlineHooks?: SafeMarkdownInlineHooks
 }
 
-interface FlatListItem {
-  readonly indent: number
-  readonly ordered: boolean
-  readonly task: string | null
-  readonly text: string
+const TABLE_WRAP_STYLE: React.CSSProperties = {
+  maxWidth: '100%',
+  overflowX: 'auto',
 }
 
-interface ListNode {
-  readonly task: string | null
-  readonly text: string
-  kids: ListBlock[] | null
+const TABLE_STYLE: React.CSSProperties = {
+  borderCollapse: 'collapse',
+  width: '100%',
+  fontSize: 'var(--ms-text-xs)',
 }
 
-interface ListBlock {
-  readonly ordered: boolean
-  readonly items: ListNode[]
+const TABLE_CELL_BASE_STYLE: React.CSSProperties = {
+  border: '1px solid var(--ms-border)',
+  padding: 'var(--ms-space-4) var(--ms-space-6)',
+  verticalAlign: 'top',
+}
+
+const TABLE_HEADER_CELL_BASE_STYLE: React.CSSProperties = {
+  ...TABLE_CELL_BASE_STYLE,
+  background: 'var(--ms-muted)',
+  fontWeight: 600,
+}
+
+function getTableCellStyle(base: React.CSSProperties, align: TableAlignment): React.CSSProperties {
+  return align ? { ...base, textAlign: align } : { ...base, textAlign: 'left' }
 }
 
 function stripHeadingFormatting(raw: string): string {
@@ -87,7 +101,7 @@ function makeHeadingId(prefix: string, index: number, text: string): string {
 }
 
 /**
- * 纯函数提取 Markdown 正文中的 H2 / H3 目录大纲（跳过 ``` 围栏代码块）。
+ * 纯函数提取 Markdown 正文中的 H2 / H3 目录大纲（跳过 ``` 与 ~~~ 围栏代码块）。
  */
 export function extractMarkdownHeadings(
   md: string | null | undefined,
@@ -95,15 +109,19 @@ export function extractMarkdownHeadings(
 ): MarkdownHeading[] {
   const lines = String(md ?? '').split(/\r?\n/)
   const out: MarkdownHeading[] = []
-  let inFence = false
+  let activeFence: ReturnType<typeof matchFenceOpen> = null
 
   for (const rawLine of lines) {
     const trimmed = rawLine.trim()
-    if (trimmed.startsWith('```')) {
-      inFence = !inFence
+    if (activeFence) {
+      if (isFenceClose(trimmed, activeFence)) activeFence = null
       continue
     }
-    if (inFence) continue
+    const opened = matchFenceOpen(trimmed)
+    if (opened) {
+      activeFence = opened
+      continue
+    }
 
     const match = /^(#{2,3})\s+(.+)$/.exec(trimmed)
     if (!match) continue
@@ -120,62 +138,6 @@ export function extractMarkdownHeadings(
   }
 
   return out
-}
-
-function matchListLine(line: string): FlatListItem | null {
-  const indentMatch = /^( *)/.exec(line)
-  const indent = indentMatch ? indentMatch[1].length : 0
-  const rest = line.slice(indent)
-
-  const taskMatch = /^[-*+]\s+\[([ xX])\]\s+(.+)$/.exec(rest)
-  if (taskMatch) {
-    return { indent, ordered: false, task: taskMatch[1], text: taskMatch[2] }
-  }
-
-  const orderedMatch = /^(\d+)\.\s+(.+)$/.exec(rest)
-  if (orderedMatch) {
-    return { indent, ordered: true, task: null, text: orderedMatch[2] }
-  }
-
-  const bulletMatch = /^[-*+]\s+(.+)$/.exec(rest)
-  if (bulletMatch) {
-    return { indent, ordered: false, task: null, text: bulletMatch[1] }
-  }
-
-  return null
-}
-
-function buildNestedLists(
-  flat: ReadonlyArray<FlatListItem>,
-  startPos: number,
-  baseIndent: number,
-): { lists: ListBlock[]; next: number } {
-  const lists: ListBlock[] = []
-  let currentBlock: ListBlock | null = null
-  let i = startPos
-
-  while (i < flat.length && flat[i].indent >= baseIndent) {
-    const item = flat[i]
-    if (item.indent > baseIndent) {
-      if (currentBlock && currentBlock.items.length > 0) {
-        const sub = buildNestedLists(flat, i, item.indent)
-        currentBlock.items[currentBlock.items.length - 1].kids = sub.lists
-        i = sub.next
-      } else {
-        i += 1
-      }
-      continue
-    }
-
-    if (!currentBlock || currentBlock.ordered !== item.ordered) {
-      currentBlock = { ordered: item.ordered, items: [] }
-      lists.push(currentBlock)
-    }
-    currentBlock.items.push({ task: item.task, text: item.text, kids: null })
-    i += 1
-  }
-
-  return { lists, next: i }
 }
 
 /**
@@ -197,167 +159,8 @@ export function renderSafeMarkdown({
     return `msd-md-${keySeq}`
   }
 
-  const renderInline = (text: string, inLink: boolean, sharedAtoms?: React.ReactNode[]): React.ReactNode[] => {
-    const atoms: React.ReactNode[] = sharedAtoms ?? []
-    const mark = (node: React.ReactNode): string => {
-      atoms.push(node)
-      return `\u0002A${atoms.length - 1}\u0002`
-    }
-
-    const expandAtoms = (nodes: React.ReactNode[]): React.ReactNode[] => {
-      const out: React.ReactNode[] = []
-      for (const node of nodes) {
-        if (typeof node !== 'string') {
-          out.push(node)
-          continue
-        }
-        const tokenRe = /\u0002A(\d+)\u0002/g
-        let last = 0
-        let m: RegExpExecArray | null
-        while ((m = tokenRe.exec(node)) !== null) {
-          if (m.index > last) out.push(node.slice(last, m.index))
-          const atom = atoms[parseInt(m[1], 10)]
-          if (atom !== undefined) out.push(atom)
-          last = m.index + m[0].length
-        }
-        if (last < node.length) out.push(node.slice(last))
-      }
-      return out
-    }
-
-    const findClosingDelimiter = (src: string, ch: string, from: number, need: number): number => {
-      let i = from
-      while (i < src.length) {
-        if (src[i] !== ch) {
-          i += 1
-          continue
-        }
-        let run = 1
-        while (i + run < src.length && src[i + run] === ch) run += 1
-        const fits = need === 1 ? run === 1 : run >= need
-        if (fits) {
-          if (ch === '_') {
-            const after = i + run < src.length ? src[i + run] : ' '
-            if (/[A-Za-z0-9]/.test(after)) {
-              i += run
-              continue
-            }
-          }
-          return i
-        }
-        i += run
-      }
-      return -1
-    }
-
-    const parseEmphasis = (src: string): React.ReactNode[] => {
-      const out: React.ReactNode[] = []
-      let i = 0
-      while (i < src.length) {
-        const ch = src[i]
-        if (ch !== '*' && ch !== '_' && ch !== '~') {
-          let j = i
-          while (j < src.length && src[j] !== '*' && src[j] !== '_' && src[j] !== '~') j += 1
-          out.push(src.slice(i, j))
-          i = j
-          continue
-        }
-
-        let run = 1
-        while (i + run < src.length && src[i + run] === ch) run += 1
-        const need = ch === '~' ? 2 : run >= 2 ? 2 : 1
-        if (ch === '~' && run < 2) {
-          out.push(src.slice(i, i + run))
-          i += run
-          continue
-        }
-        if (ch === '_') {
-          const prev = i > 0 ? src[i - 1] : ' '
-          if (/[A-Za-z0-9]/.test(prev)) {
-            out.push(src.slice(i, i + 1))
-            i += 1
-            continue
-          }
-        }
-
-        const openEnd = i + need
-        const closeAt = findClosingDelimiter(src, ch, openEnd, need)
-        if (closeAt < 0) {
-          out.push(src.slice(i, openEnd))
-          i = openEnd
-          continue
-        }
-
-        const kids = expandAtoms(parseEmphasis(src.slice(openEnd, closeAt)))
-        if (ch === '~') {
-          out.push(h('del', { key: nextKey() }, kids))
-        } else if (need === 2) {
-          out.push(h('strong', { key: nextKey() }, kids))
-        } else {
-          out.push(h('em', { key: nextKey() }, kids))
-        }
-        i = closeAt + need
-      }
-      return out
-    }
-
-    let rest = String(text ?? '')
-
-    // 1. 行内代码跨度优先抽成原子，避免星号与路径被误拆
-    rest = rest.replace(/`([^`]+)`/g, (_all, code: string) => {
-      if (inlineHooks?.resolveCodeAtom) {
-        const custom = inlineHooks.resolveCodeAtom(code, inLink, nextKey)
-        if (custom !== null) return mark(custom)
-      }
-      return mark(h('code', { key: nextKey(), className: 'ms-md-inline-code' }, code))
-    })
-
-    // 2. 反斜杠转义字符
-    rest = rest.replace(/\\([*_`~\[\]()#!>\\])/g, (_all, ch: string) => mark(ch))
-
-    // 3. 安全图片（仅允许 https://）
-    rest = rest.replace(
-      /!\[([^\]]*)\]\(\s*([^\s)]+)(?:\s+["']([^"']*)["'])?\s*\)/g,
-      (_all, alt: string, url: string) => {
-        if (!/^https:/i.test(url)) return alt || ''
-        return mark(
-          h('img', {
-            key: nextKey(),
-            src: url,
-            alt: alt || 'Image',
-            loading: 'lazy',
-            className: 'ms-md-img',
-          }),
-        )
-      },
-    )
-
-    // 4. 外链（仅允许 http:// 或 https://；其它协议回落纯文本标签防 XSS）
-    rest = rest.replace(/\[([^\]]+)\]\(([^\s)]+)\)/g, (_all, label: string, url: string) => {
-      if (!/^https?:/i.test(url)) return label
-      const linkProps: Record<string, unknown> = {
-        key: nextKey(),
-        href: url,
-        target: '_blank',
-        rel: 'noreferrer',
-        className: 'ms-md-ext-link',
-      }
-      if (typeof onOpenExternalUrl === 'function') {
-        linkProps.onClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
-          e.preventDefault()
-          onOpenExternalUrl(url)
-        }
-      }
-      return mark(h('a', linkProps, renderInline(label, true, atoms)))
-    })
-
-    // 5. 可选业务行内扩展（例如双语技能交叉引用）
-    if (!inLink && inlineHooks?.transformAfterLinks) {
-      rest = inlineHooks.transformAfterLinks(rest, mark, nextKey)
-    }
-
-    return expandAtoms(parseEmphasis(rest))
-  }
+  const renderInline = (text: string): React.ReactNode[] =>
+    renderMarkdownInline({ text, inLink: false, nextKey, onOpenExternalUrl, inlineHooks })
 
   const renderListSequence = (seq: ReadonlyArray<ListBlock>): React.ReactElement[] =>
     seq.map((block) => {
@@ -368,24 +171,25 @@ export function renderSafeMarkdown({
         block.items.map((item, idx) => {
           const kids = item.kids && item.kids.length > 0 ? renderListSequence(item.kids) : null
           if (item.task !== null) {
-            return h(
-              'li',
-              { key: idx, className: 'ms-md-task-li' },
-              h('label', { className: 'ms-md-task' }, [
+            const checked = item.task === 'x' || item.task === 'X'
+            // 嵌套子列表置于 <label> 外侧，保持合法 HTML 结构并避免行内 flex 横向挤压。
+            return h('li', { key: idx, className: 'ms-md-task-li' }, [
+              h('label', { key: 'lbl', className: 'ms-md-task' }, [
                 h('input', {
                   key: 'cb',
                   type: 'checkbox',
-                  checked: item.task === 'x' || item.task === 'X',
+                  checked,
                   readOnly: true,
                   disabled: true,
+                  'data-task-checked': checked ? 'true' : 'false',
                 }),
-                h('span', { key: 'tx' }, renderInline(item.text, false)),
-                kids ? h('span', { key: 'kd' }, kids) : null,
+                h('span', { key: 'tx' }, renderInline(item.text)),
               ]),
-            )
+              ...(kids ?? []),
+            ])
           }
           return h('li', { key: idx }, [
-            h('span', { key: 'tx' }, renderInline(item.text, false)),
+            h('span', { key: 'tx' }, renderInline(item.text)),
             ...(kids ?? []),
           ])
         }),
@@ -403,22 +207,24 @@ export function renderSafeMarkdown({
     const line = lines[i]
     const trimmed = line.trim()
 
-    // 围栏代码块（窄栏横向滚动不撑破容器）
-    if (trimmed.startsWith('```')) {
+    // 围栏代码块（支持 ``` 与 ~~~，且严格匹配闭合字符与长度）
+    const fence = matchFenceOpen(trimmed)
+    if (fence) {
       const codeLines: string[] = []
       i += 1
-      while (i < lines.length && !lines[i].trim().startsWith('```')) {
+      while (i < lines.length && !isFenceClose(lines[i].trim(), fence)) {
         codeLines.push(lines[i])
         i += 1
       }
       if (i < lines.length) i += 1
-      blocks.push(
-        h(
-          'pre',
-          { key: nextKey(), className: 'ms-md-pre' },
-          h('code', null, codeLines.join('\n')),
-        ),
-      )
+      const preProps: Record<string, unknown> = { key: nextKey(), className: 'ms-md-pre' }
+      const codeProps: Record<string, unknown> = {}
+      if (fence.lang) {
+        preProps['data-code-lang'] = fence.lang
+        codeProps.className = `language-${fence.lang}`
+        codeProps['data-lang'] = fence.lang
+      }
+      blocks.push(h('pre', preProps, h('code', codeProps, codeLines.join('\n'))))
       continue
     }
 
@@ -428,10 +234,7 @@ export function renderSafeMarkdown({
       const rawLevel = headingMatch[1].length
       const level = Math.min(rawLevel, 3) as 1 | 2 | 3
       const tag = `h${level}` as 'h1' | 'h2' | 'h3'
-      const props: Record<string, unknown> = {
-        key: nextKey(),
-        className: `ms-md-h${level}`,
-      }
+      const props: Record<string, unknown> = { key: nextKey(), className: `ms-md-h${level}` }
       if (rawLevel === 2 || rawLevel === 3) {
         const meta = headings[headingCursor]
         if (meta) {
@@ -440,7 +243,7 @@ export function renderSafeMarkdown({
           headingCursor += 1
         }
       }
-      blocks.push(h(tag, props, renderInline(headingMatch[2], false)))
+      blocks.push(h(tag, props, renderInline(headingMatch[2])))
       i += 1
       continue
     }
@@ -459,10 +262,65 @@ export function renderSafeMarkdown({
         const qm = /^>\s?(.*)$/.exec(lines[i].trim())
         if (!qm) break
         if (quoteNodes.length > 0) quoteNodes.push(h('br', { key: nextKey() }))
-        quoteNodes.push(...renderInline(qm[1], false))
+        quoteNodes.push(...renderInline(qm[1]))
         i += 1
       }
       blocks.push(h('blockquote', { key: nextKey(), className: 'ms-md-quote' }, quoteNodes))
+      continue
+    }
+
+    // GFM 表格（窄侧栏下外层容器横向滚动，不撑破正文）
+    const table = parseTableBlock(lines, i)
+    if (table) {
+      blocks.push(
+        h(
+          'div',
+          { key: nextKey(), className: 'ms-md-table-wrap', style: TABLE_WRAP_STYLE },
+          h('table', { className: 'ms-md-table', style: TABLE_STYLE }, [
+            h(
+              'thead',
+              { key: 'thead' },
+              h(
+                'tr',
+                null,
+                table.headers.map((cell, colIdx) =>
+                  h(
+                    'th',
+                    {
+                      key: colIdx,
+                      style: getTableCellStyle(TABLE_HEADER_CELL_BASE_STYLE, table.alignments[colIdx] ?? null),
+                    },
+                    renderInline(cell),
+                  ),
+                ),
+              ),
+            ),
+            table.rows.length > 0
+              ? h(
+                'tbody',
+                { key: 'tbody' },
+                table.rows.map((row, rowIdx) =>
+                  h(
+                    'tr',
+                    { key: rowIdx },
+                    row.map((cell, colIdx) =>
+                      h(
+                        'td',
+                        {
+                          key: colIdx,
+                          style: getTableCellStyle(TABLE_CELL_BASE_STYLE, table.alignments[colIdx] ?? null),
+                        },
+                        renderInline(cell),
+                      ),
+                    ),
+                  ),
+                ),
+              )
+              : null,
+          ]),
+        ),
+      )
+      i = table.nextIndex
       continue
     }
 
@@ -475,8 +333,7 @@ export function renderSafeMarkdown({
         flat.push(parsed)
         i += 1
       }
-      const { lists } = buildNestedLists(flat, 0, flat[0].indent)
-      blocks.push(...renderListSequence(lists))
+      blocks.push(...renderListSequence(buildTopLevelLists(flat)))
       continue
     }
 
@@ -485,28 +342,27 @@ export function renderSafeMarkdown({
       continue
     }
 
-    // 普通段落（合并连续非空普通文本行）
+    // 普通段落（合并连续非空普通文本行；遇到表格起始行立即断开）
     const paraLines: string[] = []
     while (i < lines.length) {
       const cur = lines[i]
       const curTrim = cur.trim()
       if (
         curTrim === ''
-        || curTrim.startsWith('```')
+        || matchFenceOpen(curTrim) !== null
         || /^(#{1,6})\s+/.test(curTrim)
         || /^---+$/.test(curTrim)
         || /^\*\*\*+$/.test(curTrim)
         || /^>\s?/.test(curTrim)
         || matchListLine(cur) !== null
+        || parseTableBlock(lines, i) !== null
       ) {
         break
       }
       paraLines.push(cur)
       i += 1
     }
-    blocks.push(
-      h('p', { key: nextKey(), className: 'ms-md-p' }, renderInline(paraLines.join(' '), false)),
-    )
+    blocks.push(h('p', { key: nextKey(), className: 'ms-md-p' }, renderInline(paraLines.join(' '))))
   }
 
   const rootProps: Record<string, unknown> = {
