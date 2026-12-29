@@ -51,6 +51,7 @@ body,
 .ag-sb-brand {
   display: inline-flex;
   align-items: center;
+  flex: 0 1 auto;
   gap: var(--ms-space-4);
   min-width: 0;
   max-width: 152px;
@@ -60,22 +61,26 @@ body,
   padding: 0 var(--ms-space-8) 0 var(--ms-space-2);
   border-right: 1px solid var(--ms-border);
   margin-right: var(--ms-space-2);
+  overflow: hidden;
   white-space: nowrap;
   color: var(--ms-fg);
   box-sizing: border-box;
 }
 
 .ag-sb-repo {
+  flex: 1 1 auto;
   min-width: 0;
   max-width: 120px;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ag-sb-group {
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
+  max-width: 100%;
   border-radius: var(--ms-radius-pill);
   box-sizing: border-box;
 }

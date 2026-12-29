@@ -42,6 +42,7 @@ body,
   display: inline-flex;
   align-items: center;
   gap: var(--ms-space-6);
+  min-width: 0;
   max-width: 100%;
   min-height: 26px;
   padding: var(--ms-space-4) var(--ms-space-10);
@@ -73,6 +74,46 @@ body,
   border-color: var(--ms-spec-border);
   background: var(--ms-spec-bg);
   color: var(--ms-spec-fg);
+}
+
+.ag-sug-score-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ms-space-4);
+  flex: 0 0 auto;
+}
+
+.ag-sug-prio-track {
+  width: 28px;
+  height: 4px;
+  border-radius: var(--ms-radius-pill);
+  background: var(--ms-border);
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+
+.ag-sug-chip.active .ag-sug-prio-track {
+  background: var(--ms-card-border);
+}
+
+.ag-sug-prio-fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--ms-radius-pill);
+  background: var(--ms-muted-fg);
+  transition: width 160ms ease;
+}
+
+.ag-sug-prio-fill.is-high {
+  background: var(--ms-success-fg);
+}
+
+.ag-sug-prio-fill.is-mid {
+  background: var(--ms-spec-fg);
+}
+
+.ag-sug-prio-fill.is-low {
+  background: var(--ms-muted-fg);
 }
 
 .ag-sug-score {
@@ -135,6 +176,7 @@ body,
   flex-wrap: wrap;
   gap: var(--ms-space-6);
   margin-top: var(--ms-space-4);
+  max-width: 100%;
 }
 
 .ag-sug-btn {
@@ -202,7 +244,8 @@ body,
 
 @media (prefers-reduced-motion: reduce) {
   .ag-sug-chip,
-  .ag-sug-btn {
+  .ag-sug-btn,
+  .ag-sug-prio-fill {
     transition: none;
   }
 }

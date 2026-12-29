@@ -55,6 +55,14 @@ export function formatBackendLabel(backendId?: string): string {
   return backendId
 }
 
+/** 构造工作区标识胶囊的完整悬浮提示文本，长工作区名省略后仍可查看完整名称、后端类型与路径。 */
+export function buildWorkspaceBrandTitle(repoName?: string, backendId?: string, cwd?: string): string {
+  const cleanName = repoName?.trim() || 'MattSkills'
+  const backendLabel = formatBackendLabel(backendId)
+  const cleanCwd = cwd?.trim() || ''
+  return `${cleanName}${backendLabel ? `（${backendLabel}）` : ''}${cleanCwd ? `\n${cleanCwd}` : ''}`
+}
+
 /** 按工作区提示构造既有 8 项快捷指令正文，严守轻量功能边界不新增扩展动作。 */
 export function buildStatusPrompts(cwdHint: string): StatusPromptSet {
   return {
@@ -83,6 +91,7 @@ export function resolveToolbarNextIndex(key: string, currentIdx: number, count: 
 }
 
 export function handleToolbarKeyDown(event: React.KeyboardEvent<HTMLDivElement>): void {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.nativeEvent?.isComposing) return
   const buttons = Array.from(
     event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'),
   )

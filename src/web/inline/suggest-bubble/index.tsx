@@ -14,6 +14,12 @@ import '../../styles/tokens.css'
 import './suggest-bubble.css'
 import { App } from '@modelcontextprotocol/ext-apps'
 import { createHostThemeSync } from '../host-theme.js'
+import {
+  clampPriorityPercent,
+  clampPriorityScore,
+  resolvePriorityTone,
+  resolveSuggestNextIndex,
+} from './suggest-bubble-helpers.js'
 
 interface SuggestItem {
   intro: string
@@ -91,19 +97,19 @@ function SuggestView({ app }: { app: App }) {
     }
   }
 
-  /** 支持在建议胶囊之间用方向键与 Home/End 快速切换，便于纯键盘浏览对比。 */
+  /** 支持在建议胶囊之间用方向键与 Home/End 快速切换，跳过修饰键与输入法组词态以免误劫持。 */
   const handleChipKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
     if (items.length <= 1) return
-    let nextIdx: number | null = null
-    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
-      nextIdx = (idx + 1) % items.length
-    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
-      nextIdx = (idx - 1 + items.length) % items.length
-    } else if (event.key === 'Home') {
-      nextIdx = 0
-    } else if (event.key === 'End') {
-      nextIdx = items.length - 1
-    }
+    if (event.ctrlKey || event.metaKey || event.altKey || event.nativeEvent?.isComposing) return
+    const isNavKey =
+      event.key === 'ArrowRight' ||
+      event.key === 'ArrowDown' ||
+      event.key === 'ArrowLeft' ||
+      event.key === 'ArrowUp' ||
+      event.key === 'Home' ||
+      event.key === 'End'
+    if (!isNavKey) return
+    const nextIdx = resolveSuggestNextIndex(event.key, idx, items.length)
     if (nextIdx === null) return
     event.preventDefault()
     selectIndex(nextIdx, true)
@@ -172,24 +178,34 @@ function SuggestView({ app }: { app: App }) {
   return (
     <div className="ag-sug-wrap">
       <div className="ag-sug-row" role="group" aria-label="下一步建议选项">
-        {items.map((item, idx) => (
-          <button
-            key={`${idx}-${item.intro}`}
-            ref={(el) => {
-              chipRefs.current[idx] = el
-            }}
-            type="button"
-            aria-label={`建议 ${idx + 1}：${item.intro}，推荐分 ${item.priority.toFixed(1)}`}
-            aria-pressed={idx === safeIdx}
-            className={`ag-sug-chip ${idx === safeIdx ? 'active' : ''}`}
-            onFocus={() => selectIndex(idx)}
-            onClick={() => selectIndex(idx)}
-            onKeyDown={(event) => handleChipKeyDown(event, idx)}
-          >
-            <span className="ag-sug-chip-title">{item.intro}</span>
-            <span className="ag-sug-score">{item.priority.toFixed(1)}</span>
-          </button>
-        ))}
+        {items.map((item, idx) => {
+          const score = clampPriorityScore(item.priority)
+          const percent = clampPriorityPercent(item.priority)
+          const tone = resolvePriorityTone(item.priority)
+          return (
+            <button
+              key={`${idx}-${item.intro}`}
+              ref={(el) => {
+                chipRefs.current[idx] = el
+              }}
+              type="button"
+              aria-label={`建议 ${idx + 1}：${item.intro}，推荐分 ${score.toFixed(1)}`}
+              aria-pressed={idx === safeIdx}
+              className={`ag-sug-chip ${idx === safeIdx ? 'active' : ''}`}
+              onFocus={() => selectIndex(idx)}
+              onClick={() => selectIndex(idx)}
+              onKeyDown={(event) => handleChipKeyDown(event, idx)}
+            >
+              <span className="ag-sug-chip-title">{item.intro}</span>
+              <span className="ag-sug-score-group">
+                <span className="ag-sug-prio-track" aria-hidden="true">
+                  <span className={`ag-sug-prio-fill is-${tone}`} style={{ width: `${percent}%` }} />
+                </span>
+                <span className="ag-sug-score">{score.toFixed(1)}</span>
+              </span>
+            </button>
+          )
+        })}
       </div>
 
       {active && (

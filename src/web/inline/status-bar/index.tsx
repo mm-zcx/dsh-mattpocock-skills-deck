@@ -25,8 +25,8 @@ import {
 import { SvgIcon } from './StatusIcons.js'
 import {
   buildStatusPrompts,
+  buildWorkspaceBrandTitle,
   deliverPromptViaApp,
-  formatBackendLabel,
   handleToolbarKeyDown,
   requestPrefsNarrow,
   type StatusBarPayload,
@@ -178,19 +178,17 @@ function StatusBarView({ app }: { app: App }) {
   const envTotal = Number(data.envTotal || 0)
   const envCls = envTotal === 0 ? 'ag-sb-muted' : envPassed === envTotal ? 'ag-sb-green' : 'ag-sb-amber'
   const shortTime = data.updatedAt ? data.updatedAt.split(' ').pop() || data.updatedAt : ''
-  const backendLabel = formatBackendLabel(data.backendId)
+  const repoLabel = data.repoName?.trim() || 'MattSkills'
+  const brandTitle = buildWorkspaceBrandTitle(data.repoName, data.backendId, data.cwd)
   const toastText = feedback || data.note || ''
   const actionBusy = pendingAction !== ''
 
   return (
     <div className="ag-sb-wrap">
       <div className="ag-sb-capsule" role="toolbar" aria-label="项目快捷状态条" onKeyDown={handleToolbarKeyDown}>
-        <span
-          className="ag-sb-brand"
-          title={`${data.repoName || 'MattSkills'}${backendLabel ? `（${backendLabel}）` : ''}${data.cwd ? `\n${data.cwd}` : ''}`}
-        >
+        <span className="ag-sb-brand" title={brandTitle}>
           <SvgIcon kind="compass" />
-          <span className="ag-sb-repo">{data.repoName || 'MattSkills'}</span>
+          <span className="ag-sb-repo">{repoLabel}</span>
         </span>
 
         <span className="ag-sb-group ag-sb-green">
