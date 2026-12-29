@@ -734,7 +734,12 @@ describe('R07 配置、提示词模板与诊断日志页签优化验收', () => 
     const usedTokens = [...new Set([...settingsCss.matchAll(/var\((--ms-[a-z0-9-]+)\)/g)].map((m) => m[1]))]
     const missingTokens = usedTokens.filter((t) => !definedTokens.has(t))
     assert.deepEqual(missingTokens, [], `checks-settings.css 存在未定义 Token: ${missingTokens.join(', ')}`)
-    assert.equal(/#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(|!important|@media\b/.test(settingsCss), false, 'checks-settings.css 严禁裸色值、!important 或 @media')
+    // 仅放行减少动态效果的无障碍媒体查询，其余响应式 @media 一律禁止（窄侧栏统一走 @container）
+    assert.equal(
+      /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(|!important|@media(?!\s*\(prefers-reduced-motion:\s*reduce\))/.test(settingsCss),
+      false,
+      'checks-settings.css 严禁裸色值、!important 或非无障碍 @media',
+    )
     assert.match(settingsCss, /@container\s+ms-shell\s*\(max-width:\s*360px\)/, '应包含 360px 窄侧栏容器查询')
     assert.match(settingsCss, /overflow-x:\s*clip/, '设置根容器应声明 overflow-x: clip 防止水平溢出')
     assert.match(settingsCss, /overflow-wrap:\s*anywhere/, '长路径应声明 overflow-wrap: anywhere')
