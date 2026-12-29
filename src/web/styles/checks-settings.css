@@ -123,6 +123,51 @@
   background: var(--ms-warning-accent);
 }
 
+/* Wave C S09：检查结果比例健康条（固定高度零抖动，底色用 --ms-bg 确保三段强调色对比度均 ≥3.0:1） */
+.ms-checks-health-bar {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  height: 8px;
+  border-radius: var(--ms-radius-pill);
+  border: 1px solid var(--ms-border);
+  background: var(--ms-bg);
+  overflow: hidden;
+}
+
+.ms-checks-health-seg--pass,
+.ms-checks-health-seg--warn,
+.ms-checks-health-seg--fail {
+  height: 100%;
+  min-width: 0;
+  flex-shrink: 0;
+  transition: width 180ms ease;
+}
+
+.ms-checks-health-seg--pass {
+  background: var(--ms-success-accent);
+}
+
+.ms-checks-health-seg--warn {
+  background: var(--ms-warning-accent);
+}
+
+.ms-checks-health-seg--fail {
+  background: var(--ms-danger-accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ms-checks-progress-fill,
+  .ms-checks-health-seg--pass,
+  .ms-checks-health-seg--warn,
+  .ms-checks-health-seg--fail {
+    transition: none;
+  }
+}
+
 .ms-checks-groups {
   display: flex;
   flex-direction: column;
@@ -605,6 +650,24 @@
   margin-top: var(--ms-space-0);
 }
 
+/* Wave C S10：模板编辑态实时占位符只读芯片行 */
+.ms-tpl-placeholder-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ms-space-4);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ms-tpl-placeholder-chips > * {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--ms-font-mono);
+  font-size: var(--ms-text-xs);
+}
+
 /* ── 诊断日志分区（LogsSection） ─────────────────────────────────────── */
 .ms-logs-box {
   padding: var(--ms-space-8);
@@ -615,6 +678,63 @@
   flex-direction: column;
   gap: var(--ms-space-6);
   font-size: var(--ms-text-xs);
+}
+
+/* Wave C S10：诊断日志有界脱敏健康条、状态胶囊与事件计数芯片 */
+.ms-log-health-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ms-space-6);
+  min-width: 0;
+  max-width: 100%;
+  padding: var(--ms-space-6) var(--ms-space-8);
+  border-radius: var(--ms-radius-sm);
+  border: 1px solid var(--ms-border);
+  background: var(--ms-card);
+}
+
+.ms-log-health-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ms-space-4);
+  max-width: 100%;
+  padding: var(--ms-space-2) var(--ms-space-8);
+  border-radius: var(--ms-radius-pill);
+  border: 1px solid var(--ms-success-border);
+  background: var(--ms-success-bg);
+  color: var(--ms-success-fg);
+  font-size: var(--ms-text-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ms-log-health-pill.is-warn,
+.ms-log-health-pill.is-warning {
+  border-color: var(--ms-warning-border);
+  background: var(--ms-warning-bg);
+  color: var(--ms-warning-fg);
+}
+
+.ms-log-health-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ms-space-4);
+  min-width: 0;
+  max-width: 100%;
+  padding: var(--ms-space-2) var(--ms-space-6);
+  border-radius: var(--ms-radius-xs);
+  border: 1px solid var(--ms-card-border);
+  background: var(--ms-bg);
+  color: var(--ms-secondary-fg);
+  font-family: var(--ms-font-mono);
+  font-size: var(--ms-text-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 
 .ms-logs-dir-row {

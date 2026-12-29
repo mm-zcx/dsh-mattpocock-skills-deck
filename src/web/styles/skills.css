@@ -143,6 +143,15 @@
 .ms-skills-row-desc { margin: var(--ms-space-2) 0 0; font-size: var(--ms-text-sm); line-height: 1.45; }
 .ms-skills-row-actions { display: flex; align-items: center; gap: var(--ms-space-4); flex-shrink: 0; }
 
+/* Wave B S07：技能搜索命中高亮（亮/暗双模语义令牌均达 WCAG AA ≥4.5:1） */
+.ms-search-mark {
+  padding: 0 var(--ms-space-2);
+  border-radius: var(--ms-radius-xs);
+  background: var(--ms-mark-bg);
+  color: var(--ms-mark-fg);
+  font-weight: 600;
+}
+
 /* ── 统一发送反馈状态 ──────────────────────────────────────────────────── */
 .ms-skills-root .ms-btn.is-sent {
   background: var(--ms-success-bg);
@@ -270,11 +279,16 @@
 }
 .ms-skills-toc-item[data-heading-level="3"] { padding-left: var(--ms-space-16); }
 .ms-skills-toc-item:hover { background: var(--ms-interactive-hover); }
-.ms-skills-toc-item.is-active {
+.ms-skills-toc-item.is-active,
+.ms-skills-toc-active {
   background: var(--ms-spec-bg);
   color: var(--ms-spec-fg);
-  border-left-color: var(--ms-spec-accent);
+  border-left: 2px solid var(--ms-spec-accent);
   font-weight: 600;
+}
+.ms-skills-toc-active:focus-visible {
+  outline: 2px solid var(--ms-ring);
+  outline-offset: 1px;
 }
 .ms-skills-toc-num { margin-right: var(--ms-space-6); }
 

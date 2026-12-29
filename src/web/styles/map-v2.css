@@ -76,6 +76,45 @@
 .ms-map-progress-fill { height: 100%; border-radius: var(--ms-radius-pill); background: var(--ms-map-accent); transition: width 200ms ease; }
 .ms-map-header[data-container-kind="spec"] .ms-map-progress-fill { background: var(--ms-spec-accent); }
 
+/* Wave B S06：探索地图 V2 三段语义进度条（固定高度防抖动，底色用 --ms-bg 确保亮/暗对比度均 ≥3.0:1） */
+.ms-stage-bar {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  height: 8px;
+  border-radius: var(--ms-radius-pill);
+  border: 1px solid var(--ms-border);
+  background: var(--ms-bg);
+  overflow: hidden;
+}
+.ms-stage-seg {
+  height: 100%;
+  min-width: 0;
+  flex-shrink: 0;
+  transition: width 200ms ease;
+}
+.ms-stage-seg--done {
+  height: 100%;
+  min-width: 0;
+  background: var(--ms-success-accent);
+  transition: width 200ms ease;
+}
+.ms-stage-seg--blocked {
+  height: 100%;
+  min-width: 0;
+  background: var(--ms-blocked-accent);
+  transition: width 200ms ease;
+}
+.ms-stage-seg--open {
+  height: 100%;
+  min-width: 0;
+  background: var(--ms-spec-accent);
+  transition: width 200ms ease;
+}
+
 .ms-map-feed-details { border-top: 1px solid var(--ms-border); padding-top: var(--ms-space-4); }
 .ms-map-feed-summary { display: flex; align-items: center; flex-wrap: wrap; gap: var(--ms-space-6); font-size: var(--ms-text-xs); color: var(--ms-muted-fg); cursor: pointer; user-select: none; }
 .ms-map-feed-details-body { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ms-space-6); margin-top: var(--ms-space-4); }
@@ -170,7 +209,11 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .ms-map-card,
-  .ms-map-progress-fill { transition: none; }
+  .ms-map-progress-fill,
+  .ms-stage-seg,
+  .ms-stage-seg--done,
+  .ms-stage-seg--blocked,
+  .ms-stage-seg--open { transition: none; }
   .ms-map-card.is-lit-a,
   .ms-map-card.is-lit-b { animation-timing-function: step-end; }
 }

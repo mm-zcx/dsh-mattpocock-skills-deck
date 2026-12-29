@@ -90,6 +90,64 @@
   font-size: var(--ms-text-xs);
 }
 
+/* Wave B S05：筛选摘要条与快捷键提示（紧凑、等宽数字、窄屏优雅换行） */
+.ms-board-summary-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ms-space-4) var(--ms-space-8);
+  min-width: 0;
+  max-width: 100%;
+  padding-top: var(--ms-space-4);
+  border-top: 1px dashed var(--ms-border);
+  font-size: var(--ms-text-xs);
+  color: var(--ms-muted-fg);
+}
+
+.ms-board-summary-left {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ms-space-6);
+  min-width: 0;
+}
+
+.ms-board-filter-summary {
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+}
+
+.ms-board-shortcut-hint {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ms-space-4);
+  min-width: 0;
+  max-width: 100%;
+  font-size: var(--ms-text-xs);
+  line-height: 1.35;
+  color: var(--ms-muted-fg);
+}
+
+.ms-kbd-hint {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 18px;
+  padding: 0 var(--ms-space-4);
+  border-radius: var(--ms-radius-xs);
+  border: 1px solid var(--ms-card-border);
+  background: var(--ms-bg);
+  color: var(--ms-secondary-fg);
+  font-family: var(--ms-font-mono);
+  font-size: var(--ms-text-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
 .ms-board-active-filters {
   display: flex;
   flex-wrap: wrap;

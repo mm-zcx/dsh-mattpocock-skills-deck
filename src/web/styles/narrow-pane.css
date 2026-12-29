@@ -44,6 +44,15 @@
   .ms-main {
     padding: var(--ms-space-8);
   }
+
+  .ms-board-summary-bar {
+    gap: var(--ms-space-4);
+  }
+
+  .ms-log-health-strip {
+    gap: var(--ms-space-4);
+    padding: var(--ms-space-4) var(--ms-space-6);
+  }
 }
 
 @container ms-shell (max-width: 359px) {
@@ -117,5 +126,26 @@
     height: 22px;
     padding: 0 var(--ms-space-6);
     font-size: var(--ms-text-xs);
+  }
+
+  /* 极窄侧栏（280px–359px）：新视觉原语统一允许换行或内滚动，绝不撑破横向容器 */
+  .ms-md-code-head {
+    padding: var(--ms-space-4) var(--ms-space-6);
+  }
+
+  .ms-board-shortcut-hint {
+    width: 100%;
+  }
+
+  .ms-log-health-pill {
+    white-space: normal;
+  }
+
+  .ms-log-health-chip {
+    padding: var(--ms-space-2) var(--ms-space-4);
+  }
+
+  .ms-tpl-placeholder-chips {
+    gap: var(--ms-space-2);
   }
 }

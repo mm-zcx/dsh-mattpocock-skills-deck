@@ -122,6 +122,10 @@
   --ms-blocked-fg: #c2410c;
   --ms-blocked-bg: #fff7ed;
   --ms-blocked-border: #ea580c;
+
+  /* ── 搜索命中高亮双模语义令牌（亮色对比度 13.57:1） ──────────────────── */
+  --ms-mark-bg: #fef08a;
+  --ms-mark-fg: #1f2328;
 }
 
 :root[data-theme="dark"] {
@@ -201,6 +205,10 @@
   --ms-blocked-fg: #fdba74;
   --ms-blocked-bg: rgba(251, 146, 60, 0.14);
   --ms-blocked-border: #f97316;
+
+  /* ── 搜索命中高亮双模语义令牌（暗色在页面/卡片底对比度 9.35:1 / 8.51:1） */
+  --ms-mark-bg: rgba(245, 158, 11, 0.28);
+  --ms-mark-fg: #fef3c7;
 }
 
 /* 跨端通用根排版：干净覆盖 preload.js 写入 body 的内联字体，同时保留内联组件高度自适应 */
