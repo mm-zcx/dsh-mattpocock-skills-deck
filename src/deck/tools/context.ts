@@ -153,7 +153,13 @@ export function createDeckContext(deps?: DeckContextDeps) {
       // 断言只为让编译器安静，运行时一个字节都不动 —— 真为空时下面那句照样抛 TypeError 走 backend-threw。
       const t = sc.tracker!
       const opCtx = sc.opCtx
-      const preP = (typeof t.preflight === 'function') ? t.preflight({ cwd: s.cwd }, opCtx) : Promise.resolve(null)
+      // 若仓库描述或调用上下文已有非空 refId，透传给 preflight 以对齐房间层 preflightCacheKey，避免重复探活。
+      const opCtxRefId = (opCtx && typeof opCtx === 'object' && typeof (opCtx as { refId?: unknown }).refId === 'string')
+        ? String((opCtx as { refId?: unknown }).refId).trim()
+        : ''
+      const preRefId = (typeof repo.refId === 'string' && repo.refId.trim()) ? repo.refId.trim() : opCtxRefId
+      const preHandle = preRefId ? { cwd: s.cwd, refId: preRefId } : { cwd: s.cwd }
+      const preP = (typeof t.preflight === 'function') ? t.preflight(preHandle, opCtx) : Promise.resolve(null)
       // #1603：地图清单优先走一次取全量的薄行口（只收仓库，后端内部翻页收齐；
       // 单页失败整趟失败、超时与传输失败直接失败，只有「这个后端不支持」才回落到老路）。
       // 薄行口与预检、权限三路并行；只有回落时才串行补一次老路。

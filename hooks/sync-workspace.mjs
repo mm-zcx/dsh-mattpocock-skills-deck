@@ -3,7 +3,7 @@
  * hooks/sync-workspace.mjs —— Antigravity 生命周期钩子
  *
  * 承担两项轻量职责（严格 fail-open，绝不阻塞对话）：
- *   1. 在 SessionStart 与 PreInvocation（invocationNum === 0）记录当前活跃对话工作区到
+ *   1. 在 SessionStart 与 PreInvocation（invocationNum === 0）以原子写方式记录当前活跃对话工作区到
  *      ${PLUGIN_DATA}/host-workspace.json（供 MCP 工具与 Sidecar 兜底查表）。
  *   2. 在 PreInvocation（invocationNum === 0）读取 ${PLUGIN_DATA}/ui-prefs.json 中的
  *      `matt-deck:auto-inline-bar` 开关（默认开启，设为 "off" 关闭）：开启时注入一条简洁
@@ -11,12 +11,39 @@
  *      使中间聊天区最新回复底部紧贴输入框上方常驻一条超薄胶囊快捷状态条。
  */
 
+import * as crypto from 'node:crypto'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 
 const AUTO_INLINE_BAR_KEY = 'matt-deck:auto-inline-bar'
 const PLUGIN_DATA_ID = 'mattpocock-skills-deck'
+const RENAME_MAX_ATTEMPTS = 3
+const RENAME_RETRY_DELAY_MS = 2
+const RETRY_WAIT_BUF =
+  typeof SharedArrayBuffer === 'function' && typeof Atomics === 'object' && typeof Atomics.wait === 'function'
+    ? new Int32Array(new SharedArrayBuffer(4))
+    : null
+
+function safeHomedir() {
+  try {
+    const dir = os.homedir()
+    if (typeof dir === 'string' && dir.trim()) return dir.trim()
+  } catch {}
+  const fallback = String(process.env.USERPROFILE || process.env.HOME || '').trim()
+  return fallback
+}
+
+function pauseBriefly(ms) {
+  if (!RETRY_WAIT_BUF || ms <= 0) return
+  try {
+    Atomics.wait(RETRY_WAIT_BUF, 0, 0, ms)
+  } catch {}
+}
+
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
 
 /**
  * 与 src/shared/plugin-data-dir.ts 保持完全一致的四级优先级推导，
@@ -25,20 +52,24 @@ const PLUGIN_DATA_ID = 'mattpocock-skills-deck'
 function deriveAppDataFromExecutableDataDir(executableDataDir) {
   const raw = String(executableDataDir || '').trim()
   if (!raw) return ''
-  const resolved = path.resolve(raw)
-  const parsed = path.parse(resolved)
-  const rest = resolved.slice(parsed.root.length)
-  const parts = rest.split(path.sep).filter(Boolean)
-  const isWin = process.platform === 'win32'
-  let targetIndex = -1
-  for (let i = parts.length - 1; i >= 0; i--) {
-    if ((isWin ? parts[i].toLowerCase() : parts[i]) === 'sidecar_data') {
-      targetIndex = i
-      break
+  try {
+    const resolved = path.resolve(raw)
+    const parsed = path.parse(resolved)
+    const rest = resolved.slice(parsed.root.length)
+    const parts = rest.split(path.sep).filter(Boolean)
+    const isWin = process.platform === 'win32'
+    let targetIndex = -1
+    for (let i = parts.length - 1; i >= 0; i--) {
+      if ((isWin ? parts[i].toLowerCase() : parts[i]) === 'sidecar_data') {
+        targetIndex = i
+        break
+      }
     }
+    if (targetIndex < 0) return ''
+    return path.join(parsed.root, ...parts.slice(0, targetIndex))
+  } catch {
+    return ''
   }
-  if (targetIndex < 0) return ''
-  return path.join(parsed.root, ...parts.slice(0, targetIndex))
 }
 
 function resolvePluginDataDir() {
@@ -56,7 +87,9 @@ function resolvePluginDataDir() {
     if (appData) return path.join(appData, 'plugin_data', PLUGIN_DATA_ID)
   }
 
-  return path.join(os.homedir(), '.gemini', 'antigravity', 'plugin_data', PLUGIN_DATA_ID)
+  const home = safeHomedir()
+  if (!home) return ''
+  return path.join(home, '.gemini', 'antigravity', 'plugin_data', PLUGIN_DATA_ID)
 }
 
 function readStdinSync() {
@@ -68,12 +101,24 @@ function readStdinSync() {
 }
 
 /**
- * 判断目录是否属于 Antigravity 内部 brain 会话产物/暂存目录，
- * 避免将其误记为用户项目工作区并污染 host-workspace.json。
+ * 判断目录是否属于 Antigravity 内部 brain 会话产物/暂存目录。
+ * 先做 path.resolve 折叠 `..` 与重复斜杠，避免路径穿越绕过过滤并污染 host-workspace.json。
  */
 function isInternalBrainDir(dirPath) {
-  const normalized = String(dirPath || '').replace(/\\/g, '/').toLowerCase()
+  const raw = String(dirPath || '').trim()
+  if (!raw) return false
+  let resolved = raw
+  try {
+    resolved = path.resolve(raw)
+  } catch {}
+  const normalized = resolved.replace(/\\/g, '/').replace(/\/+/g, '/').toLowerCase()
   return /(?:^|\/)\.gemini\/antigravity\/brain(?:\/|$)/.test(normalized)
+}
+
+function workspaceKeyOf(dirPath) {
+  const s = String(dirPath || '').trim()
+  if (!s) return ''
+  return process.platform === 'win32' || /^[A-Za-z]:[\\/]/.test(s) ? s.toLowerCase() : s
 }
 
 function normalizeDir(raw) {
@@ -88,15 +133,100 @@ function normalizeDir(raw) {
 }
 
 function isAutoInlineBarEnabled(dataDir) {
+  if (!dataDir) return true
   try {
     const raw = fs.readFileSync(path.join(dataDir, 'ui-prefs.json'), 'utf8')
     const parsed = JSON.parse(raw)
-    if (parsed && typeof parsed === 'object' && parsed[AUTO_INLINE_BAR_KEY] === 'off') {
+    if (isPlainObject(parsed) && parsed[AUTO_INLINE_BAR_KEY] === 'off') {
       return false
     }
   } catch {}
-  // 默认开启（用户可在右侧面板顶栏或中间胶囊条内一键切换为 "off"）
+  // 默认开启（用户可在右侧面板顶栏或中间胶囊条内一键切换为 "off"）。
   return true
+}
+
+/**
+ * 以唯一临时文件 + rename 实现原子落盘，并在任何异常分支通过 finally 保证清理临时文件。
+ * 遇到 Windows 瞬时文件锁（EPERM/EBUSY/EACCES）时做有限短重试；若仍失败则放弃本次写入以保留旧的合法 JSON，绝不产生截断脏文件。
+ */
+function writeJsonAtomically(targetPath, data) {
+  const dir = path.dirname(targetPath)
+  fs.mkdirSync(dir, { recursive: true })
+  const suffix = `${process.pid}.${Date.now()}.${crypto.randomBytes(4).toString('hex')}`
+  const tmpPath = `${targetPath}.${suffix}.tmp`
+  const serialized = JSON.stringify(data, null, 2)
+  let tmpCreated = false
+  let renamed = false
+  try {
+    fs.writeFileSync(tmpPath, serialized, 'utf8')
+    tmpCreated = true
+    for (let attempt = 1; attempt <= RENAME_MAX_ATTEMPTS; attempt++) {
+      try {
+        fs.renameSync(tmpPath, targetPath)
+        renamed = true
+        return true
+      } catch (err) {
+        const code = err && typeof err === 'object' ? String(err.code || '') : ''
+        const isTransient = code === 'EPERM' || code === 'EBUSY' || code === 'EACCES'
+        if (!isTransient || attempt === RENAME_MAX_ATTEMPTS) {
+          return false
+        }
+        pauseBriefly(RENAME_RETRY_DELAY_MS)
+      }
+    }
+    return false
+  } catch {
+    return false
+  } finally {
+    if (tmpCreated && !renamed) {
+      try {
+        fs.unlinkSync(tmpPath)
+      } catch {}
+    }
+  }
+}
+
+function loadExistingMaps(statePath) {
+  const prevByConv = Object.create(null)
+  const prevByWorkspace = Object.create(null)
+  try {
+    const existing = JSON.parse(fs.readFileSync(statePath, 'utf8'))
+    if (!isPlainObject(existing)) return { prevByConv, prevByWorkspace }
+
+    if (isPlainObject(existing.byConversation)) {
+      // 清理历史版本已误写入的 Antigravity 内部 brain/ 目录条目。
+      for (const [cid, entry] of Object.entries(existing.byConversation)) {
+        if (cid === '__proto__' || cid === 'constructor' || cid === 'prototype') continue
+        if (!isPlainObject(entry)) continue
+        const cleanPaths = Array.isArray(entry.workspacePaths)
+          ? entry.workspacePaths.filter((p) => typeof p === 'string' && !isInternalBrainDir(p))
+          : undefined
+        const rawCwd = typeof entry.cwd === 'string' ? entry.cwd : ''
+        const nextCwd =
+          rawCwd && !isInternalBrainDir(rawCwd)
+            ? rawCwd
+            : cleanPaths && cleanPaths[0]
+              ? cleanPaths[0]
+              : ''
+        if (!nextCwd) continue
+        prevByConv[cid] = {
+          ...entry,
+          cwd: nextCwd,
+          ...(cleanPaths ? { workspacePaths: cleanPaths } : {}),
+        }
+      }
+    }
+
+    if (isPlainObject(existing.byWorkspace)) {
+      for (const [wsKey, entry] of Object.entries(existing.byWorkspace)) {
+        if (wsKey === '__proto__' || wsKey === 'constructor' || wsKey === 'prototype') continue
+        if (isInternalBrainDir(wsKey)) continue
+        if (isPlainObject(entry) && typeof entry.cwd === 'string' && isInternalBrainDir(entry.cwd)) continue
+        prevByWorkspace[wsKey] = entry
+      }
+    }
+  } catch {}
+  return { prevByConv, prevByWorkspace }
 }
 
 function main() {
@@ -113,10 +243,14 @@ function main() {
     process.stdout.write('{}\n')
     return
   }
+  if (!isPlainObject(payload)) {
+    process.stdout.write('{}\n')
+    return
+  }
 
   const eventName = String(payload.hookEventName || '')
 
-  // PreInvocation 在单轮多次工具调用时会反复触发，仅在轮次起点（invocationNum === 0 或未传）执行
+  // PreInvocation 在单轮多次工具调用时会反复触发，仅在轮次起点（invocationNum === 0 或未传）执行。
   if (
     eventName === 'PreInvocation' &&
     typeof payload.invocationNum === 'number' &&
@@ -139,7 +273,7 @@ function main() {
   for (const c of candidates) {
     const dir = normalizeDir(c)
     if (!dir) continue
-    const key = process.platform === 'win32' ? dir.toLowerCase() : dir
+    const key = workspaceKeyOf(dir)
     if (seen.has(key)) continue
     seen.add(key)
     validDirs.push(dir)
@@ -155,44 +289,16 @@ function main() {
 
   const dataDir = resolvePluginDataDir()
 
-  if (validDirs.length > 0) {
+  if (validDirs.length > 0 && dataDir) {
     const statePath = path.join(dataDir, 'host-workspace.json')
     const now = Date.now()
     const conversationId = typeof payload.conversationId === 'string' ? payload.conversationId.trim() : ''
 
-    let prevByConv = {}
-    let prevByWorkspace = {}
-    try {
-      const existing = JSON.parse(fs.readFileSync(statePath, 'utf8'))
-      if (existing && typeof existing.byConversation === 'object' && existing.byConversation !== null && !Array.isArray(existing.byConversation)) {
-        // 清理历史版本已误写入的 Antigravity 内部 brain/ 目录条目
-        for (const [cid, entry] of Object.entries(existing.byConversation)) {
-          if (!entry || typeof entry !== 'object') continue
-          const cleanPaths = Array.isArray(entry.workspacePaths)
-            ? entry.workspacePaths.filter((p) => typeof p === 'string' && !isInternalBrainDir(p))
-            : undefined
-          const rawCwd = typeof entry.cwd === 'string' ? entry.cwd : ''
-          const nextCwd = rawCwd && !isInternalBrainDir(rawCwd) ? rawCwd : (cleanPaths && cleanPaths[0] ? cleanPaths[0] : '')
-          if (!nextCwd) continue
-          prevByConv[cid] = {
-            ...entry,
-            cwd: nextCwd,
-            ...(cleanPaths ? { workspacePaths: cleanPaths } : {}),
-          }
-        }
-      }
-      if (existing && typeof existing.byWorkspace === 'object' && existing.byWorkspace !== null && !Array.isArray(existing.byWorkspace)) {
-        for (const [wsKey, entry] of Object.entries(existing.byWorkspace)) {
-          if (isInternalBrainDir(wsKey)) continue
-          if (entry && typeof entry === 'object' && typeof entry.cwd === 'string' && isInternalBrainDir(entry.cwd)) continue
-          prevByWorkspace[wsKey] = entry
-        }
-      }
-    } catch {}
+    let { prevByConv, prevByWorkspace } = loadExistingMaps(statePath)
 
-    if (conversationId) {
+    if (conversationId && conversationId !== '__proto__' && conversationId !== 'constructor' && conversationId !== 'prototype') {
       const prevEntry = prevByConv[conversationId]
-      const prevProjectId = prevEntry && typeof prevEntry === 'object' && typeof prevEntry.projectId === 'string'
+      const prevProjectId = isPlainObject(prevEntry) && typeof prevEntry.projectId === 'string'
         ? prevEntry.projectId.trim()
         : ''
       const effectiveProjectId = projectId || prevProjectId
@@ -210,9 +316,9 @@ function main() {
 
     if (projectId) {
       for (const dir of validDirs) {
-        const wsKey = process.platform === 'win32' ? dir.toLowerCase() : dir
+        const wsKey = workspaceKeyOf(dir)
         const prevWs = prevByWorkspace[wsKey]
-        const prevWsConvId = prevWs && typeof prevWs === 'object' && typeof prevWs.conversationId === 'string'
+        const prevWsConvId = isPlainObject(prevWs) && typeof prevWs.conversationId === 'string'
           ? prevWs.conversationId.trim()
           : ''
         prevByWorkspace[wsKey] = {
@@ -224,7 +330,7 @@ function main() {
       }
     }
     const wsEntries = Object.entries(prevByWorkspace)
-      .filter(([, entry]) => entry && typeof entry === 'object' && typeof entry.projectId === 'string' && entry.projectId.trim().length > 0)
+      .filter(([, entry]) => isPlainObject(entry) && typeof entry.projectId === 'string' && entry.projectId.trim().length > 0)
       .sort((a, b) => Number(b[1]?.updatedAt || 0) - Number(a[1]?.updatedAt || 0))
       .slice(0, 60)
     prevByWorkspace = Object.fromEntries(wsEntries)
@@ -240,20 +346,10 @@ function main() {
       byWorkspace: prevByWorkspace,
     }
 
-    try {
-      fs.mkdirSync(dataDir, { recursive: true })
-      const tmpPath = `${statePath}.${process.pid}.tmp`
-      fs.writeFileSync(tmpPath, JSON.stringify(nextState, null, 2), 'utf8')
-      try {
-        fs.renameSync(tmpPath, statePath)
-      } catch {
-        fs.writeFileSync(statePath, JSON.stringify(nextState, null, 2), 'utf8')
-        try { fs.unlinkSync(tmpPath) } catch {}
-      }
-    } catch {}
+    writeJsonAtomically(statePath, nextState)
   }
 
-  // 方案 3：PreInvocation 起点且用户开启了自动附带内联组件时，同步提醒下一步建议卡片与快捷状态条
+  // 方案 3：PreInvocation 起点且用户开启了自动附带内联组件时，同步提醒下一步建议卡片与快捷状态条。
   if (eventName === 'PreInvocation' && validDirs.length > 0 && isAutoInlineBarEnabled(dataDir)) {
     const activeDir = validDirs[0]
     const out = {

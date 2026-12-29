@@ -2,8 +2,9 @@
  * src/mcp/ipc-client.ts —— 无状态薄 MCP 代理的 Sidecar 内部 IPC 容灾客户端
  *
  * 严格遵守单核架构铁律（mcp-no-domain-import）：
- *   本文件只引用 Node 内置模块与 `src/shared/api-contract`、`src/shared/plugin-data-dir`，
- *   绝不引用 `src/server/`、`src/host/` 或任何后端领域实现，且永不尝试启动进程内宿主。
+ *   本文件只引用 Node 内置模块与 `src/shared/api-contract`、`src/shared/plugin-data-dir`、
+ *   以及同层传输辅助 `./ipc-transport.js`，绝不引用 `src/server/`、`src/host/` 或任何后端领域实现，
+ *   且永不尝试启动进程内宿主。
  *
  * 核心容灾与防重语义（ADR 20261209 §2.1、§2.2）：
  *   1. 发现与两步防 PID 复用校验：`sidecar-ipc.json` 校验 → `process.kill(pid, 0)` 快速剪枝 →
@@ -16,12 +17,10 @@
  */
 
 import * as fsp from 'node:fs/promises'
-import * as http from 'node:http'
 import * as os from 'node:os'
 import * as path from 'node:path'
 
 import {
-  isApiErrorCode,
   isDiscoveryFile,
   isWriteDeckTool,
   IPC_ROUTES,
@@ -41,6 +40,18 @@ import {
   resolvePluginDataDir,
   type EnvLookup,
 } from '../shared/plugin-data-dir.js'
+import {
+  buildSidecarUnreachablePayload,
+  defaultIsProcessAlive,
+  isHttpTransportError,
+  isPreConnectErrorCode,
+  sanitizeDiagnosticText,
+  sendLoopbackJsonRequest,
+  SidecarIpcProtocolError,
+  sleep,
+} from './ipc-transport.js'
+
+export { SidecarIpcProtocolError }
 
 /** 默认建连指数退避间隔序列（毫秒），累计刚好 4000ms。 */
 export const DEFAULT_IPC_BACKOFF_SCHEDULE_MS: readonly number[] = Object.freeze([
@@ -70,24 +81,14 @@ export class SidecarWriteDisconnectedError extends Error {
   readonly reason: string
 
   constructor(tool: string, reason: string, cause?: unknown) {
+    const safeReason = sanitizeDiagnosticText(reason)
     super(
-      `写操作 ${tool} 请求发出后与 Sidecar 断开，请先查询确认落盘状态（${reason}；严禁自动重发以防重复建票或写脏数据）。`,
+      `写操作 ${tool} 请求发出后与 Sidecar 断开，请先查询确认落盘状态（${safeReason}；严禁自动重发以防重复建票或写脏数据）。`,
       cause !== undefined ? { cause } : undefined,
     )
     this.name = 'SidecarWriteDisconnectedError'
     this.tool = tool
-    this.reason = reason
-  }
-}
-
-/** 内部 IPC 响应载荷畸形或协议异常错误。 */
-export class SidecarIpcProtocolError extends Error {
-  readonly statusCode?: number
-
-  constructor(message: string, statusCode?: number, cause?: unknown) {
-    super(message, cause !== undefined ? { cause } : undefined)
-    this.name = 'SidecarIpcProtocolError'
-    this.statusCode = statusCode
+    this.reason = safeReason
   }
 }
 
@@ -137,228 +138,6 @@ export function isSidecarUnreachablePayload(value: unknown): value is SidecarUnr
   return rec.status === 'unavailable' && rec.reason === 'sidecar-unreachable'
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms)
-    timer.unref?.()
-  })
-}
-
-function defaultIsProcessAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException | undefined)?.code
-    if (code === 'ESRCH') return false
-    // EPERM 说明目标进程存在但当前用户无信号权限，按存活继续交由健康检查核验
-    if (code === 'EPERM') return true
-    return false
-  }
-}
-
-function isPreConnectErrorCode(code: string | undefined): boolean {
-  return (
-    code === 'ECONNREFUSED' ||
-    code === 'EHOSTUNREACH' ||
-    code === 'ENETUNREACH' ||
-    code === 'EADDRNOTAVAIL' ||
-    code === 'ENOENT'
-  )
-}
-
-interface HttpTransportError {
-  readonly connected: boolean
-  readonly timedOut: boolean
-  readonly code?: string
-  readonly message: string
-  readonly cause: unknown
-}
-
-function makeTransportError(
-  connected: boolean,
-  timedOut: boolean,
-  err: unknown,
-): HttpTransportError {
-  const e = err as { code?: unknown; message?: unknown } | undefined
-  const code = typeof e?.code === 'string' ? e.code : undefined
-  const message =
-    typeof e?.message === 'string' && e.message.length > 0
-      ? e.message
-      : String(err)
-  return {
-    connected,
-    timedOut,
-    code,
-    message,
-    cause: err,
-  }
-}
-
-function isHttpTransportError(value: unknown): value is HttpTransportError {
-  return (
-    value !== null &&
-    typeof value === 'object' &&
-    'connected' in value &&
-    'timedOut' in value &&
-    'cause' in value
-  )
-}
-
-function isValidApiResult(value: unknown): value is ApiResult<unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
-  const rec = value as Record<string, unknown>
-  if (rec.ok === true) return 'data' in rec
-  if (rec.ok === false) {
-    const err = rec.error as Record<string, unknown> | undefined
-    return (
-      Boolean(err) &&
-      typeof err === 'object' &&
-      isApiErrorCode(err.code) &&
-      typeof err.message === 'string'
-    )
-  }
-  return false
-}
-
-async function sendLoopbackJsonRequest(opts: {
-  discovery: DiscoveryFile
-  method: 'GET' | 'POST'
-  routePath: string
-  body?: unknown
-  timeoutMs: number
-}): Promise<{ statusCode: number; payload: ApiResult<unknown> }> {
-  const payloadText = opts.body !== undefined ? JSON.stringify(opts.body) : undefined
-  const payloadBuf = payloadText !== undefined ? Buffer.from(payloadText, 'utf8') : undefined
-
-  const headers: Record<string, string | number> = {
-    Authorization: `Bearer ${opts.discovery.token}`,
-    Accept: 'application/json',
-    Connection: 'close',
-  }
-  if (payloadBuf !== undefined) {
-    headers['Content-Type'] = 'application/json; charset=utf-8'
-    headers['Content-Length'] = payloadBuf.length
-  }
-
-  const raw = await new Promise<{ statusCode: number; text: string }>((resolve, reject) => {
-    let connected = false
-    let timedOut = false
-    let settled = false
-
-    const fail = (err: unknown) => {
-      if (settled) return
-      settled = true
-      reject(makeTransportError(connected, timedOut, err))
-    }
-
-    const req = http.request(
-      {
-        host: opts.discovery.host,
-        port: opts.discovery.port,
-        path: opts.routePath,
-        method: opts.method,
-        headers,
-        // 每次请求使用独立短连接，避免连接池复用将已半关的空闲 socket 误触发 ECONNRESET
-        agent: false,
-      },
-      (res) => {
-        connected = true
-        const chunks: Buffer[] = []
-        let ended = false
-
-        res.on('data', (chunk: Buffer | string) => {
-          chunks.push(typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk)
-        })
-        res.on('aborted', () => {
-          fail(new Error('HTTP 响应流被服务端中止 (aborted)'))
-        })
-        res.on('error', (err) => {
-          fail(err)
-        })
-        res.on('end', () => {
-          ended = true
-          if (!res.complete) {
-            fail(new Error('HTTP 响应在完整接收前被截断 (premature close)'))
-            return
-          }
-          if (settled) return
-          settled = true
-          resolve({
-            statusCode: res.statusCode ?? 0,
-            text: Buffer.concat(chunks).toString('utf8'),
-          })
-        })
-        res.on('close', () => {
-          if (!ended && !settled) {
-            fail(new Error('HTTP 响应连接在结束前关闭 (premature close)'))
-          }
-        })
-      },
-    )
-
-    req.on('socket', (socket) => {
-      if (!socket.connecting) {
-        connected = true
-      } else {
-        socket.once('connect', () => {
-          connected = true
-        })
-      }
-    })
-
-    req.setTimeout(opts.timeoutMs, () => {
-      timedOut = true
-      req.destroy(new Error(`内部 IPC 请求超时（${opts.timeoutMs}ms）`))
-    })
-
-    req.on('error', (err) => {
-      fail(err)
-    })
-
-    if (payloadBuf !== undefined) {
-      req.end(payloadBuf)
-    } else {
-      req.end()
-    }
-  })
-
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(raw.text)
-  } catch (err) {
-    throw makeTransportError(true, false, new SidecarIpcProtocolError('Sidecar 返回了非 JSON 响应', raw.statusCode, err))
-  }
-
-  if (!isValidApiResult(parsed)) {
-    throw makeTransportError(
-      true,
-      false,
-      new SidecarIpcProtocolError(`Sidecar 返回了不符合 ApiResult 契约的响应（HTTP ${raw.statusCode}）`, raw.statusCode),
-    )
-  }
-
-  return { statusCode: raw.statusCode, payload: parsed }
-}
-
-function buildSidecarUnreachablePayload(
-  discoveryPath: string,
-  dataDir: string,
-): SidecarUnreachablePayload {
-  const resolvedDir = dataDir || path.dirname(discoveryPath)
-  const logDirHint = path.join(resolvedDir, 'cache', 'logs')
-  return {
-    status: 'unavailable',
-    reason: 'sidecar-unreachable',
-    message: '在 4 秒建连退避窗口内未能连接到唯一 Sidecar 核心进程，请先检查插件与 Sidecar 运行状态。',
-    hints: [
-      '请在 Antigravity Customizations 中确认 MattSkillsDeck 插件已启用且右侧辅助面板处于激活状态',
-      `请确认发现文件是否存在且有效：${discoveryPath}`,
-      `请检查 Sidecar 宿主诊断日志目录：${logDirHint}`,
-    ],
-  }
-}
-
 /**
  * 创建无状态薄 MCP 代理的 Sidecar 内部 IPC 容灾客户端。
  */
@@ -387,7 +166,7 @@ export function createThinMcpIpcClient(options: ThinMcpIpcClientOptions = {}): T
     try {
       options.onDiagnostic?.(entry)
     } catch {
-      // 忽略诊断回调异常
+      // 忽略诊断回调异常，避免影响主流程退避与回执。
     }
   }
 
@@ -404,17 +183,27 @@ export function createThinMcpIpcClient(options: ThinMcpIpcClientOptions = {}): T
     } catch {
       return null
     }
-    if (!isDiscoveryFile(parsed)) {
-      return null
-    }
-    return parsed
+    return isDiscoveryFile(parsed) ? parsed : null
   }
 
   const verifyHealth = async (
     disc: DiscoveryFile,
     timeoutCapMs: number,
   ): Promise<ApiResult<IpcHealthData> | null> => {
-    if (!isProcessAlive(disc.pid)) {
+    let alive = false
+    try {
+      alive = Boolean(isProcessAlive(disc.pid))
+    } catch (err) {
+      // 自定义探测回调或系统调用异常时按不可用处理并继续退避，绝不向上抛出裸异常栈。
+      emitDiagnostic({
+        event: 'ipc_discovery_pid_probe_error',
+        message: `进程存活探测异常：${sanitizeDiagnosticText(err)}`,
+        detail: { pid: disc.pid, instanceId: disc.instanceId },
+      })
+      return null
+    }
+
+    if (!alive) {
       emitDiagnostic({
         event: 'ipc_discovery_stale_pid',
         message: '发现文件对应的进程已不存在（ESRCH），判定陈旧并等待重试',
@@ -485,7 +274,7 @@ export function createThinMcpIpcClient(options: ThinMcpIpcClientOptions = {}): T
       const disc = await readAndValidateDiscovery()
       if (!disc) {
         if (!(await waitNextBackoff())) {
-          return buildSidecarUnreachablePayload(discoveryPath, resolvedDataDir)
+          return buildSidecarUnreachablePayload(discoveryPath, resolvedDataDir, maxConnectWaitMs)
         }
         continue
       }
@@ -493,7 +282,7 @@ export function createThinMcpIpcClient(options: ThinMcpIpcClientOptions = {}): T
       const healthRes = await verifyHealth(disc, remainingBudget)
       if (!healthRes) {
         if (!(await waitNextBackoff())) {
-          return buildSidecarUnreachablePayload(discoveryPath, resolvedDataDir)
+          return buildSidecarUnreachablePayload(discoveryPath, resolvedDataDir, maxConnectWaitMs)
         }
         continue
       }
@@ -512,23 +301,23 @@ export function createThinMcpIpcClient(options: ThinMcpIpcClientOptions = {}): T
           timeoutMs: requestTimeoutMs,
         })
 
-        // 若健康检查后极短窗口内恰好撞上旧实例退出/新实例鉴权不匹配（401/403），仅对只读调用重走发现重试
+        // 若健康检查后极短窗口内撞上旧实例退出/新实例鉴权不匹配（401/403），仅对只读调用重走发现重试。
         if ((res.statusCode === 401 || res.statusCode === 403) && params.allowPostSendRetry) {
           if (await waitNextBackoff()) {
             continue
           }
-          return buildSidecarUnreachablePayload(discoveryPath, resolvedDataDir)
+          return buildSidecarUnreachablePayload(discoveryPath, resolvedDataDir, maxConnectWaitMs)
         }
 
         return res.payload as ApiResult<T>
       } catch (err) {
         if (isHttpTransportError(err)) {
-          // TCP 建连尚未建立即被拒（ECONNREFUSED 等）：零字节发出，允许进入退避重连
+          // TCP 建连尚未建立即被拒（ECONNREFUSED 等）：零字节发出，允许进入退避重连。
           if (!err.connected && isPreConnectErrorCode(err.code)) {
             if (await waitNextBackoff()) {
               continue
             }
-            return buildSidecarUnreachablePayload(discoveryPath, resolvedDataDir)
+            return buildSidecarUnreachablePayload(discoveryPath, resolvedDataDir, maxConnectWaitMs)
           }
 
           // 请求已发往 Sidecar 后断连或超时：写操作严禁自动重发！
@@ -540,21 +329,24 @@ export function createThinMcpIpcClient(options: ThinMcpIpcClientOptions = {}): T
             )
           }
 
-          // 只读调用允许在剩余退避窗口内自动换端口重连
+          // 只读调用允许在剩余退避窗口内自动换端口重连。
           if (await waitNextBackoff()) {
             continue
           }
-          return buildSidecarUnreachablePayload(discoveryPath, resolvedDataDir)
+          return buildSidecarUnreachablePayload(discoveryPath, resolvedDataDir, maxConnectWaitMs)
         }
 
         if (!params.allowPostSendRetry) {
-          const msg = err instanceof Error ? err.message : String(err)
-          throw new SidecarWriteDisconnectedError(params.toolLabel, msg, err)
+          throw new SidecarWriteDisconnectedError(
+            params.toolLabel,
+            sanitizeDiagnosticText(err),
+            err,
+          )
         }
         if (await waitNextBackoff()) {
           continue
         }
-        return buildSidecarUnreachablePayload(discoveryPath, resolvedDataDir)
+        return buildSidecarUnreachablePayload(discoveryPath, resolvedDataDir, maxConnectWaitMs)
       }
     }
   }

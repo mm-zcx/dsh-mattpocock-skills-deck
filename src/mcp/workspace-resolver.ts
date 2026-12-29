@@ -65,11 +65,6 @@ function readEnvValue(env: EnvLookup | null | undefined, key: string): string {
   return typeof raw === 'string' ? raw.trim() : ''
 }
 
-function isInternalBrainDir(dirPath: string): boolean {
-  const normalized = String(dirPath || '').replace(/\\/g, '/').toLowerCase()
-  return /(?:^|\/)\.gemini\/antigravity\/brain(?:\/|$)/.test(normalized)
-}
-
 function normalizePath(raw: string): string {
   const trimmed = String(raw || '').trim()
   if (!trimmed) return ''
@@ -80,11 +75,50 @@ function normalizePath(raw: string): string {
   }
 }
 
+/**
+ * 判断目录是否属于 Antigravity 内部 `brain/` 会话产物目录。
+ * 先做路径解析（折叠 `..` / `.` 与重复斜杠），防止 `worktrees/x/../../brain/abc` 绕过过滤；
+ * 同时使用 `(?:\/|$)` 边界避免误伤 `brain-notes`、`worktrees/` 等合法目录。
+ */
+function isInternalBrainDir(dirPath: string): boolean {
+  const raw = String(dirPath || '').trim()
+  if (!raw) return false
+  const resolved = normalizePath(raw)
+  const normalized = resolved.replace(/\\/g, '/').replace(/\/+/g, '/').toLowerCase()
+  return /(?:^|\/)\.gemini\/antigravity\/brain(?:\/|$)/.test(normalized)
+}
+
+/**
+ * 生成用于精确相等比较的路径归一化键：
+ *   - 统一折叠 `..` / `.`、重复斜杠与末尾斜杠（保留根目录与盘符根）；
+ *   - Windows 非 UNC 盘符路径（如 `D:\Code\Repo` 与 `d:/Code/Repo/`）折叠小写；
+ *   - 严禁用于前缀匹配，避免 `D:\Code\Repo` 与 `D:\Code\Repo-wt` 或嵌套子目录串桶。
+ */
+function pathComparisonKey(raw: string): string {
+  const resolved = normalizePath(raw)
+  if (!resolved) return ''
+  let fwd = resolved.replace(/\\/g, '/')
+  const isUnc = fwd.startsWith('//')
+  if (isUnc) {
+    fwd = '//' + fwd.slice(2).replace(/^\/+/, '').replace(/\/+/g, '/')
+  } else {
+    fwd = fwd.replace(/\/+/g, '/')
+  }
+  while (fwd.length > 1 && fwd.endsWith('/')) {
+    if (fwd === '//' || /^[A-Za-z]:\/$/.test(fwd)) break
+    fwd = fwd.slice(0, -1)
+  }
+  if (!isUnc && (process.platform === 'win32' || /^[A-Za-z]:(?:\/|$)/.test(fwd))) {
+    return fwd.toLowerCase()
+  }
+  return fwd
+}
+
 function samePath(a: string, b: string): boolean {
   if (!a || !b) return false
-  const na = normalizePath(a)
-  const nb = normalizePath(b)
-  return process.platform === 'win32' ? na.toLowerCase() === nb.toLowerCase() : na === nb
+  const ka = pathComparisonKey(a)
+  const kb = pathComparisonKey(b)
+  return Boolean(ka) && ka === kb
 }
 
 function isExistingDir(dirPath: string): boolean {
@@ -94,6 +128,48 @@ function isExistingDir(dirPath: string): boolean {
   } catch {
     return false
   }
+}
+
+function safeTimestamp(value: unknown): number {
+  const n = Number(value)
+  return Number.isFinite(n) ? n : 0
+}
+
+/**
+ * 评估会话条目与目标工作区的精确匹配层级：
+ *   - `2`：条目主 `cwd` 精确匹配（多工作区并发时权重最高，避免多根会话次目录抢占单根主会话）；
+ *   - `1`：条目 `workspacePaths` 中某一项精确匹配；
+ *   - `0`：不匹配（或仅命中内部 `brain/` 目录）。
+ */
+function entryMatchScore(entry: HookWorkspaceConversationEntry | undefined, targetCwd: string): 0 | 1 | 2 {
+  if (!entry || typeof entry !== 'object' || !targetCwd) return 0
+  if (typeof entry.cwd === 'string' && entry.cwd.trim() && !isInternalBrainDir(entry.cwd) && samePath(entry.cwd, targetCwd)) {
+    return 2
+  }
+  if (Array.isArray(entry.workspacePaths)) {
+    for (const candidate of entry.workspacePaths) {
+      if (typeof candidate === 'string' && candidate.trim() && !isInternalBrainDir(candidate) && samePath(candidate, targetCwd)) {
+        return 1
+      }
+    }
+  }
+  return 0
+}
+
+function pickValidEntryDir(entry: HookWorkspaceConversationEntry | undefined): string {
+  if (!entry || typeof entry !== 'object') return ''
+  if (typeof entry.cwd === 'string') {
+    const convDir = normalizePath(entry.cwd)
+    if (convDir && !isInternalBrainDir(convDir) && isExistingDir(convDir)) return convDir
+  }
+  if (Array.isArray(entry.workspacePaths)) {
+    for (const candidate of entry.workspacePaths) {
+      if (typeof candidate !== 'string') continue
+      const norm = normalizePath(candidate)
+      if (norm && !isInternalBrainDir(norm) && isExistingDir(norm)) return norm
+    }
+  }
+  return ''
 }
 
 /** 将 MCP `roots` 中的 `file://` URI 安全转换为规范化本地绝对路径。 */
@@ -131,12 +207,15 @@ export function createThinWorkspaceResolver(
   let mcpRoots: string[] = []
   let cachedHookState: HookWorkspaceFile | null = null
   let cachedMtimeMs = -1
+  let cachedSize = -1
+  let cachedIno = -1
 
   const loadHookState = async (): Promise<HookWorkspaceFile | null> => {
     if (!hostWorkspacePath) return null
     try {
       const st = await fsp.stat(hostWorkspacePath)
-      if (st.mtimeMs !== cachedMtimeMs || !cachedHookState) {
+      // 同时核对 mtimeMs、size 与 inode，防止同毫秒原子替换导致读到陈旧工作区映射。
+      if (st.mtimeMs !== cachedMtimeMs || st.size !== cachedSize || st.ino !== cachedIno || !cachedHookState) {
         const raw = await fsp.readFile(hostWorkspacePath, 'utf8')
         const parsed = JSON.parse(raw) as unknown
         cachedHookState =
@@ -144,56 +223,35 @@ export function createThinWorkspaceResolver(
             ? (parsed as HookWorkspaceFile)
             : null
         cachedMtimeMs = st.mtimeMs
+        cachedSize = st.size
+        cachedIno = st.ino
       }
     } catch {
       cachedHookState = null
       cachedMtimeMs = -1
+      cachedSize = -1
+      cachedIno = -1
       return null
     }
     return cachedHookState
-  }
-
-  const entryMatchesCwd = (entry: HookWorkspaceConversationEntry | undefined, targetCwd: string): boolean => {
-    if (!entry || !targetCwd) return false
-    if (typeof entry.cwd === 'string' && !isInternalBrainDir(entry.cwd) && samePath(entry.cwd, targetCwd)) {
-      return true
-    }
-    if (Array.isArray(entry.workspacePaths)) {
-      for (const candidate of entry.workspacePaths) {
-        if (typeof candidate === 'string' && !isInternalBrainDir(candidate) && samePath(candidate, targetCwd)) {
-          return true
-        }
-      }
-    }
-    return false
   }
 
   const readHookWorkspace = async (conversationId?: string): Promise<string> => {
     const state = await loadHookState()
     if (!state) return ''
 
-    if (conversationId && state.byConversation && typeof state.byConversation === 'object') {
-      const entry = state.byConversation[conversationId]
-      if (entry && typeof entry.cwd === 'string') {
-        const convDir = normalizePath(entry.cwd)
-        if (convDir && !isInternalBrainDir(convDir) && isExistingDir(convDir)) return convDir
-      }
+    if (
+      conversationId &&
+      state.byConversation &&
+      typeof state.byConversation === 'object' &&
+      !Array.isArray(state.byConversation) &&
+      Object.hasOwn(state.byConversation, conversationId)
+    ) {
+      const convDir = pickValidEntryDir(state.byConversation[conversationId])
+      if (convDir) return convDir
     }
 
-    if (typeof state.cwd === 'string') {
-      const primary = normalizePath(state.cwd)
-      if (primary && !isInternalBrainDir(primary) && isExistingDir(primary)) return primary
-    }
-
-    if (Array.isArray(state.workspacePaths)) {
-      for (const candidate of state.workspacePaths) {
-        if (typeof candidate !== 'string') continue
-        const norm = normalizePath(candidate)
-        if (norm && !isInternalBrainDir(norm) && isExistingDir(norm)) return norm
-      }
-    }
-
-    return ''
+    return pickValidEntryDir(state)
   }
 
   return {
@@ -215,18 +273,18 @@ export function createThinWorkspaceResolver(
     },
 
     async resolveCwd(explicitCwd?: unknown, opts?: { conversationId?: string }): Promise<string> {
-      // 1. 显式传入的 cwd 参数优先级最高
+      // 1. 显式传入的 cwd 参数优先级最高。
       if (typeof explicitCwd === 'string' && explicitCwd.trim().length > 0) {
         const norm = normalizePath(explicitCwd)
         if (norm) return norm
       }
 
-      // 2. MCP 客户端通告的实时 roots[0]
+      // 2. MCP 客户端通告的实时 roots[0]。
       for (const rootDir of mcpRoots) {
         if (isExistingDir(rootDir)) return rootDir
       }
 
-      // 3. Antigravity hooks 同步写入的 ${PLUGIN_DATA}/host-workspace.json
+      // 3. Antigravity hooks 同步写入的 ${PLUGIN_DATA}/host-workspace.json。
       const envConvId = opts?.conversationId?.trim() || readEnvValue(env, 'ANTIGRAVITY_CONVERSATION_ID')
       const hookCwd = await readHookWorkspace(envConvId || undefined)
       if (hookCwd) return hookCwd
@@ -236,9 +294,9 @@ export function createThinWorkspaceResolver(
 
     /**
      * 解析当前工具调用所属的真实对话 ID（sessionId）。
-     * 优先使用显式参数或环境变量 ANTIGRAVITY_CONVERSATION_ID；
-     * 否则从 host-workspace.json 的 byConversation 中挑选匹配当前 cwd 的最新条目；
-     * 仅在未指定 cwd 或顶层 cwd 与目标一致时才回落到顶层 conversationId，防止跨项目串桶。
+     * 优先使用显式参数或环境变量 `ANTIGRAVITY_CONVERSATION_ID`；
+     * 否则从 `host-workspace.json` 的 `byConversation` 中按「主 `cwd` 精确匹配 > `workspacePaths` 精确匹配 > 最新 `updatedAt`」挑选；
+     * 仅在未指定 `cwd` 或顶层条目与目标工作区精确一致时才回落到顶层 `conversationId`，严防跨 worktree 串桶。
      */
     async resolveSessionId(cwd?: string, opts?: { conversationId?: string }): Promise<string> {
       const explicitConvId = opts?.conversationId?.trim() || ''
@@ -251,15 +309,21 @@ export function createThinWorkspaceResolver(
       if (!state) return ''
 
       const targetCwd = typeof cwd === 'string' && cwd.trim() ? normalizePath(cwd) : ''
-      if (targetCwd && state.byConversation && typeof state.byConversation === 'object') {
+      if (targetCwd && state.byConversation && typeof state.byConversation === 'object' && !Array.isArray(state.byConversation)) {
         let bestId = ''
-        let bestUpdatedAt = -1
+        let bestScore: 0 | 1 | 2 = 0
+        let bestUpdatedAt = -Infinity
         for (const [convId, entry] of Object.entries(state.byConversation)) {
           const cleanId = convId.trim()
           if (!cleanId || !entry || typeof entry !== 'object') continue
-          if (!entryMatchesCwd(entry, targetCwd)) continue
-          const ts = Number(entry.updatedAt || 0)
-          if (ts > bestUpdatedAt || (ts === bestUpdatedAt && !bestId)) {
+          const score = entryMatchScore(entry, targetCwd)
+          if (score === 0) continue
+          const ts = safeTimestamp(entry.updatedAt)
+          if (
+            score > bestScore ||
+            (score === bestScore && (ts > bestUpdatedAt || (ts === bestUpdatedAt && !bestId)))
+          ) {
+            bestScore = score
             bestUpdatedAt = ts
             bestId = cleanId
           }
@@ -270,8 +334,7 @@ export function createThinWorkspaceResolver(
       const topConvId = typeof state.conversationId === 'string' ? state.conversationId.trim() : ''
       if (!topConvId) return ''
       if (!targetCwd) return topConvId
-      if (entryMatchesCwd(state, targetCwd)) return topConvId
-      return ''
+      return entryMatchScore(state, targetCwd) > 0 ? topConvId : ''
     },
   }
 }
