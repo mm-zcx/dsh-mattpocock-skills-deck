@@ -226,7 +226,7 @@ en:
   skill.centerRing: Center is recommended, ring is related (filled=installed, hollow=not), click to inject /skill
   skill.centerTitle: Recommended {skill}, click to inject /{skill}
   skill.all: All skills
-  skills.matchCount: "{count} matching skills"
+  skills.matchCount: "{count} skill(s) matched"
   skill.generic: General suggestion
   skill.notes: Specified by "{m}" Notes
   skill.treat: Handle with /{s}
