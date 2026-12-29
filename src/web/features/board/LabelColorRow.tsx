@@ -83,7 +83,7 @@ export function LabelColorRow({
           type="text"
           className={`ms-path-input ms-color-hex-input${invalid ? ' is-invalid' : ''}`}
           data-testid={`label-color-input-${row.name}`}
-          aria-label={`${row.name} hex`}
+          aria-label={locale === 'zh' ? `${row.name} 十六进制色值` : `${row.name} hex color value`}
           aria-invalid={invalid}
           aria-describedby={invalid ? errorId : undefined}
           disabled={saving}

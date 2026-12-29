@@ -151,8 +151,8 @@ export function CreateTicketForm({
 
       if (!res.ok) {
         if (!isStaleOrAbortedBoardResult(res)) {
+          // 页内已有 role="alert" 错误横幅并主动移焦，不再重复触发同文案 Toast 以免读屏双播。
           setErrorMsg(res.error.message)
-          flashToast(res.error.message)
           const alertEl = errorBannerRef.current
           if (alertEl && typeof alertEl.focus === 'function') alertEl.focus()
         }

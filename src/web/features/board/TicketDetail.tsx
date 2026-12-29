@@ -146,8 +146,8 @@ export function TicketDetail({
       const res = await api.call('/api/v1/tickets.patch', { cwd: activeCwd, key: item.key, ...scope, patch }, { epoch: api.getSwitchEpoch(), workspaceScoped: true, domain: 'ticket-patch' })
       if (!res.ok) {
         if (!isStaleOrAbortedBoardResult(res)) {
+          // 页内已有 role="alert" 错误横幅，不再重复触发同文案 Toast 以免读屏双播。
           setErrorMsg(res.error.message)
-          flashToast(res.error.message)
         }
         return
       }
@@ -232,7 +232,7 @@ export function TicketDetail({
       </h3>
 
       {errorMsg && (
-        <div className="ms-board-feedback-banner is-error" role="alert">
+        <div className="ms-board-feedback-banner is-error" role="alert" data-testid="detail-error-banner">
           {errorMsg}
         </div>
       )}

@@ -135,9 +135,7 @@ export function LabelColorsDrawer({
   const handleSave = React.useCallback(async () => {
     if (savingRef.current || saving) return
     if (pendingChanges.length === 0) {
-      const msg = tr('lc.saveNone')
-      setSaveBanner({ kind: 'warning', message: msg })
-      flashToast(msg)
+      setSaveBanner({ kind: 'warning', message: tr('lc.saveNone') })
       return
     }
     if (hasInvalidDraft) {
@@ -158,8 +156,8 @@ export function LabelColorsDrawer({
       )
       if (!res.ok) {
         if (!isStaleOrAbortedBoardResult(res)) {
+          // 页内 saveBanner 已按 role="alert" 播报错误，不再重复发 Toast。
           setSaveBanner({ kind: 'error', message: res.error.message })
-          flashToast(res.error.message)
         }
         return
       }
@@ -170,11 +168,14 @@ export function LabelColorsDrawer({
         : updated > 0
           ? tr('lc.savedSome', { a: updated, f: skipped })
           : tr('lc.savedNone', { f: skipped })
+      const bannerKind = skipped === 0 ? 'success' : (updated > 0 ? 'warning' : 'error')
       setSaveBanner({
-        kind: skipped === 0 ? 'success' : (updated > 0 ? 'warning' : 'error'),
+        kind: bannerKind,
         message: summary,
       })
-      flashToast(summary)
+      if (bannerKind !== 'error') {
+        flashToast(summary)
+      }
 
       if (skipped === 0) {
         setDraftColors({})

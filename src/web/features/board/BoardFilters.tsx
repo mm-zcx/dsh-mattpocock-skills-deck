@@ -23,6 +23,8 @@ export interface BoardFiltersProps {
   readonly refreshing: boolean
   readonly draft: WorkspaceDraftState
   readonly counts: BoardQuickCounts
+  readonly shownCount?: number
+  readonly totalCount?: number
   readonly availableLabels: readonly string[]
   readonly colorByLabelLower: Readonly<Record<string, string>>
   readonly onUpdateDraft: (patch: Partial<WorkspaceDraftState>) => void
@@ -41,6 +43,8 @@ export function BoardFilters({
   refreshing,
   draft,
   counts,
+  shownCount,
+  totalCount,
   availableLabels,
   colorByLabelLower,
   onUpdateDraft,
@@ -181,16 +185,6 @@ export function BoardFilters({
               </button>
             )}
           </div>
-          {hasActiveFilters && (
-            <button
-              type="button"
-              className="ms-btn is-ghost ms-board-clear-btn"
-              data-testid="board-clear-filters-btn"
-              onClick={clearAllFilters}
-            >
-              {tr('list.filterClear')} ({activeFilterCount})
-            </button>
-          )}
         </div>
 
         <div className="ms-board-row1-controls">
@@ -317,6 +311,33 @@ export function BoardFilters({
             </div>
           </>
         )}
+      </div>
+
+      <div className="ms-board-summary-bar" data-testid="board-summary-bar">
+        <div className="ms-board-summary-left">
+          {typeof shownCount === 'number' && typeof totalCount === 'number' && (
+            <span className="ms-board-filter-summary" data-testid="board-filter-summary">
+              {tr('board.activeFilterSummary', { shown: shownCount, total: totalCount })}
+            </span>
+          )}
+          {hasActiveFilters && (
+            <button
+              type="button"
+              className="ms-btn is-ghost ms-board-clear-btn"
+              data-testid="board-clear-filters-btn"
+              onClick={clearAllFilters}
+            >
+              {tr('list.filterClear')} ({activeFilterCount})
+            </button>
+          )}
+        </div>
+        <span className="ms-board-shortcut-hint" data-testid="board-shortcut-hint" title={tr('board.shortcutHint')}>
+          <kbd className="ms-kbd-hint">/</kbd> {locale === 'zh' ? '搜索' : 'Search'}
+          <span aria-hidden="true"> · </span>
+          <kbd className="ms-kbd-hint">n</kbd> {tr('board.newTicket')}
+          <span aria-hidden="true"> · </span>
+          <kbd className="ms-kbd-hint">Esc</kbd> {locale === 'zh' ? '清空/返回' : 'Clear/Back'}
+        </span>
       </div>
 
       {activeChips.length > 0 && (

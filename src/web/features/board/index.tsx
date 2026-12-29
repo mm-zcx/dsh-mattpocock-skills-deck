@@ -8,6 +8,7 @@
 import * as React from 'react'
 
 import type { FeatureTabProps } from '../../shell/feature-props.js'
+import { isEditableElement, isImeComposingKeyEvent } from '../../shell/shell-parts.js'
 import { useClientStore, type WorkspaceDraftState } from '../../state/store.js'
 import { BoardFilters } from './BoardFilters.js'
 import { BoardList } from './BoardList.js'
@@ -16,6 +17,7 @@ import { LabelColorsDrawer } from './LabelColorsDrawer.js'
 import { TicketDetail } from './TicketDetail.js'
 import {
   countActiveBoardFilters,
+  hasVisibleDialog,
   readTicketCommentDraft,
   writeTicketCommentDraft,
 } from './board-drafts.js'
@@ -230,6 +232,31 @@ export function BoardFeature({
     setShowLabelColors(true)
   }, [captureListScroll, overlayOpen])
 
+  // 列表视图全局快捷键：`/` 聚焦搜索框，`n` 打开新建工单向导；严格跳过编辑态、输入法组词、修饰键与可见模态框。
+  React.useEffect(() => {
+    if (overlayOpen || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isImeComposingKeyEvent(e) || e.ctrlKey || e.metaKey || e.altKey) return
+      const activeEl = typeof document !== 'undefined' ? document.activeElement : null
+      if (isEditableElement(e.target) || isEditableElement(activeEl) || hasVisibleDialog()) return
+      const root = rootRef.current
+      if (root && typeof root.closest === 'function' && root.closest('[hidden]')) return
+      if (e.key === '/') {
+        const searchEl = root?.querySelector('[data-testid="board-search-input"]') as HTMLElement | null
+        if (!searchEl || typeof searchEl.focus !== 'function') return
+        e.preventDefault()
+        searchEl.focus()
+        return
+      }
+      if (e.key === 'n' && !e.shiftKey) {
+        e.preventDefault()
+        handleOpenCreate()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [handleOpenCreate, overlayOpen])
+
   const hasSnapshot = Boolean(bucket && bucket.snapshot)
   const isLoading = bucket?.syncState === 'loading'
 
@@ -300,6 +327,8 @@ export function BoardFeature({
           refreshing={isLoading}
           draft={draft}
           counts={counts}
+          shownCount={filteredItems.length}
+          totalCount={projection.items.length}
           availableLabels={projection.availableLabels}
           colorByLabelLower={projection.colorByLabelLower}
           onUpdateDraft={updateDraft}

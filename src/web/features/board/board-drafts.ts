@@ -98,3 +98,23 @@ export function parseCreateLabels(
   const submitLabels = kind === 'issue' ? all : all.filter((s) => !RESERVED_CREATE_TYPE_LABELS.has(s.toLowerCase()))
   return { all, ignored, submitLabels }
 }
+
+/** 判断页面是否存在可见的模态对话框，防止任务板列表快捷键穿透弹窗误触。 */
+export function hasVisibleDialog(): boolean {
+  if (typeof document === 'undefined') return false
+  const queryTarget = typeof document.querySelectorAll === 'function'
+    ? document
+    : (document.documentElement && typeof document.documentElement.querySelectorAll === 'function'
+        ? document.documentElement
+        : null)
+  if (!queryTarget) return false
+  const dialogs = queryTarget.querySelectorAll('[role="dialog"], [role="alertdialog"]')
+  for (const el of Array.from(dialogs)) {
+    const node = el as HTMLElement
+    if (node.hidden || node.hasAttribute?.('hidden') || node.getAttribute?.('aria-hidden') === 'true') continue
+    if (typeof node.closest === 'function' && node.closest('[hidden]')) continue
+    if (node.style?.display === 'none' || node.style?.visibility === 'hidden') continue
+    return true
+  }
+  return false
+}

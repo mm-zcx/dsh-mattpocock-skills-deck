@@ -110,8 +110,8 @@ export function TicketComments({
       )
       if (!res.ok) {
         if (!isStaleOrAbortedBoardResult(res)) {
+          // 页内评论错误提示已带 role="alert" 并关联 aria-describedby，避免重复 Toast 造成读屏双播。
           setCommentError(res.error.message)
-          flashToast(res.error.message)
           const el = textareaRef.current
           if (el && typeof el.focus === 'function') el.focus()
         }

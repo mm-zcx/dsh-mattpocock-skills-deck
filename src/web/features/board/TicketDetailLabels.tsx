@@ -87,7 +87,7 @@ export function TicketDetailLabels({
               <button
                 type="button"
                 className="ms-chip-remove-btn"
-                aria-label={tr('list.filterRemoveAria', { name: lbl.name })}
+                aria-label={tr('detail.labelRemoveAria', { name: lbl.name })}
                 data-testid={`detail-remove-label-${lbl.name}`}
                 disabled={patching}
                 onClick={() => onApplyPatch(
