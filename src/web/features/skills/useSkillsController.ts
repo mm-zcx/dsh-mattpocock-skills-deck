@@ -42,6 +42,7 @@ export interface SkillsController {
   readonly activeLayer: SkillDetailLayer | null
   readonly liveMessage: string
   readonly triggerFeedback: SkillTriggerFeedback | null
+  readonly triggeringSkillName: string | null
   readonly listRootRef: React.RefObject<HTMLDivElement | null>
   readonly reloadList: () => Promise<void>
   readonly openSkill: (skillName: string, origin?: SkillOpenOrigin) => void
@@ -72,10 +73,12 @@ export function useSkillsController({
   const [stack, setStack] = React.useState<SkillDetailLayer[]>([])
   const [liveMessage, setLiveMessage] = React.useState<string>('')
   const [triggerFeedback, setTriggerFeedback] = React.useState<SkillTriggerFeedback | null>(null)
+  const [triggeringSkillName, setTriggeringSkillName] = React.useState<string | null>(null)
 
   const listRootRef = React.useRef<HTMLDivElement | null>(null)
   const navMemory = useSkillsNavMemory(listRootRef)
   const mountedRef = React.useRef<boolean>(true)
+  const triggeringSkillRef = React.useRef<boolean>(false)
   const activeCwdRef = React.useRef<string>(activeCwd)
   activeCwdRef.current = activeCwd
   const stackRef = React.useRef<SkillDetailLayer[]>(stack)
@@ -150,6 +153,8 @@ export function useSkillsController({
       clearCopyTimer()
       clearTriggerTimer()
       resetNavMemory()
+      triggeringSkillRef.current = false
+      setTriggeringSkillName(null)
       setTriggerFeedback(null)
       setStack([])
     }
@@ -305,12 +310,16 @@ export function useSkillsController({
     const outcome = await copyTextSafely(targetPath)
     if (!mountedRef.current) return
     clearCopyTimer()
-    setStack((prev) => updateSkillLayerById(prev, top.layerId, (cur) => ({ ...cur, copied: true })))
-    copyTimerRef.current = globalThis.setTimeout(() => {
-      copyTimerRef.current = null
-      if (!mountedRef.current) return
+    if (outcome.copied) {
+      setStack((prev) => updateSkillLayerById(prev, top.layerId, (cur) => ({ ...cur, copied: true })))
+      copyTimerRef.current = globalThis.setTimeout(() => {
+        copyTimerRef.current = null
+        if (!mountedRef.current) return
+        setStack((prev) => updateSkillLayerById(prev, top.layerId, (cur) => ({ ...cur, copied: false })))
+      }, SKILL_DETAIL_COPIED_FLASH_MS)
+    } else {
       setStack((prev) => updateSkillLayerById(prev, top.layerId, (cur) => ({ ...cur, copied: false })))
-    }, SKILL_DETAIL_COPIED_FLASH_MS)
+    }
     const message = outcome.copied
       ? (locale === 'zh' ? `已复制 /${top.skillName} 的路径` : `Copied path for /${top.skillName}`)
       : (locale === 'zh' ? `路径：${targetPath}` : `Path: ${targetPath}`)
@@ -320,13 +329,18 @@ export function useSkillsController({
 
   const triggerSkill = React.useCallback(async (skillName: string): Promise<void> => {
     const cleanName = String(skillName || '').trim()
-    if (!cleanName) return
+    if (!cleanName || triggeringSkillRef.current) return
+    triggeringSkillRef.current = true
+    setTriggeringSkillName(cleanName)
     const cmd = `/${cleanName}`
     let ok = false
     try {
       ok = isPromptDeliverySucceeded(await deliverPrompt(cmd, { label: cmd }))
     } catch {
       ok = false
+    } finally {
+      triggeringSkillRef.current = false
+      if (mountedRef.current) setTriggeringSkillName(null)
     }
     if (!mountedRef.current) return
     clearTriggerTimer()
@@ -346,24 +360,10 @@ export function useSkillsController({
 
   const activeLayer = stack.length > 0 ? stack[stack.length - 1] : null
   return {
-    catalog,
-    listLoading,
-    listError,
-    stack,
-    activeLayer,
-    liveMessage,
-    triggerFeedback,
-    listRootRef,
-    reloadList,
-    openSkill,
-    closeTopLayer,
-    jumpToLayer,
-    closeAllLayers,
-    retryActiveLayer,
-    toggleBodyLang,
-    copyActivePath,
-    triggerSkill,
-    announceLive,
+    catalog, listLoading, listError, stack, activeLayer,
+    liveMessage, triggerFeedback, triggeringSkillName, listRootRef,
+    reloadList, openSkill, closeTopLayer, jumpToLayer, closeAllLayers,
+    retryActiveLayer, toggleBodyLang, copyActivePath, triggerSkill, announceLive,
     recordLayerScroll: navMemory.recordLayerScroll,
     consumeRestoreForLayer: navMemory.consumeRestoreForLayer,
     consumeRestoreForList: navMemory.consumeRestoreForList,

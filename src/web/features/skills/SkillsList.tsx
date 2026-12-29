@@ -29,6 +29,7 @@ export interface SkillsListProps {
   readonly loading: boolean
   readonly error: string | null
   readonly triggerFeedback?: SkillTriggerFeedback | null
+  readonly triggeringSkillName?: string | null
   readonly listRootRef?: React.RefObject<HTMLDivElement | null>
   readonly onReload: () => void
   readonly onOpenDetail: (skillName: string, origin?: SkillOpenOrigin) => void
@@ -57,6 +58,7 @@ export function SkillsList({
   loading,
   error,
   triggerFeedback,
+  triggeringSkillName,
   listRootRef,
   onReload,
   onOpenDetail,
@@ -277,14 +279,17 @@ export function SkillsList({
           data-testid="skills-list-rows"
         >
           {filteredItems.map((item) => {
-            const sentState = triggerFeedback && triggerFeedback.skillName === item.name
+            const isSendingThis = triggeringSkillName === item.name
+            const sentState = !isSendingThis && triggerFeedback && triggerFeedback.skillName === item.name
               ? triggerFeedback.status
               : null
-            const triggerLabel = sentState === 'done'
-              ? (locale === 'zh' ? '已发送' : 'Sent')
-              : sentState === 'error'
-                ? (locale === 'zh' ? '发送失败' : 'Failed')
-                : tr('sd.injectChat')
+            const triggerLabel = isSendingThis
+              ? (locale === 'zh' ? '发送中…' : 'Sending…')
+              : sentState === 'done'
+                ? (locale === 'zh' ? '已发送' : 'Sent')
+                : sentState === 'error'
+                  ? (locale === 'zh' ? '发送失败' : 'Failed')
+                  : tr('sd.injectChat')
 
             return (
               <div
@@ -337,6 +342,8 @@ export function SkillsList({
                     className={`ms-btn is-primary${sentState === 'done' ? ' is-sent' : sentState === 'error' ? ' is-send-error' : ''}`}
                     data-testid={`skill-trigger-btn-${item.name}`}
                     data-sent={sentState ?? undefined}
+                    disabled={Boolean(triggeringSkillName)}
+                    aria-busy={isSendingThis ? 'true' : undefined}
                     onClick={() => onTrigger(item.name)}
                   >
                     {triggerLabel}

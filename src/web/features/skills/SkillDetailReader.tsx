@@ -32,6 +32,7 @@ export interface SkillDetailReaderProps {
   readonly locale: LocaleCode
   readonly tr: TranslateFn
   readonly triggerFeedback?: SkillTriggerFeedback | null
+  readonly triggeringSkillName?: string | null
   readonly onClose: () => void
   readonly onJumpToLayer?: (layerId: number) => void
   readonly onCloseAll?: () => void
@@ -61,6 +62,7 @@ export function SkillDetailReader({
   locale,
   tr,
   triggerFeedback,
+  triggeringSkillName,
   onClose,
   onJumpToLayer,
   onCloseAll,
@@ -118,12 +120,15 @@ export function SkillDetailReader({
     [activeLang, activeMarkdown, handleOpenSkillFromDoc, layer.phase, onOpenExternalUrl],
   )
 
-  // 全局监听 Escape 逐层退出（严格忽略输入法组词态与已被子控件消费的按键）
+  // 全局监听 Escape 逐层退出（严格忽略输入法组词态、组合键、外壳浮层与已被子控件消费的按键）
   React.useEffect(() => {
     const doc = bodyRef.current?.ownerDocument ?? (typeof document !== 'undefined' ? document : null)
     if (!doc) return
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape' || event.defaultPrevented || isImeComposingKeyEvent(event)) return
+      if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+      const dialogs = doc.querySelectorAll('[role="dialog"], [role="alertdialog"]')
+      if (Array.from(dialogs).some((el) => !el.hasAttribute('hidden'))) return
       event.preventDefault()
       event.stopPropagation()
       onClose()
@@ -216,12 +221,15 @@ export function SkillDetailReader({
   }
 
   const backLabel = stackDepth > 1 ? (locale === 'zh' ? '← 返回上一层' : '← Back') : tr('sd.close')
-  const sentState = triggerFeedback && triggerFeedback.skillName === layer.skillName ? triggerFeedback.status : null
-  const triggerLabel = sentState === 'done'
-    ? (locale === 'zh' ? '已发送' : 'Sent')
-    : sentState === 'error'
-      ? (locale === 'zh' ? '发送失败' : 'Failed')
-      : tr('sd.injectChat')
+  const isSendingThis = triggeringSkillName === layer.skillName
+  const sentState = !isSendingThis && triggerFeedback && triggerFeedback.skillName === layer.skillName ? triggerFeedback.status : null
+  const triggerLabel = isSendingThis
+    ? (locale === 'zh' ? '发送中…' : 'Sending…')
+    : sentState === 'done'
+      ? (locale === 'zh' ? '已发送' : 'Sent')
+      : sentState === 'error'
+        ? (locale === 'zh' ? '发送失败' : 'Failed')
+        : tr('sd.injectChat')
 
   return (
     <section
@@ -316,6 +324,8 @@ export function SkillDetailReader({
           className={`ms-btn is-primary${sentState === 'done' ? ' is-sent' : sentState === 'error' ? ' is-send-error' : ''}`}
           data-testid="skill-detail-trigger"
           data-sent={sentState ?? undefined}
+          disabled={Boolean(triggeringSkillName)}
+          aria-busy={isSendingThis ? 'true' : undefined}
           onClick={() => onTrigger(layer.skillName)}
         >
           {triggerLabel}

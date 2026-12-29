@@ -85,6 +85,7 @@ export function SkillsFeature({
           locale={locale}
           tr={tr}
           triggerFeedback={ctrl.triggerFeedback}
+          triggeringSkillName={ctrl.triggeringSkillName}
           onClose={ctrl.closeTopLayer}
           onJumpToLayer={ctrl.jumpToLayer}
           onCloseAll={ctrl.closeAllLayers}
@@ -106,6 +107,7 @@ export function SkillsFeature({
           loading={ctrl.listLoading}
           error={ctrl.listError}
           triggerFeedback={ctrl.triggerFeedback}
+          triggeringSkillName={ctrl.triggeringSkillName}
           listRootRef={ctrl.listRootRef}
           onReload={() => void ctrl.reloadList()}
           onOpenDetail={ctrl.openSkill}

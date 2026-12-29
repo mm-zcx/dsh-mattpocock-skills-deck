@@ -71,13 +71,24 @@ class MiniEvent {
   key?: string
   keyCode?: number
   isComposing?: boolean
-  constructor(type: string, init: { bubbles?: boolean; cancelable?: boolean; key?: string; keyCode?: number; isComposing?: boolean } = {}) {
+  ctrlKey?: boolean
+  metaKey?: boolean
+  altKey?: boolean
+  shiftKey?: boolean
+  constructor(type: string, init: {
+    bubbles?: boolean; cancelable?: boolean; key?: string; keyCode?: number; isComposing?: boolean
+    ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean; shiftKey?: boolean
+  } = {}) {
     this.type = type
     this.bubbles = Boolean(init.bubbles)
     this.cancelable = init.cancelable !== false
     this.key = init.key
     this.keyCode = init.keyCode
     this.isComposing = init.isComposing
+    this.ctrlKey = init.ctrlKey
+    this.metaKey = init.metaKey
+    this.altKey = init.altKey
+    this.shiftKey = init.shiftKey
   }
   preventDefault(): void { if (this.cancelable) this.defaultPrevented = true }
   stopPropagation(): void { this.propagationStopped = true }
@@ -445,7 +456,11 @@ function setReactInputValue(input: MiniInputElement, value: string): void {
   input.dispatchEvent(new MiniEvent('change', { bubbles: true }))
 }
 
-function createHarness(opts: { clipboardReject?: boolean; deliverOk?: boolean } = {}) {
+function createHarness(opts: {
+  clipboardReject?: boolean
+  deliverOk?: boolean
+  deliverImpl?: (text: string) => Promise<{ ok: boolean; via: 'message' }>
+} = {}) {
   const copied: string[] = []
   const toasts: string[] = []
   const delivered: string[] = []
@@ -486,6 +501,7 @@ function createHarness(opts: { clipboardReject?: boolean; deliverOk?: boolean } 
   const host = { openExternal: () => {} }
   const deliverPrompt = async (text: string) => {
     delivered.push(text)
+    if (opts.deliverImpl) return opts.deliverImpl(text)
     return { ok: opts.deliverOk !== false, via: 'message' as const }
   }
 
@@ -621,14 +637,22 @@ describe('R05 双语技能页签操作动线与阅读体验优化', () => {
       assert.equal(h.mountEl.querySelector('[data-testid="skill-breadcrumb-item-1"]')?.textContent, '/ask-matt')
       assert.equal(h.mountEl.querySelector('[data-testid="skill-breadcrumb-current"]')?.textContent, '/to-spec')
 
-      // IME 组词态 Escape 不退栈
+      // IME 组词态、修饰组合键与外壳浮层打开时，Escape 均不得误退栈
       await React.act(async () => {
         h.win.document.dispatchEvent(new MiniEvent('keydown', { key: 'Escape', isComposing: true }))
         h.win.document.dispatchEvent(new MiniEvent('keydown', { key: 'Escape', keyCode: 229 }))
+        h.win.document.dispatchEvent(new MiniEvent('keydown', { key: 'Escape', ctrlKey: true }))
       })
       assert.equal(h.mountEl.querySelector('[data-testid="skill-detail-reader"]')?.getAttribute('data-skill-name'), 'to-spec')
 
-      // 正常 Escape 从第 3 层退回第 2 层，恢复 scrollTop=95 与 /to-spec 焦点
+      const fakeDialog = h.win.document.createElement('div')
+      fakeDialog.setAttribute('role', 'dialog')
+      h.win.document.body.appendChild(fakeDialog)
+      await React.act(async () => { h.win.document.dispatchEvent(new MiniEvent('keydown', { key: 'Escape' })) })
+      assert.equal(h.mountEl.querySelector('[data-testid="skill-detail-reader"]')?.getAttribute('data-skill-name'), 'to-spec', '外壳浮层可见时 Escape 不得误退详情栈')
+      fakeDialog.setAttribute('hidden', '')
+
+      // 浮层隐藏后，正常 Escape 从第 3 层退回第 2 层，恢复 scrollTop=95 与 /to-spec 焦点
       await React.act(async () => { h.win.document.dispatchEvent(new MiniEvent('keydown', { key: 'Escape' })) })
       assert.equal(h.mountEl.querySelector('[data-testid="skill-detail-reader"]')?.getAttribute('data-skill-name'), 'ask-matt')
       assert.equal(h.mountEl.querySelector('[data-testid="skill-detail-body"]')?.scrollTop, 95)
@@ -656,6 +680,8 @@ describe('R05 双语技能页签操作动线与阅读体验优化', () => {
       await h.mount()
       await React.act(async () => { h.mountEl.querySelector('[data-testid="skill-detail-btn-wayfinder"]')?.click(); await flush() })
       await React.act(async () => { h.mountEl.querySelector('[data-testid="skill-copy-path"]')?.click(); await flush() })
+      assert.equal(h.mountEl.querySelector('[data-testid="skill-copy-path"]')?.getAttribute('data-copied'), 'false', '剪贴板失败时不得显示为已复制')
+      assert.notEqual(h.mountEl.querySelector('[data-testid="skill-copy-path"]')?.textContent, '已复制')
       assert.ok((h.mountEl.querySelector('[data-testid="skills-live-status"]')?.textContent || '').includes('/repo/skills/wayfinder/SKILL.md'))
       await React.act(async () => { h.mountEl.querySelector('[data-testid="skill-detail-trigger"]')?.click(); await flush() })
       assert.equal(h.mountEl.querySelector('[data-testid="skill-detail-trigger"]')?.getAttribute('data-sent'), 'error')
@@ -666,8 +692,36 @@ describe('R05 双语技能页签操作动线与阅读体验优化', () => {
 
     const css = fsSync.readFileSync(path.join(REPO_ROOT, 'src/web/styles/skills.css'), 'utf8')
     assert.equal(/#[0-9a-fA-F]{3,8}|rgba?\(|hsla?\(/.test(css), false, 'skills.css 严禁裸色值')
+    assert.ok(css.includes('.ms-skills-reader-body') && css.includes('position: relative'), '正文滚动容器必须设置 position: relative 作为 offsetTop 基准')
     assert.ok(css.includes('.ms-skills-md pre') && css.includes('overflow-x: auto'), '长代码块必须 overflow-x: auto')
     assert.ok(css.includes('.ms-skills-md table') && css.includes('overflow-x: auto'), '宽表格必须 overflow-x: auto')
     assert.ok(css.includes('@container ms-skills-pane (max-width: 360px)'), '应包含 360px 窄侧栏容器查询')
+  })
+
+  it('直发按钮具备同步防连点锁、发送中 disabled/aria-busy 状态与完成后恢复', async () => {
+    let resolveDeliver: ((val: { ok: boolean; via: 'message' }) => void) | null = null
+    const h = createHarness({
+      deliverImpl: () => new Promise((resolve) => { resolveDeliver = resolve }),
+    })
+    try {
+      await h.mount()
+      const btn = () => h.mountEl.querySelector('[data-testid="skill-trigger-btn-wayfinder"]') as MiniButtonElement
+      await React.act(async () => {
+        btn().click()
+        btn().click()
+      })
+      assert.equal(h.delivered.length, 1, '快速双击应只触发一次 deliverPrompt')
+      assert.equal(btn().disabled, true, '发送中按钮应禁用')
+      assert.equal(btn().getAttribute('aria-busy'), 'true', '发送中按钮应标注 aria-busy')
+      await React.act(async () => {
+        resolveDeliver?.({ ok: true, via: 'message' })
+        await flush()
+      })
+      assert.equal(btn().disabled, false, '发送完成后按钮应恢复可用')
+      assert.equal(btn().getAttribute('aria-busy'), null, '发送完成后应移除 aria-busy')
+      assert.equal(btn().getAttribute('data-sent'), 'done')
+    } finally {
+      await h.unmount()
+    }
   })
 })

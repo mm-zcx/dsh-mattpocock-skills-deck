@@ -215,6 +215,7 @@
 .ms-skills-crumb-current { color: var(--ms-fg); font-family: var(--ms-font-mono); font-weight: 600; overflow-wrap: anywhere; }
 
 .ms-skills-reader-body {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   min-width: 0;
