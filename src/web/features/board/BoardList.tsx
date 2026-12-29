@@ -2,6 +2,8 @@
  * src/web/features/board/BoardList.tsx —— 任务板卡片列表（区分探索地图紫、规格容器蓝与普通工单，动作收敛）
  */
 
+import * as React from 'react'
+
 import { CardMoreMenu } from '../../shared/CardMoreMenu.js'
 import type { DeliverPromptOptions } from '../../shell/feature-props.js'
 import type { LocaleCode } from '../../inline/shared-prefs.js'
@@ -32,7 +34,7 @@ export interface BoardListProps {
   readonly onShowAllStates?: () => void
 }
 
-export function BoardList({
+export const BoardList = React.memo(function BoardList({
   items,
   hasSnapshot,
   loading,
@@ -161,33 +163,30 @@ export function BoardList({
         const isContainer = item.kind === 'map' || item.kind === 'spec'
         const containerKey = item.id || (item.effortId ? `${item.effortId}:${item.key}` : item.key)
 
-        const moreItems = primary
+        const deliverCardPrompt = primary
+          ? (mode: 'auto' | 'context' | 'new-session') => {
+              void onDeliverPrompt(primary.prompt, {
+                mode,
+                label: `[#${item.key}] ${primary.label}`,
+                title: semanticTitle,
+                cwd: activeCwd,
+              })
+            }
+          : null
+
+        const moreItems = deliverCardPrompt
           ? [
               {
                 id: 'context',
                 label: tr('card.context'),
                 testId: `ticket-action-context-${item.key}`,
-                onClick: () => {
-                  void onDeliverPrompt(primary.prompt, {
-                    mode: 'context',
-                    label: `[#${item.key}] ${primary.label}`,
-                    title: semanticTitle,
-                    cwd: activeCwd,
-                  })
-                },
+                onClick: () => deliverCardPrompt('context'),
               },
               {
                 id: 'new-session',
                 label: tr('card.newSession'),
                 testId: `ticket-action-new-session-${item.key}`,
-                onClick: () => {
-                  void onDeliverPrompt(primary.prompt, {
-                    mode: 'new-session',
-                    label: `[#${item.key}] ${primary.label}`,
-                    title: semanticTitle,
-                    cwd: activeCwd,
-                  })
-                },
+                onClick: () => deliverCardPrompt('new-session'),
               },
             ]
           : []
@@ -279,18 +278,13 @@ export function BoardList({
                 className="ms-board-card-actions"
                 onClick={(e) => e.stopPropagation()}
               >
-                {primary && (
+                {primary && deliverCardPrompt && (
                   <button
                     type="button"
                     className="ms-btn is-primary"
                     data-testid={`ticket-action-auto-${item.key}`}
                     data-prompt-template={primary.templateId}
-                    onClick={() => void onDeliverPrompt(primary.prompt, {
-                      mode: 'auto',
-                      label: `[#${item.key}] ${primary.label}`,
-                      title: semanticTitle,
-                      cwd: activeCwd,
-                    })}
+                    onClick={() => deliverCardPrompt('auto')}
                   >
                     {primary.label}
                   </button>
@@ -321,4 +315,4 @@ export function BoardList({
       })}
     </div>
   )
-}
+})

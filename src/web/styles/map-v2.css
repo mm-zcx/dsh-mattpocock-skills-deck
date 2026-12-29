@@ -96,24 +96,9 @@
   flex-shrink: 0;
   transition: width 200ms ease;
 }
-.ms-stage-seg--done {
-  height: 100%;
-  min-width: 0;
-  background: var(--ms-success-accent);
-  transition: width 200ms ease;
-}
-.ms-stage-seg--blocked {
-  height: 100%;
-  min-width: 0;
-  background: var(--ms-blocked-accent);
-  transition: width 200ms ease;
-}
-.ms-stage-seg--open {
-  height: 100%;
-  min-width: 0;
-  background: var(--ms-spec-accent);
-  transition: width 200ms ease;
-}
+.ms-stage-seg--done { background: var(--ms-success-accent); }
+.ms-stage-seg--blocked { background: var(--ms-blocked-accent); }
+.ms-stage-seg--open { background: var(--ms-spec-accent); }
 
 .ms-map-feed-details { border-top: 1px solid var(--ms-border); padding-top: var(--ms-space-4); }
 .ms-map-feed-summary { display: flex; align-items: center; flex-wrap: wrap; gap: var(--ms-space-6); font-size: var(--ms-text-xs); color: var(--ms-muted-fg); cursor: pointer; user-select: none; }

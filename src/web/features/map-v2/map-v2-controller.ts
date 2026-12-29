@@ -182,7 +182,6 @@ export function extractContainersFromBucket(bucket: WorkspaceProjectionState | n
   if (!snapshot) return []
 
   const byId = new Map<string, { raw: Record<string, unknown>; kind: ContainerKind; effortId: string; key: string }>()
-  const order: string[] = []
 
   const ingest = (rawObj: unknown, fromMapsArray: boolean): void => {
     const rec = asRecord(rawObj)
@@ -195,7 +194,6 @@ export function extractContainersFromBucket(bucket: WorkspaceProjectionState | n
     const id = `${effortId}:${key}`
     const prev = byId.get(id)
     if (!prev) {
-      order.push(id)
       byId.set(id, { raw: rec, kind, effortId, key })
     } else {
       byId.set(id, {
@@ -214,8 +212,8 @@ export function extractContainersFromBucket(bucket: WorkspaceProjectionState | n
     ingest(iss, false)
   }
 
-  return order.map((id) => {
-    const entry = byId.get(id)!
+  const out: MapContainerOption[] = []
+  for (const [id, entry] of byId) {
     const { raw, kind, effortId, key } = entry
     const row = toMapRowContent(raw, kind)
     const state: 'open' | 'closed' = isClosedContainerState(raw.state ?? raw.status ?? 'OPEN') ? 'closed' : 'open'
@@ -223,7 +221,7 @@ export function extractContainersFromBucket(bucket: WorkspaceProjectionState | n
     const destination = typeof row.destination === 'string' ? row.destination : ''
     const url = typeof raw.url === 'string' ? raw.url.trim() : ''
     const stats = asRecord(raw.stats) as MapTicketStats | null
-    return {
+    out.push({
       id,
       key,
       effortId,
@@ -234,8 +232,9 @@ export function extractContainersFromBucket(bucket: WorkspaceProjectionState | n
       url,
       stats,
       row,
-    }
-  })
+    })
+  }
+  return out
 }
 
 /** 构造传给模型层的标签色板（含实施动作的规格蓝兜底）。 */
@@ -265,17 +264,18 @@ export function buildColorMapForModel(bucket: WorkspaceProjectionState | null): 
 
 /** 依据标签阶梯确定生产侧九种动作，与旧内核 rowActionKind 保持同源口径。 */
 export function sourceActionOfRow(row: MapTicketRow): SourceActionKind {
-  const names = ticketLabelNamesOf(row).map((name) => name.toLowerCase())
-  const has = (name: string): boolean => names.includes(name)
-  if (names.length === 0 || has('needs-triage')) return 'diagnose'
-  if (has('ready-for-human')) return 'takeover'
-  if (has('needs-info')) return 'supplement'
-  if (has('bug')) return 'fix'
-  if (has('wayfinder:grilling')) return 'discuss'
-  if (has('wayfinder:research')) return 'research'
-  if (has('wayfinder:prototype')) return 'prototype'
-  if (has('wayfinder:task')) return 'execute'
-  if (has('ready-for-agent')) return 'implement'
+  const names = ticketLabelNamesOf(row)
+  if (names.length === 0) return 'diagnose'
+  const labelSet = new Set(names.map((name) => name.toLowerCase()))
+  if (labelSet.has('needs-triage')) return 'diagnose'
+  if (labelSet.has('ready-for-human')) return 'takeover'
+  if (labelSet.has('needs-info')) return 'supplement'
+  if (labelSet.has('bug')) return 'fix'
+  if (labelSet.has('wayfinder:grilling')) return 'discuss'
+  if (labelSet.has('wayfinder:research')) return 'research'
+  if (labelSet.has('wayfinder:prototype')) return 'prototype'
+  if (labelSet.has('wayfinder:task')) return 'execute'
+  if (labelSet.has('ready-for-agent')) return 'implement'
   return 'execute'
 }
 
@@ -321,10 +321,8 @@ export function resolveSelectedContainerId(
   if (localSelectedId && containers.some((c) => c.id === localSelectedId)) {
     return localSelectedId
   }
-  if (draftKey) {
-    const matched = containers.find((c) => c.id === draftKey || c.key === draftKey)
-    if (matched) return matched.id
-  }
+  const matched = findContainerByDraftKey(containers, draftKey)
+  if (matched) return matched.id
   return containers[0].id
 }
 

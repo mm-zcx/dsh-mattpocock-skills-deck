@@ -193,7 +193,7 @@ export function CheckChainSection({
         <span
           className="ms-muted-text ms-check-step-hint"
           role={fullReportCopyOk ? 'status' : 'alert'}
-          aria-live="polite"
+          aria-live={fullReportCopyOk ? 'polite' : undefined}
           data-testid="checks-copy-full-report-status"
         >
           {fullReportCopyOk
@@ -213,7 +213,7 @@ export function CheckChainSection({
           className="ms-check-step"
           data-step-tone={feedback.tone === 'pass' ? 'pass' : feedback.tone === 'fail' ? 'fail' : 'pending'}
           role={feedback.tone === 'fail' ? 'alert' : 'status'}
-          aria-live="polite"
+          aria-live={feedback.tone === 'fail' ? undefined : 'polite'}
           data-testid="checks-feedback-banner"
         >
           <span className="ms-muted-text ms-check-step-detail">{feedback.text}</span>
