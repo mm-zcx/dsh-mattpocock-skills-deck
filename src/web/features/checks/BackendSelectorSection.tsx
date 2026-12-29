@@ -1,11 +1,12 @@
 /**
- * src/web/features/checks/BackendSelectorSection.tsx —— 多追踪器后端探测与一键切换紧凑卡片组
+ * src/web/features/checks/BackendSelectorSection.tsx —— 多追踪器后端探测、一步步引导与防重切换卡片组
  *
  * 严格遵循 Design Token 样式契约与 300px–480px 窄侧栏排版，不引入任何 CSS 文件或 Node 内置模块。
  */
 
 import type { LocaleCode } from '../../inline/shared-prefs.js'
 import type { TranslateFn } from '../../shell/i18n.js'
+import type { ChecksFeedbackMessage, OnboardingGuideStep } from './checks-guidance.js'
 import {
   formatBackendLabel,
   formatDetectSource,
@@ -19,11 +20,25 @@ export interface BackendSelectorSectionProps {
   readonly activeBackendId: string | null
   readonly detectSource: string | null
   readonly candidates: ReadonlyArray<BackendCandidateView>
+  readonly guideSteps: ReadonlyArray<OnboardingGuideStep>
   readonly detecting: boolean
   readonly switchingBackendId: string | null
+  readonly feedback: ChecksFeedbackMessage | null
   readonly detectError: string | null
   readonly onRedetect: () => void
   readonly onSelectBackend: (backendId: string) => void
+}
+
+function guideChipClass(state: OnboardingGuideStep['state']): string {
+  if (state === 'done') return 'is-ready'
+  if (state === 'current') return 'is-triage'
+  return ''
+}
+
+function guideStateLabel(state: OnboardingGuideStep['state'], locale: LocaleCode): string {
+  if (state === 'done') return locale === 'zh' ? '已完成' : 'Done'
+  if (state === 'current') return locale === 'zh' ? '当前步骤' : 'Next step'
+  return locale === 'zh' ? '待进行' : 'Later'
 }
 
 export function BackendSelectorSection({
@@ -32,16 +47,21 @@ export function BackendSelectorSection({
   activeBackendId,
   detectSource,
   candidates,
+  guideSteps,
   detecting,
   switchingBackendId,
+  feedback,
   detectError,
   onRedetect,
   onSelectBackend,
 }: BackendSelectorSectionProps) {
+  const isZh = locale === 'zh'
   const activeLabel = activeBackendId
     ? formatBackendLabel(activeBackendId, locale)
     : trSafe(tr, locale, 'switch.unboundTitle', '未绑定后端', 'No backend bound')
   const sourceLabel = detectSource ? formatDetectSource(detectSource, tr, locale) : ''
+  const hasOtherAvailable = candidates.some((c) => c.available && !c.active)
+  const showFeedback = Boolean(feedback && (!detectError || feedback.tone !== 'fail'))
 
   return (
     <section
@@ -73,6 +93,7 @@ export function BackendSelectorSection({
           className="ms-btn"
           data-testid="detect-refresh-btn"
           disabled={detecting || switchingBackendId !== null}
+          aria-busy={detecting || undefined}
           onClick={onRedetect}
         >
           {detecting
@@ -85,6 +106,63 @@ export function BackendSelectorSection({
         <div className="ms-error-card" role="alert" data-testid="detect-error-banner">
           <span className="ms-muted-text ms-checks-error-text">{detectError}</span>
         </div>
+      )}
+
+      {showFeedback && feedback && (
+        <div
+          className="ms-check-step"
+          data-step-tone={feedback.tone === 'pass' ? 'pass' : feedback.tone === 'fail' ? 'fail' : 'pending'}
+          role={feedback.tone === 'fail' ? 'alert' : 'status'}
+          aria-live="polite"
+          data-testid="backend-feedback-banner"
+        >
+          <span className="ms-muted-text ms-check-step-detail">{feedback.text}</span>
+        </div>
+      )}
+
+      {guideSteps.length > 0 && (
+        <div
+          className="ms-checks-groups"
+          data-testid="backend-onboarding-guide"
+          aria-label={isZh ? '初始化步骤引导' : 'Setup guide'}
+        >
+          <p className="ms-muted-text ms-check-step-hint">
+            {isZh
+              ? '当前工作区还未完成准备，按下面步骤操作即可开始使用：'
+              : 'This workspace is not ready yet. Follow these steps to get started:'}
+          </p>
+          <ol className="ms-checks-list">
+            {guideSteps.map((step) => (
+              <li
+                key={step.stepNo}
+                className="ms-check-step"
+                data-testid={`backend-guide-step-${step.stepNo}`}
+                data-step-tone={step.state === 'done' ? 'pass' : step.state === 'current' ? 'pending' : undefined}
+              >
+                <div className="ms-check-step-head">
+                  <span className="ms-check-step-title">
+                    <span className="ms-pixel-num" aria-hidden="true">
+                      {step.stepNo}.
+                    </span>
+                    <span>{step.title}</span>
+                  </span>
+                  <span className={`ms-pixel-chip ${guideChipClass(step.state)}`}>
+                    {guideStateLabel(step.state, locale)}
+                  </span>
+                </div>
+                <p className="ms-muted-text ms-check-step-detail">{step.detail}</p>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+
+      {hasOtherAvailable && switchingBackendId === null && (
+        <p className="ms-muted-text ms-check-step-hint" data-testid="backend-switch-note">
+          {isZh
+            ? '点击其他可用卡片会立即切换记录方式；原有数据会保留在原处，可随时切回。'
+            : 'Clicking another available card switches immediately; previous data stays safe and can be restored anytime.'}
+        </p>
       )}
 
       <div className="ms-backend-list" data-testid="backend-candidates-list">
@@ -104,6 +182,7 @@ export function BackendSelectorSection({
               data-available={cand.available ? 'true' : 'false'}
               data-active={cand.active ? 'true' : 'false'}
               aria-pressed={cand.active}
+              aria-busy={isSwitchingThis || undefined}
               disabled={disabled}
               onClick={() => onSelectBackend(cand.id)}
             >

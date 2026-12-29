@@ -11,6 +11,15 @@ import type { ApiResult, WorkspaceDetectData } from '../../../shared/api-contrac
 import type { LocaleCode } from '../../inline/shared-prefs.js'
 import type { RenderPromptFn, TranslateFn } from '../../shell/i18n.js'
 
+/** 脱敏明显可重放的令牌与口令原文，避免复制诊断或错误原文时泄露凭证。 */
+export function redactCredentialPreview(raw: string): string {
+  if (!raw) return ''
+  return raw
+    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, '$1 ***')
+    .replace(/\b(gh[pousr]_[A-Za-z0-9_]{12,}|github_pat_[A-Za-z0-9_]{16,}|glpat-[A-Za-z0-9_-]{12,})\b/g, '***')
+    .replace(/((?:token|password|secret|api[_-]?key|authorization)\s*[:=]\s*["']?)[^\s"',;]{6,}/gi, '$1***')
+}
+
 /** 判定失败回包是否因切仓丢弃或请求中止产生（纯结构判断，避免多业务分包交叉引用 api/client 导致 esbuild 共享分片冲突）。 */
 export function isStaleOrAborted<T>(res: ApiResult<T> | null | undefined): boolean {
   if (!res || res.ok) return false
@@ -100,19 +109,19 @@ export function formatDetectSource(
   locale: LocaleCode,
 ): string {
   const norm = String(source || '').trim().toLowerCase()
-  if (norm === 'explicit' || norm === 'workspace-file') {
+  if (norm === 'explicit' || norm === 'workspace-file' || norm === 'user') {
     return trSafe(tr, locale, 'switch.srcExplicit', '显式绑定', 'Explicit')
   }
   if (norm === 'matches' || norm === 'autodetect' || norm === 'auto' || norm === 'declaration') {
     return trSafe(tr, locale, 'switch.srcMatches', '自动匹配', 'Auto-matched')
   }
-  if (norm === 'fallback') {
+  if (norm === 'fallback' || norm === 'default') {
     return trSafe(tr, locale, 'switch.srcFallback', '回退', 'Fallback')
   }
-  if (!norm || norm === 'unknown' || norm === 'unset') {
+  if (!norm || norm === 'unknown' || norm === 'unset' || norm === 'none') {
     return trSafe(tr, locale, 'cfg.wsSrcUnset', '未指定', 'Unset')
   }
-  return norm
+  return locale === 'zh' ? '其他来源' : 'Other source'
 }
 
 function defaultUnavailableReason(id: string, locale: LocaleCode): string {
@@ -286,8 +295,8 @@ export function formatStepDiagnosticText(opts: {
       `检查项：${step.title} (${step.id})`,
       `状态：${step.status}`,
     ]
-    if (step.detail) lines.push(`详情：${step.detail}`)
-    if (step.hint) lines.push(`提示：${step.hint}`)
+    if (step.detail) lines.push(`详情：${redactCredentialPreview(step.detail)}`)
+    if (step.hint) lines.push(`提示：${redactCredentialPreview(step.hint)}`)
     return lines.join('\n')
   }
 
@@ -297,8 +306,8 @@ export function formatStepDiagnosticText(opts: {
     `Check: ${step.title} (${step.id})`,
     `Status: ${step.status}`,
   ]
-  if (step.detail) lines.push(`Detail: ${step.detail}`)
-  if (step.hint) lines.push(`Hint: ${step.hint}`)
+  if (step.detail) lines.push(`Detail: ${redactCredentialPreview(step.detail)}`)
+  if (step.hint) lines.push(`Hint: ${redactCredentialPreview(step.hint)}`)
   return lines.join('\n')
 }
 

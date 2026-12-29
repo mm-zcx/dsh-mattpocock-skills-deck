@@ -1,10 +1,14 @@
 /**
- * src/web/features/checks/CheckChainSection.tsx —— 分步环境检查链展示、分组折叠与单条修复区块
+ * src/web/features/checks/CheckChainSection.tsx —— 分步环境检查链展示、分组折叠与反馈区块
+ *
+ * 单条步骤的脱敏原文折叠复制与单条重检/修复已拆入 CheckStepCard.tsx，保持本文件职责清晰且易读。
  */
 
 import type { LocaleCode } from '../../inline/shared-prefs.js'
 import type { TranslateFn } from '../../shell/i18n.js'
-import { trSafe, type CheckStepTone, type CheckStepView } from './checks-model.js'
+import { CheckStepCard } from './CheckStepCard.js'
+import type { ChecksFeedbackMessage, StepCopyFeedback } from './checks-guidance.js'
+import { trSafe, type CheckStepView } from './checks-model.js'
 
 export interface CheckChainSectionProps {
   readonly locale: LocaleCode
@@ -15,30 +19,19 @@ export interface CheckChainSectionProps {
   readonly total: number
   readonly loading: boolean
   readonly running: boolean
+  readonly recheckingStepId: string | null
   readonly assisting: boolean
+  readonly fixingTarget: string | null
+  readonly copyBusyKey: string | null
+  readonly copyFeedback: StepCopyFeedback | null
+  readonly feedback: ChecksFeedbackMessage | null
   readonly error: string | null
   readonly onRecheck: () => void
+  readonly onRecheckStep: (step: CheckStepView) => void
   readonly onAssistFix: () => void
   readonly onCopyStep: (step: CheckStepView) => void
+  readonly onCopyRawError: (step: CheckStepView, safeRawText: string) => void
   readonly onAssistStepFix: (step: CheckStepView) => void
-}
-
-function toneSymbol(tone: CheckStepTone): string {
-  if (tone === 'pass') return '✓'
-  if (tone === 'fail') return '!'
-  return '…'
-}
-
-function toneChipClass(tone: CheckStepTone): string {
-  if (tone === 'pass') return 'is-ready'
-  if (tone === 'fail') return 'is-bug'
-  return 'is-triage'
-}
-
-function toneStatusLabel(tone: CheckStepTone, tr: TranslateFn, locale: LocaleCode): string {
-  if (tone === 'pass') return trSafe(tr, locale, 'env.ready', '通过', 'Pass')
-  if (tone === 'fail') return trSafe(tr, locale, 'env.missing', '异常', 'Fail')
-  return trSafe(tr, locale, 'env.pending', '待处理', 'Pending')
 }
 
 export function CheckChainSection({
@@ -50,13 +43,21 @@ export function CheckChainSection({
   total,
   loading,
   running,
+  recheckingStepId,
   assisting,
+  fixingTarget,
+  copyBusyKey,
+  copyFeedback,
+  feedback,
   error,
   onRecheck,
+  onRecheckStep,
   onAssistFix,
   onCopyStep,
+  onCopyRawError,
   onAssistStepFix,
 }: CheckChainSectionProps) {
+  const isZh = locale === 'zh'
   const unpassedSteps = [
     ...steps.filter((s) => s.tone === 'fail'),
     ...steps.filter((s) => s.tone === 'pending'),
@@ -78,71 +79,27 @@ export function CheckChainSection({
         : trSafe(tr, locale, 'env.pending', '等待探测', 'Pending')
 
   const progressToneClass = allPassed ? 'is-ready' : hasFail ? 'is-fail' : 'is-pending'
+  const busyRecheck = loading || running
+  const isFixingAll = fixingTarget === 'all'
+  const showFeedback = Boolean(feedback && (!error || feedback.tone !== 'fail'))
 
-  const renderStepItem = (step: CheckStepView) => (
-    <li
+  const renderStepCard = (step: CheckStepView) => (
+    <CheckStepCard
       key={step.id}
-      className="ms-check-step"
-      data-testid={`check-step-${step.id}`}
-      data-step-status={step.status}
-      data-step-tone={step.tone}
-    >
-      <div className="ms-check-step-head">
-        <span className="ms-check-step-title">
-          <span
-            aria-hidden="true"
-            className="ms-pixel-num ms-check-step-symbol"
-            data-step-tone={step.tone}
-          >
-            {toneSymbol(step.tone)}
-          </span>
-          <span>{step.title}</span>
-        </span>
-        <span className={`ms-pixel-chip ${toneChipClass(step.tone)}`}>
-          {toneStatusLabel(step.tone, tr, locale)}
-        </span>
-      </div>
-
-      {step.detail && (
-        <p
-          className="ms-muted-text ms-check-step-detail"
-          data-testid={`check-step-detail-${step.id}`}
-        >
-          {step.detail}
-        </p>
-      )}
-
-      {step.hint && (
-        <p
-          className="ms-muted-text ms-check-step-hint"
-          data-testid={`check-step-hint-${step.id}`}
-        >
-          {step.hint}
-        </p>
-      )}
-
-      {step.tone === 'fail' && (
-        <div className="ms-check-step-actions">
-          <button
-            type="button"
-            className="ms-btn is-ghost ms-check-step-btn"
-            data-testid={`check-step-copy-${step.id}`}
-            onClick={() => onCopyStep(step)}
-          >
-            {trSafe(tr, locale, 'env.stepCopy', '复制诊断', 'Copy diagnostic')}
-          </button>
-          <button
-            type="button"
-            className="ms-btn is-primary ms-check-step-btn"
-            data-testid={`check-step-fix-${step.id}`}
-            disabled={assisting}
-            onClick={() => onAssistStepFix(step)}
-          >
-            {trSafe(tr, locale, 'env.stepFix', '修复此项', 'Fix this')}
-          </button>
-        </div>
-      )}
-    </li>
+      step={step}
+      locale={locale}
+      tr={tr}
+      busyRecheck={busyRecheck}
+      recheckingStepId={recheckingStepId}
+      assisting={assisting}
+      fixingTarget={fixingTarget}
+      copyBusyKey={copyBusyKey}
+      copyFeedback={copyFeedback}
+      onRecheckStep={onRecheckStep}
+      onCopyStep={onCopyStep}
+      onCopyRawError={onCopyRawError}
+      onAssistStepFix={onAssistStepFix}
+    />
   )
 
   return (
@@ -166,10 +123,11 @@ export function CheckChainSection({
             type="button"
             className="ms-btn"
             data-testid="checks-recheck-btn"
-            disabled={loading || running}
+            disabled={busyRecheck}
+            aria-busy={(running && recheckingStepId === null) || undefined}
             onClick={onRecheck}
           >
-            {running
+            {running && recheckingStepId === null
               ? trSafe(tr, locale, 'env.checking', '检查中…', 'Checking…')
               : trSafe(tr, locale, 'env.recheck', '重新检查', 'Re-check')}
           </button>
@@ -181,9 +139,12 @@ export function CheckChainSection({
               data-testid="checks-assist-fix-btn"
               title={trSafe(tr, locale, 'env.actInjectGuide', '注入修复指引', 'Inject fix guide')}
               disabled={assisting}
+              aria-busy={isFixingAll || undefined}
               onClick={onAssistFix}
             >
-              {trSafe(tr, locale, 'env.assistFixAll', '让智能体协助修复', 'Ask Agent to Fix')}
+              {isFixingAll
+                ? (isZh ? '正在提交修复…' : 'Submitting fix…')
+                : trSafe(tr, locale, 'env.assistFixAll', '让智能体协助修复', 'Ask Agent to Fix')}
             </button>
           )}
         </div>
@@ -208,6 +169,18 @@ export function CheckChainSection({
         </div>
       )}
 
+      {showFeedback && feedback && (
+        <div
+          className="ms-check-step"
+          data-step-tone={feedback.tone === 'pass' ? 'pass' : feedback.tone === 'fail' ? 'fail' : 'pending'}
+          role={feedback.tone === 'fail' ? 'alert' : 'status'}
+          aria-live="polite"
+          data-testid="checks-feedback-banner"
+        >
+          <span className="ms-muted-text ms-check-step-detail">{feedback.text}</span>
+        </div>
+      )}
+
       {loading && steps.length === 0 ? (
         <div className="ms-loading" data-testid="checks-loading">
           {trSafe(tr, locale, 'env.checking', '检查中…', 'Checking…')}
@@ -220,7 +193,7 @@ export function CheckChainSection({
         <div className="ms-checks-groups" data-testid="checks-step-list">
           {unpassedSteps.length > 0 && (
             <ul className="ms-checks-list" data-testid="checks-unpassed-list">
-              {unpassedSteps.map(renderStepItem)}
+              {unpassedSteps.map(renderStepCard)}
             </ul>
           )}
 
@@ -237,7 +210,7 @@ export function CheckChainSection({
                 )}
               </summary>
               <ul className="ms-checks-list ms-checks-passed-list" data-testid="checks-passed-list">
-                {passedSteps.map(renderStepItem)}
+                {passedSteps.map(renderStepCard)}
               </ul>
             </details>
           )}

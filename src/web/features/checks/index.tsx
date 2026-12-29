@@ -1,10 +1,9 @@
 /**
  * src/web/features/checks/index.tsx —— 原生环境检查与多追踪器后端选择页签入口
  *
- * 阶段二票 #06 正式交付（替换 #04 预留占位插槽）：
- *   1. 多追踪器后端探测（/api/v1/workspace.detect）与一键切换（/api/v1/workspace.selectBackend）；
- *   2. 分步环境检查链展示（/api/v1/checks.list）、强制重跑（/api/v1/checks.run）与写入双层状态库；
- *   3. 未通过项或未绑定后端时一键通过 deliverPrompt 将检查异常上下文发往对话协助修复。
+ * 1. 多追踪器后端探测（/api/v1/workspace.detect）、防重切换（/api/v1/workspace.selectBackend）与一步步引导；
+ * 2. 分步环境检查链展示（/api/v1/checks.list）、全量与单条重检（/api/v1/checks.run）及明确状态播报；
+ * 3. 错误原文脱敏复制与协助修复提示词投递（全量 / 单条均带同步 ref 防连点锁）。
  */
 
 import * as React from 'react'
@@ -14,6 +13,13 @@ import type { FeatureTabProps } from '../../shell/feature-props.js'
 import { useClientStore } from '../../state/store.js'
 import { BackendSelectorSection } from './BackendSelectorSection.js'
 import { CheckChainSection } from './CheckChainSection.js'
+import {
+  buildChecksRunFeedback,
+  buildOnboardingGuideSteps,
+  copyTextSafely,
+  type ChecksFeedbackMessage,
+  type StepCopyFeedback,
+} from './checks-guidance.js'
 import {
   buildCandidateViews,
   buildRepairPrompt,
@@ -27,71 +33,74 @@ import {
 } from './checks-model.js'
 
 export function ChecksFeature({
-  store,
-  api,
-  host,
-  sync,
-  locale,
-  tr,
-  renderPrompt,
-  activeCwd,
-  flashToast,
-  deliverPrompt,
+  store, api, host, sync, locale, tr, renderPrompt, activeCwd, flashToast, deliverPrompt,
 }: FeatureTabProps) {
   const bucket = useClientStore(store, (s) => store.getWorkspaceBucket(activeCwd))
-
-  const [detectState, setDetectState] = React.useState<{ cwd: string; data: WorkspaceDetectData | null }>({
-    cwd: activeCwd,
-    data: null,
-  })
-  const [detectLoading, setDetectLoading] = React.useState<boolean>(false)
+  const [detectState, setDetectState] = React.useState<{ cwd: string; data: WorkspaceDetectData | null }>({ cwd: activeCwd, data: null })
+  const [detectLoading, setDetectLoading] = React.useState(false)
   const [detectError, setDetectError] = React.useState<string | null>(null)
   const [switchingBackendId, setSwitchingBackendId] = React.useState<string | null>(null)
-
-  const [checksLoading, setChecksLoading] = React.useState<boolean>(false)
-  const [checksRunning, setChecksRunning] = React.useState<boolean>(false)
+  const [backendFeedback, setBackendFeedback] = React.useState<ChecksFeedbackMessage | null>(null)
+  const [checksLoading, setChecksLoading] = React.useState(false)
+  const [checksRunning, setChecksRunning] = React.useState(false)
+  const [recheckingStepId, setRecheckingStepId] = React.useState<string | null>(null)
   const [checksError, setChecksError] = React.useState<string | null>(null)
-  const [assisting, setAssisting] = React.useState<boolean>(false)
+  const [checksFeedback, setChecksFeedback] = React.useState<ChecksFeedbackMessage | null>(null)
+  const [fixingTarget, setFixingTarget] = React.useState<string | null>(null)
+  const [copyBusyKey, setCopyBusyKey] = React.useState<string | null>(null)
+  const [copyFeedback, setCopyFeedback] = React.useState<StepCopyFeedback | null>(null)
 
-  const activeCwdRef = React.useRef<string>(activeCwd)
+  const activeCwdRef = React.useRef(activeCwd)
   activeCwdRef.current = activeCwd
-  const detectSeqRef = React.useRef<number>(0)
-  const checksSeqRef = React.useRef<number>(0)
-  const mountedRef = React.useRef<boolean>(true)
+  const detectSeqRef = React.useRef(0)
+  const checksSeqRef = React.useRef(0)
+  const mountedRef = React.useRef(true)
+  // 同步锁避免 React 批处理窗口内快速双击发出重复写请求或重复投递修复提示词。
+  const switchingRef = React.useRef(false)
+  const runningChecksRef = React.useRef(false)
+  const assistingRef = React.useRef(false)
+  const copyingKeyRef = React.useRef<string | null>(null)
 
   React.useEffect(() => {
     mountedRef.current = true
-    return () => {
-      mountedRef.current = false
-    }
+    return () => { mountedRef.current = false }
   }, [])
 
-  const loadDetect = React.useCallback(
-    async (force: boolean): Promise<void> => {
-      if (!activeCwd) return
-      const reqCwd = activeCwd
-      const seq = ++detectSeqRef.current
-      const epoch = api.getSwitchEpoch()
-      setDetectLoading(true)
-      setDetectError(null)
-
-      const res = await api.call(
-        '/api/v1/workspace.detect',
-        { cwd: reqCwd, ...(force ? { force: true } : {}) },
-        { epoch, workspaceScoped: true, domain: 'workspace-detect', abortPreviousInDomain: true },
-      )
-
-      if (!mountedRef.current || reqCwd !== activeCwdRef.current || seq !== detectSeqRef.current) return
-      setDetectLoading(false)
-      if (isStaleOrAborted(res)) return
-      if (!res.ok) {
-        setDetectError(res.error.message)
-        return
-      }
-      setDetectState({ cwd: reqCwd, data: res.data })
-    },
-    [activeCwd, api],
-  )
+  const loadDetect = React.useCallback(async (force: boolean): Promise<void> => {
+    if (!activeCwd) return
+    const reqCwd = activeCwd
+    const seq = ++detectSeqRef.current
+    const epoch = api.getSwitchEpoch()
+    setDetectLoading(true)
+    setDetectError(null)
+    if (force) {
+      setBackendFeedback({
+        tone: 'info',
+        text: locale === 'zh' ? '正在重新探测当前工作区可用方式…' : 'Re-detecting available options…',
+      })
+    }
+    const res = await api.call(
+      '/api/v1/workspace.detect',
+      { cwd: reqCwd, ...(force ? { force: true } : {}) },
+      { epoch, workspaceScoped: true, domain: 'workspace-detect', abortPreviousInDomain: true },
+    )
+    if (!mountedRef.current || reqCwd !== activeCwdRef.current || seq !== detectSeqRef.current) return
+    setDetectLoading(false)
+    if (isStaleOrAborted(res)) return
+    if (!res.ok) {
+      setDetectError(res.error.message)
+      if (force) setBackendFeedback({ tone: 'fail', text: res.error.message })
+      return
+    }
+    setDetectState({ cwd: reqCwd, data: res.data })
+    if (force) {
+      const n = res.data.candidates.filter((c) => c.available).length
+      setBackendFeedback({
+        tone: 'pass',
+        text: locale === 'zh' ? `探测已更新，共找到 ${n} 个可用选项。` : `Detection refreshed: ${n} option(s) available.`,
+      })
+    }
+  }, [activeCwd, api, locale])
 
   const loadChecksList = React.useCallback(async (): Promise<void> => {
     if (!activeCwd) return
@@ -122,225 +131,177 @@ export function ChecksFeature({
     setDetectError(null)
     setChecksError(null)
     setSwitchingBackendId(null)
+    setBackendFeedback(null)
+    setChecksFeedback(null)
+    setRecheckingStepId(null)
+    setCopyFeedback(null)
+    setCopyBusyKey(null)
+    setFixingTarget(null)
+    switchingRef.current = false
+    runningChecksRef.current = false
+    assistingRef.current = false
+    copyingKeyRef.current = null
     if (!activeCwd) return
     void loadDetect(false)
     void loadChecksList()
   }, [activeCwd, loadChecksList, loadDetect])
 
-  const handleSelectBackend = React.useCallback(
-    async (backendId: string): Promise<void> => {
-      if (!activeCwd || switchingBackendId !== null) return
-      const reqCwd = activeCwd
-      const epoch = api.getSwitchEpoch()
-      setSwitchingBackendId(backendId)
-      setDetectError(null)
-
-      const res = await api.call(
-        '/api/v1/workspace.selectBackend',
-        { cwd: reqCwd, backendId },
-        { epoch, workspaceScoped: true, domain: 'workspace-select-backend', abortPreviousInDomain: true },
-      )
-
+  const handleSelectBackend = React.useCallback(async (backendId: string): Promise<void> => {
+    if (!activeCwd || switchingRef.current) return
+    switchingRef.current = true
+    const reqCwd = activeCwd
+    const epoch = api.getSwitchEpoch()
+    const label = formatBackendLabel(backendId, locale)
+    setSwitchingBackendId(backendId)
+    setDetectError(null)
+    setBackendFeedback({
+      tone: 'info',
+      text: locale === 'zh' ? `正在切换到 ${label}，请稍候…` : `Switching to ${label}, please wait…`,
+    })
+    const res = await api.call(
+      '/api/v1/workspace.selectBackend',
+      { cwd: reqCwd, backendId },
+      { epoch, workspaceScoped: true, domain: 'workspace-select-backend', abortPreviousInDomain: true },
+    )
+    if (!mountedRef.current || reqCwd !== activeCwdRef.current) return
+    if (isStaleOrAborted(res)) {
+      switchingRef.current = false
+      setSwitchingBackendId(null)
+      return
+    }
+    if (!res.ok) {
+      switchingRef.current = false
+      setSwitchingBackendId(null)
+      setDetectError(res.error.message)
+      setBackendFeedback({ tone: 'fail', text: res.error.message })
+      flashToast(trSafe(tr, locale, 'switch.bindFail', '切换失败：{err}', 'Switch failed: {err}', { err: res.error.message }))
+      return
+    }
+    try {
+      await sync.refreshCurrent(true)
       if (!mountedRef.current || reqCwd !== activeCwdRef.current) return
-      if (isStaleOrAborted(res)) {
-        setSwitchingBackendId(null)
-        return
-      }
-      if (!res.ok) {
-        setSwitchingBackendId(null)
-        setDetectError(res.error.message)
-        flashToast(
-          trSafe(tr, locale, 'switch.bindFail', '切换失败：{err}', 'Switch failed: {err}', {
-            err: res.error.message,
-          }),
-        )
-        return
-      }
+      await Promise.all([loadDetect(false), loadChecksList()])
+    } finally {
+      switchingRef.current = false
+      if (mountedRef.current && reqCwd === activeCwdRef.current) setSwitchingBackendId(null)
+    }
+    if (!mountedRef.current || reqCwd !== activeCwdRef.current) return
+    const okMsg = trSafe(tr, locale, 'switch.bindOk', '已切换到 {label}（旧数据已保留）', 'Switched to {label} (previous data kept)', { label })
+    setBackendFeedback({ tone: 'pass', text: okMsg })
+    flashToast(okMsg)
+  }, [activeCwd, api, flashToast, loadChecksList, loadDetect, locale, sync, tr])
 
-      try {
-        await sync.refreshCurrent(true)
-        if (!mountedRef.current || reqCwd !== activeCwdRef.current) return
-        await Promise.all([loadDetect(false), loadChecksList()])
-      } finally {
-        if (mountedRef.current && reqCwd === activeCwdRef.current) {
-          setSwitchingBackendId(null)
-        }
-      }
-
-      if (!mountedRef.current || reqCwd !== activeCwdRef.current) return
-      flashToast(
-        trSafe(
-          tr,
-          locale,
-          'switch.bindOk',
-          '已切换到 {label}（旧数据已保留）',
-          'Switched to {label} (previous data kept)',
-          { label: formatBackendLabel(backendId, locale) },
-        ),
-      )
-    },
-    [activeCwd, api, flashToast, loadChecksList, loadDetect, locale, switchingBackendId, sync, tr],
-  )
-
-  const handleRecheck = React.useCallback(async (): Promise<void> => {
-    if (!activeCwd || checksRunning) return
+  const runChecksWithFeedback = React.useCallback(async (targetStep: CheckStepView | null): Promise<void> => {
+    if (!activeCwd || runningChecksRef.current) return
+    runningChecksRef.current = true
     const reqCwd = activeCwd
     const seq = ++checksSeqRef.current
     const epoch = api.getSwitchEpoch()
     setChecksRunning(true)
+    setRecheckingStepId(targetStep ? targetStep.id : null)
     setChecksError(null)
-
+    setCopyFeedback(null)
+    setChecksFeedback({
+      tone: 'info',
+      text: targetStep
+        ? (locale === 'zh' ? `正在重检「${targetStep.title}」…` : `Re-checking "${targetStep.title}"…`)
+        : (locale === 'zh' ? '正在重新检查全部项目…' : 'Re-checking all items…'),
+    })
     const res = await api.call(
       '/api/v1/checks.run',
       { cwd: reqCwd, lang: locale, force: true },
       { epoch, workspaceScoped: true, domain: 'checks-run', abortPreviousInDomain: true },
     )
-
     if (!mountedRef.current || reqCwd !== activeCwdRef.current || seq !== checksSeqRef.current) return
+    runningChecksRef.current = false
     setChecksRunning(false)
+    setRecheckingStepId(null)
     if (isStaleOrAborted(res)) return
     if (!res.ok) {
       setChecksError(res.error.message)
-      flashToast(
-        trSafe(tr, locale, 'env.failFull', '环境检查失败：{err}', 'Environment check failed: {err}', {
-          err: res.error.message,
-        }),
-      )
+      const failMsg = targetStep
+        ? (locale === 'zh' ? `「${targetStep.title}」重检失败：${res.error.message}` : `Re-check failed for "${targetStep.title}": ${res.error.message}`)
+        : trSafe(tr, locale, 'env.failFull', '环境检查失败：{err}', 'Environment check failed: {err}', { err: res.error.message })
+      setChecksFeedback({ tone: 'fail', text: failMsg })
+      flashToast(failMsg)
       return
     }
-
     store.applyChecks(reqCwd, res.data)
-    if (res.data.total > 0 && res.data.passed >= res.data.total) {
-      flashToast(trSafe(tr, locale, 'env.chainDone', '✓ 链条已全部通过', '✓ All checks passed'))
-    } else {
-      flashToast(trSafe(tr, locale, 'env.partial', '部分就绪', 'Partial'))
-    }
-  }, [activeCwd, api, checksRunning, flashToast, locale, store, tr])
+    const outcome = buildChecksRunFeedback({ data: res.data, targetStep, locale, tr })
+    setChecksFeedback(outcome.feedback)
+    flashToast(outcome.toast)
+  }, [activeCwd, api, flashToast, locale, store, tr])
 
   const detectData = detectState.cwd === activeCwd ? detectState.data : null
   const activeBackendId = detectData?.backendId ?? bucket?.backendId ?? null
-  const candidates = React.useMemo(
-    () => buildCandidateViews(detectData, activeBackendId, locale),
-    [activeBackendId, detectData, locale],
-  )
-
+  const candidates = React.useMemo(() => buildCandidateViews(detectData, activeBackendId, locale), [activeBackendId, detectData, locale])
   const checksSummary = bucket?.checks ?? null
-  const steps = React.useMemo(
-    () => normalizeCheckItems(checksSummary?.items ?? [], tr),
-    [checksSummary?.items, tr],
-  )
+  const steps = React.useMemo(() => normalizeCheckItems(checksSummary?.items ?? [], tr), [checksSummary?.items, tr])
   const passed = checksSummary?.passed ?? 0
   const total = checksSummary?.total ?? steps.length
+  const guideSteps = React.useMemo(() => buildOnboardingGuideSteps({ activeBackendId, candidates, steps, locale }), [activeBackendId, candidates, locale, steps])
 
-  const handleAssistFix = React.useCallback(async (): Promise<void> => {
-    if (!activeCwd || assisting) return
-    setAssisting(true)
+  const deliverWithLock = React.useCallback(async (target: string, promptText: string, label: string): Promise<void> => {
+    if (!activeCwd || assistingRef.current) return
+    assistingRef.current = true
+    setFixingTarget(target)
     try {
-      const promptText = buildRepairPrompt({
-        cwd: activeCwd,
-        backendId: activeBackendId,
-        steps,
-        passed,
-        total,
-        locale,
-        tr,
-        renderPrompt,
-      })
-      await deliverPrompt(promptText, {
-        cwd: activeCwd,
-        label: trSafe(tr, locale, 'panel.tabChecks', '环境检查', 'Checks'),
-      })
+      await deliverPrompt(promptText, { cwd: activeCwd, label })
     } finally {
-      if (mountedRef.current) setAssisting(false)
+      assistingRef.current = false
+      if (mountedRef.current) setFixingTarget(null)
     }
-  }, [activeBackendId, activeCwd, assisting, deliverPrompt, locale, passed, renderPrompt, steps, total, tr])
+  }, [activeCwd, deliverPrompt])
 
-  const handleCopyStep = React.useCallback(
-    async (step: CheckStepView): Promise<void> => {
-      const diagText = formatStepDiagnosticText({
-        cwd: activeCwd,
-        backendId: activeBackendId,
-        step,
-        locale,
-      })
-      let copied = false
-      if (host.copyText) {
-        copied = await host.copyText(diagText)
-      } else if (
-        typeof navigator !== 'undefined'
-        && navigator.clipboard
-        && typeof navigator.clipboard.writeText === 'function'
-      ) {
-        try {
-          await navigator.clipboard.writeText(diagText)
-          copied = true
-        } catch {
-          copied = false
-        }
-      }
-      flashToast(
-        copied
-          ? trSafe(tr, locale, 'env.stepCopied', '已复制该项诊断信息', 'Step diagnostic copied')
-          : trSafe(tr, locale, 'env.stepCopyFail', '复制失败，请检查剪贴板权限', 'Copy failed — check clipboard permissions'),
-      )
-    },
-    [activeBackendId, activeCwd, flashToast, host, locale, tr],
-  )
+  const copyWithLock = React.useCallback(async (step: CheckStepView, kind: 'diag' | 'raw', text: string): Promise<void> => {
+    const busyKey = `${kind}:${step.id}`
+    if (copyingKeyRef.current === busyKey) return
+    copyingKeyRef.current = busyKey
+    setCopyBusyKey(busyKey)
+    let copied = false
+    try {
+      copied = await copyTextSafely(host.copyText, text)
+    } finally {
+      if (copyingKeyRef.current === busyKey) copyingKeyRef.current = null
+      if (mountedRef.current) setCopyBusyKey(null)
+    }
+    if (!mountedRef.current) return
+    setCopyFeedback({ stepId: step.id, kind, ok: copied })
+    flashToast(
+      copied
+        ? (kind === 'raw' ? (locale === 'zh' ? '已复制错误原文' : 'Error details copied') : trSafe(tr, locale, 'env.stepCopied', '已复制该项诊断信息', 'Step diagnostic copied'))
+        : trSafe(tr, locale, 'env.stepCopyFail', '复制失败，请检查剪贴板权限', 'Copy failed — check clipboard permissions'),
+    )
+  }, [flashToast, host, locale, tr])
 
-  const handleAssistStepFix = React.useCallback(
-    async (step: CheckStepView): Promise<void> => {
-      if (!activeCwd || assisting) return
-      setAssisting(true)
-      try {
-        const promptText = buildSingleStepRepairPrompt({
-          cwd: activeCwd,
-          backendId: activeBackendId,
-          step,
-          locale,
-          tr,
-          renderPrompt,
-        })
-        await deliverPrompt(promptText, {
-          cwd: activeCwd,
-          label: `${trSafe(tr, locale, 'panel.tabChecks', '环境检查', 'Checks')} · ${step.title}`,
-        })
-      } finally {
-        if (mountedRef.current) setAssisting(false)
-      }
-    },
-    [activeBackendId, activeCwd, assisting, deliverPrompt, locale, renderPrompt, tr],
-  )
+  const handleAssistFix = React.useCallback(() => {
+    const promptText = buildRepairPrompt({ cwd: activeCwd, backendId: activeBackendId, steps, passed, total, locale, tr, renderPrompt })
+    void deliverWithLock('all', promptText, trSafe(tr, locale, 'panel.tabChecks', '环境检查', 'Checks'))
+  }, [activeBackendId, activeCwd, deliverWithLock, locale, passed, renderPrompt, steps, total, tr])
+
+  const handleAssistStepFix = React.useCallback((step: CheckStepView) => {
+    const promptText = buildSingleStepRepairPrompt({ cwd: activeCwd, backendId: activeBackendId, step, locale, tr, renderPrompt })
+    void deliverWithLock(step.id, promptText, `${trSafe(tr, locale, 'panel.tabChecks', '环境检查', 'Checks')} · ${step.title}`)
+  }, [activeBackendId, activeCwd, deliverWithLock, locale, renderPrompt, tr])
 
   return (
     <section className="ms-checks-tab" data-feature-tab="checks">
       <BackendSelectorSection
-        locale={locale}
-        tr={tr}
-        activeBackendId={activeBackendId}
-        detectSource={detectData?.source ?? null}
-        candidates={candidates}
-        detecting={detectLoading}
-        switchingBackendId={switchingBackendId}
-        detectError={detectError}
-        onRedetect={() => void loadDetect(true)}
-        onSelectBackend={(id) => void handleSelectBackend(id)}
+        locale={locale} tr={tr} activeBackendId={activeBackendId} detectSource={detectData?.source ?? null}
+        candidates={candidates} guideSteps={guideSteps} detecting={detectLoading} switchingBackendId={switchingBackendId}
+        feedback={backendFeedback} detectError={detectError}
+        onRedetect={() => void loadDetect(true)} onSelectBackend={(id) => void handleSelectBackend(id)}
       />
-
       <CheckChainSection
-        locale={locale}
-        tr={tr}
-        activeBackendId={activeBackendId}
-        steps={steps}
-        passed={passed}
-        total={total}
-        loading={checksLoading}
-        running={checksRunning}
-        assisting={assisting}
-        error={checksError}
-        onRecheck={() => void handleRecheck()}
-        onAssistFix={() => void handleAssistFix()}
-        onCopyStep={(step) => void handleCopyStep(step)}
-        onAssistStepFix={(step) => void handleAssistStepFix(step)}
+        locale={locale} tr={tr} activeBackendId={activeBackendId} steps={steps} passed={passed} total={total}
+        loading={checksLoading} running={checksRunning} recheckingStepId={recheckingStepId}
+        assisting={fixingTarget !== null} fixingTarget={fixingTarget} copyBusyKey={copyBusyKey}
+        copyFeedback={copyFeedback} feedback={checksFeedback} error={checksError}
+        onRecheck={() => void runChecksWithFeedback(null)} onRecheckStep={(step) => void runChecksWithFeedback(step)}
+        onAssistFix={handleAssistFix}
+        onCopyStep={(step) => void copyWithLock(step, 'diag', formatStepDiagnosticText({ cwd: activeCwd, backendId: activeBackendId, step, locale }))}
+        onCopyRawError={(step, safeRawText) => void copyWithLock(step, 'raw', safeRawText)}
+        onAssistStepFix={handleAssistStepFix}
       />
     </section>
   )
