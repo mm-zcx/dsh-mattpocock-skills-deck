@@ -681,6 +681,7 @@ export function MapV2Feature({
                 model={adapted.model}
                 locale={locale}
                 tr={tr}
+                drawerOpen={Boolean(activeDetail)}
               />
             </>
           )

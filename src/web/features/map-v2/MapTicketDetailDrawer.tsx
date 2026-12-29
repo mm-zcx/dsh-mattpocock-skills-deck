@@ -239,6 +239,8 @@ export function MapTicketDetailDrawer({
   const loadDetail = React.useCallback(async () => {
     setLoading(true)
     setErrorMsg('')
+    setLabelError('')
+    setCommentError('')
     const epoch = api.getSwitchEpoch()
     const res = await api.call(
       '/api/v1/tickets.detail',
@@ -298,7 +300,8 @@ export function MapTicketDetailDrawer({
     setPatching(true)
     setPendingPatchKind(kind)
     setErrorMsg('')
-    if (kind === 'label') setLabelError('')
+    setLabelError('')
+    setCommentError('')
     const epoch = api.getSwitchEpoch()
     try {
       const res = await api.call(
@@ -309,8 +312,9 @@ export function MapTicketDetailDrawer({
       if (!mountedRef.current || epoch !== api.getSwitchEpoch() || isStaleOrAbortedResult(res)) return false
       if (!res.ok) {
         const msg = resolveDrawerErrorMessage(res.error.message, kind, locale)
-        setErrorMsg(msg)
+        // 标签失败仅渲染就近错误提示，其余变更仅渲染顶部错误条，避免同一失败出现双份 role="alert"。
         if (kind === 'label') setLabelError(msg)
+        else setErrorMsg(msg)
         flashToast(msg)
         return false
       }
@@ -325,8 +329,8 @@ export function MapTicketDetailDrawer({
     } catch (err) {
       if (!mountedRef.current || epoch !== api.getSwitchEpoch()) return false
       const msg = resolveDrawerErrorMessage(err instanceof Error ? err.message : '', kind, locale)
-      setErrorMsg(msg)
       if (kind === 'label') setLabelError(msg)
+      else setErrorMsg(msg)
       flashToast(msg)
       return false
     } finally {
@@ -383,6 +387,7 @@ export function MapTicketDetailDrawer({
     if (!clean || !submitGuardRef.current.tryEnter('comment')) return
     setSubmitting(true)
     setErrorMsg('')
+    setLabelError('')
     setCommentError('')
     const epoch = api.getSwitchEpoch()
     try {
@@ -394,7 +399,7 @@ export function MapTicketDetailDrawer({
       if (!mountedRef.current || epoch !== api.getSwitchEpoch() || isStaleOrAbortedResult(res)) return
       if (!res.ok) {
         const msg = resolveDrawerErrorMessage(res.error.message, 'comment', locale)
-        setErrorMsg(msg)
+        // 评论失败仅渲染评论区就近错误提示，避免与顶部 errorMsg 重复播报。
         setCommentError(msg)
         flashToast(msg)
         return
@@ -412,7 +417,6 @@ export function MapTicketDetailDrawer({
     } catch (err) {
       if (!mountedRef.current || epoch !== api.getSwitchEpoch()) return
       const msg = resolveDrawerErrorMessage(err instanceof Error ? err.message : '', 'comment', locale)
-      setErrorMsg(msg)
       setCommentError(msg)
       flashToast(msg)
     } finally {
@@ -574,7 +578,7 @@ export function MapTicketDetailDrawer({
                     <button
                       type="button"
                       className="ms-chip-remove-btn"
-                      aria-label={tr('list.filterRemoveAria', { name: lbl.name })}
+                      aria-label={tr('detail.labelRemoveAria', { name: lbl.name })}
                       data-testid={`map-v2-detail-remove-label-${lbl.name}`}
                       disabled={patching}
                       onClick={() => void applyPatch(

@@ -37,6 +37,37 @@ function formatBadgeText(profile: MapProfile): string {
     : `#${String(profile.badgeKey)}`
 }
 
+export interface StageBarSegments {
+  readonly doneCount: number
+  readonly blockedCount: number
+  readonly openCount: number
+  readonly donePct: number
+  readonly blockedPct: number
+  readonly openPct: number
+}
+
+/** 计算分段语义阶段进度条的「已完成 / 受阻 / 进行中」计数与宽度百分比。 */
+export function computeStageBarSegments(
+  counts: Pick<TicketBoardCounts, 'total' | 'closed' | 'blocked' | 'doing' | 'ready'>,
+): StageBarSegments {
+  const doneCount = Math.max(0, counts.closed)
+  const blockedCount = Math.max(0, counts.blocked)
+  const openCount = Math.max(0, counts.doing + counts.ready)
+  const sum = doneCount + blockedCount + openCount
+  const denom = Math.max(counts.total, sum)
+  if (denom <= 0) {
+    return { doneCount: 0, blockedCount: 0, openCount: 0, donePct: 0, blockedPct: 0, openPct: 0 }
+  }
+  const donePct = doneCount > 0 ? Math.round((doneCount / denom) * 10000) / 100 : 0
+  const blockedPct = blockedCount > 0 ? Math.round((blockedCount / denom) * 10000) / 100 : 0
+  const openPct = openCount > 0
+    ? (sum === denom
+        ? Math.max(0, Math.round((100 - donePct - blockedPct) * 100) / 100)
+        : Math.round((openCount / denom) * 10000) / 100)
+    : 0
+  return { doneCount, blockedCount, openCount, donePct, blockedPct, openPct }
+}
+
 export function MapProfileHeader({
   profile,
   counts,
@@ -67,6 +98,16 @@ export function MapProfileHeader({
 
   const showRetry = Boolean(feedErrorMessage || feed.state === 'failed' || feedPartial)
   const hasFeedAlert = Boolean(liveSyncing || feedErrorMessage || feed.state === 'failed' || feedPartial || feed.capped)
+  const stageSegs = computeStageBarSegments(counts)
+  const segDoneLabel = locale === 'zh'
+    ? `已完成 ${stageSegs.doneCount} (${stageSegs.donePct}%)`
+    : `Done ${stageSegs.doneCount} (${stageSegs.donePct}%)`
+  const segBlockedLabel = locale === 'zh'
+    ? `受阻 ${stageSegs.blockedCount} (${stageSegs.blockedPct}%)`
+    : `Blocked ${stageSegs.blockedCount} (${stageSegs.blockedPct}%)`
+  const segOpenLabel = locale === 'zh'
+    ? `进行中 ${stageSegs.openCount} (${stageSegs.openPct}%)`
+    : `In progress ${stageSegs.openCount} (${stageSegs.openPct}%)`
 
   return (
     <section
@@ -199,6 +240,44 @@ export function MapProfileHeader({
           )}
           <span className="ms-pixel-num ms-map-progress-percent" data-testid="map-v2-progress-percent">
             {`${profile.progressPercent}%`}
+          </span>
+        </div>
+
+        <div
+          className="ms-stage-bar"
+          data-testid="map-v2-stage-bar"
+          role="group"
+          aria-label={tr('map.stageProgressAria')}
+        >
+          <span
+            className="ms-stage-seg ms-stage-seg--done"
+            data-testid="map-v2-stage-seg-done"
+            data-count={String(stageSegs.doneCount)}
+            style={{ width: `${stageSegs.donePct}%` }}
+            title={stageSegs.doneCount > 0 ? segDoneLabel : undefined}
+            aria-hidden={stageSegs.doneCount === 0 ? 'true' : undefined}
+          >
+            {stageSegs.doneCount > 0 && <span className="ms-sr-only">{segDoneLabel}</span>}
+          </span>
+          <span
+            className="ms-stage-seg ms-stage-seg--blocked"
+            data-testid="map-v2-stage-seg-blocked"
+            data-count={String(stageSegs.blockedCount)}
+            style={{ width: `${stageSegs.blockedPct}%` }}
+            title={stageSegs.blockedCount > 0 ? segBlockedLabel : undefined}
+            aria-hidden={stageSegs.blockedCount === 0 ? 'true' : undefined}
+          >
+            {stageSegs.blockedCount > 0 && <span className="ms-sr-only">{segBlockedLabel}</span>}
+          </span>
+          <span
+            className="ms-stage-seg ms-stage-seg--open"
+            data-testid="map-v2-stage-seg-open"
+            data-count={String(stageSegs.openCount)}
+            style={{ width: `${stageSegs.openPct}%` }}
+            title={stageSegs.openCount > 0 ? segOpenLabel : undefined}
+            aria-hidden={stageSegs.openCount === 0 ? 'true' : undefined}
+          >
+            {stageSegs.openCount > 0 && <span className="ms-sr-only">{segOpenLabel}</span>}
           </span>
         </div>
 
