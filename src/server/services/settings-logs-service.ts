@@ -32,6 +32,7 @@ import {
   sanitizeExportPayload,
   sanitizeLogBatchEntries,
 } from './log-export-guard.js'
+import { readTodayLogHealthSummary } from './log-summary-helper.js'
 import {
   assertPathInsideRoot,
   isPlainObject,
@@ -47,6 +48,8 @@ export interface SettingsLogsServiceOptions {
   maxExportBytes?: number
   /** 可选覆盖单份日志读取字节上限（供自动化测试验证大文件截断防 OOM 边界）。 */
   maxSingleFileBytes?: number
+  /** 可选覆盖当日日志摘要尾部读取字节上限（供自动化测试验证有界截断边界）。 */
+  maxSummaryBytes?: number
 }
 
 export interface SettingsLogsService {
@@ -63,13 +66,7 @@ export interface SettingsLogsService {
   logsBatch(req: LogsBatchRequest): Promise<ApiResult<LogsBatchData>>
 }
 
-const DEFAULT_SETTINGS_DOC: Record<string, unknown> = {
-  version: 1,
-  ui: {},
-  workspaces: {},
-  debug: { enabled: false },
-  templates: {},
-}
+const DEFAULT_SETTINGS_DOC: Record<string, unknown> = { version: 1, ui: {}, workspaces: {}, debug: { enabled: false }, templates: {} }
 
 export function createSettingsLogsService(
   assembly: SidecarAssembly,
@@ -92,13 +89,8 @@ export function createSettingsLogsService(
           error?: { kind?: string }
         } | null
 
-        if (res && res.ok === true && isPlainObject(res.value)) {
-          return apiOk({ settings: { ...res.value } })
-        }
-
-        if (res && res.error?.kind === 'absent') {
-          return apiOk({ settings: { ...DEFAULT_SETTINGS_DOC } })
-        }
+        if (res && res.ok === true && isPlainObject(res.value)) return apiOk({ settings: { ...res.value } })
+        if (res && res.error?.kind === 'absent') return apiOk({ settings: { ...DEFAULT_SETTINGS_DOC } })
 
         return mapHostErrorToApiErr(res, '读取本机设置失败')
       } catch (err) {
@@ -138,15 +130,9 @@ export function createSettingsLogsService(
     },
 
     async setPrefs(req: PrefsSetRequest): Promise<ApiResult<PrefsGetData>> {
-      if (!isPlainObject(req)) {
-        return apiErr('invalid_input', '请求体必须是 JSON 对象')
-      }
-      if (typeof req.key !== 'string' || req.key.trim().length === 0 || req.key.length > 256) {
-        return apiErr('invalid_input', 'prefs.key 必须是非空且不超过 256 字符的字符串')
-      }
-      if (typeof req.value !== 'string') {
-        return apiErr('invalid_input', 'prefs.value 必须是字符串')
-      }
+      if (!isPlainObject(req)) return apiErr('invalid_input', '请求体必须是 JSON 对象')
+      if (typeof req.key !== 'string' || req.key.trim().length === 0 || req.key.length > 256) return apiErr('invalid_input', 'prefs.key 必须是非空且不超过 256 字符的字符串')
+      if (typeof req.value !== 'string') return apiErr('invalid_input', 'prefs.value 必须是字符串')
 
       try {
         const prefs = await prefsStore.set(req.key.trim(), req.value)
@@ -192,12 +178,11 @@ export function createSettingsLogsService(
           // 维持 isEnabled('debug') 判定
         }
 
-        return apiOk({
-          enabled,
-          level: enabled ? 'debug' : 'info',
-          logDir,
-          fileCount,
-        })
+        const logSummary = await readTodayLogHealthSummary(
+          assembly.ports.env.cacheDir,
+          options.maxSummaryBytes !== undefined ? { maxBytes: options.maxSummaryBytes } : {},
+        )
+        return apiOk({ enabled, level: enabled ? 'debug' : 'info', logDir, fileCount, ...(logSummary ? { logSummary } : {}) })
       } catch (err) {
         return safeUnexpectedError(err, '读取诊断日志状态失败')
       }

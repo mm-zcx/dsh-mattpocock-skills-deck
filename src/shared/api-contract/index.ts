@@ -669,11 +669,27 @@ export interface PrefsRemoveRequest {
   key: string
 }
 
+/** 当日诊断日志的有界脱敏健康摘要（仅含计数、白名单清洗后的高频事件名与告警/错误时间戳）。 */
+export interface LogHealthSummary {
+  date: string
+  totalLines: number
+  counts: {
+    info: number
+    warn: number
+    error: number
+  }
+  topEvents: Array<{ event: string; count: number }>
+  latestWarnTs?: number
+  latestErrorTs?: number
+  truncated?: boolean
+}
+
 export interface LogsStatusData {
   enabled: boolean
   level: string
   logDir: string
   fileCount: number
+  logSummary?: LogHealthSummary
 }
 
 export interface LogsExportRequest {

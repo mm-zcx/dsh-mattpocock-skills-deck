@@ -13,6 +13,7 @@ import * as React from 'react'
 
 import type {
   ChecksData,
+  ChecksSnapshotStats,
   LabelColorEntry,
   NotificationsListData,
   SnapshotChangesData,
@@ -38,7 +39,21 @@ export type AppTabId = 'board' | 'map-v2' | 'skills' | 'checks' | 'settings'
 export type TicketFilterState = 'open' | 'closed' | 'all'
 export type QuickFilterKind = 'all' | 'ready' | 'bug' | 'triage'
 export type ThemeMode = 'light' | 'dark'
-export type WorkspaceChecksState = WorkspaceChecksSummary
+export interface WorkspaceChecksState extends WorkspaceChecksSummary {
+  readonly snapshotStats?: ChecksSnapshotStats
+}
+
+function isValidSnapshotStats(value: unknown): value is ChecksSnapshotStats {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const s = value as ChecksSnapshotStats
+  return (
+    (typeof s.bytes === 'number' && Number.isFinite(s.bytes))
+    || (typeof s.issueRows === 'number' && Number.isFinite(s.issueRows))
+    || s.mode === 'writable'
+    || s.mode === 'readonly'
+    || (typeof s.storageKind === 'string' && s.storageKind.trim().length > 0)
+  )
+}
 
 export interface WorkspaceNotificationsState {
   readonly items: Array<Record<string, unknown>>
@@ -296,11 +311,22 @@ export function createClientStore(options: WebClientStoreOptions = {}): WebClien
       return { needsFullRead: false }
     },
     applyChecks(rawCwd, data) {
-      updateBucket(data.cwd || rawCwd, (prev) => ({
-        ...prev,
-        backendId: data.backendId ?? prev.backendId,
-        checks: { items: Array.isArray(data.items) ? data.items : [], passed: Number(data.passed || 0), total: Number(data.total || 0) },
-      }))
+      // 同工作区若新回包未带 snapshotStats，保留既有有效读数，避免切页签或降级回包清空；不同 cwd 由 bucket 键天然隔离。
+      updateBucket(data.cwd || rawCwd, (prev) => {
+        const nextStats = isValidSnapshotStats(data.snapshotStats)
+          ? { ...data.snapshotStats }
+          : prev.checks?.snapshotStats
+        return {
+          ...prev,
+          backendId: data.backendId ?? prev.backendId,
+          checks: {
+            items: Array.isArray(data.items) ? data.items : [],
+            passed: Number(data.passed || 0),
+            total: Number(data.total || 0),
+            ...(nextStats ? { snapshotStats: nextStats } : {}),
+          },
+        }
+      })
     },
     applyNotifications(rawCwd, data) {
       updateBucket(rawCwd, (prev) => ({

@@ -87,8 +87,11 @@ export function createSyncController(options: SyncControllerOptions): SyncContro
   let watcher: VisibilityWatchHandle | null = null
   let latestHostUris: string[] = []
   let pollInFlight = false
+  let pollEpochInFlight = 0
   let refreshInFlight = false
   let refreshEpochInFlight = 0
+  let readFullSeq = 0
+  let hostResolveSeq = 0
   let prefWriteQueue: Promise<unknown> = Promise.resolve()
   const pendingPrefs: Record<string, string> = {}
 
@@ -122,6 +125,7 @@ export function createSyncController(options: SyncControllerOptions): SyncContro
 
   const readFullWorkspace = async (cwd: string, epoch: number): Promise<void> => {
     if (!cwd || stopped || epoch !== api.getSwitchEpoch()) return
+    const seq = ++readFullSeq
     store.setWorkspaceSyncState(cwd, 'loading')
     const locale = store.getState().view.prefs.locale
     const [snapRes, checksRes, colorsRes] = await Promise.all([
@@ -129,11 +133,12 @@ export function createSyncController(options: SyncControllerOptions): SyncContro
       api.call('/api/v1/checks.list', { cwd, lang: locale }, { epoch, workspaceScoped: true, domain: 'checks', abortPreviousInDomain: true }),
       api.call('/api/v1/workspace.labelColors.list', { cwd }, { epoch, workspaceScoped: true, domain: 'label-colors', abortPreviousInDomain: true }),
     ])
-    if (stopped || epoch !== api.getSwitchEpoch()) return
+    // 同时核对切仓代次与读序号，防止同代次重连并发读时旧快照覆写新读数。
+    if (stopped || epoch !== api.getSwitchEpoch() || seq !== readFullSeq) return
 
-    if (snapRes.ok) {
+    if (snapRes.ok && !isStaleOrAbortedResult(snapRes)) {
       store.applySnapshotRead(cwd, snapRes.data, { degraded: Boolean(snapRes.meta?.degraded) })
-    } else if (!isStaleOrAbortedResult(snapRes)) {
+    } else if (!snapRes.ok && !isStaleOrAbortedResult(snapRes)) {
       store.setWorkspaceSyncState(cwd, 'degraded', snapRes.error.message)
     }
     if (checksRes.ok && !isStaleOrAbortedResult(checksRes)) store.applyChecks(cwd, checksRes.data)
@@ -160,10 +165,12 @@ export function createSyncController(options: SyncControllerOptions): SyncContro
   }
 
   const pollOnce = async (): Promise<void> => {
-    if (stopped || !isFocusedOnActiveProject() || pollInFlight) return
+    if (stopped || !isFocusedOnActiveProject()) return
     const activeCwd = store.getState().view.activeCwd
     if (!activeCwd) return
     const epoch = api.getSwitchEpoch()
+    // 按切仓代次判重，避免旧工作区慢轮询卡住新工作区的首轮增量同步。
+    if (pollInFlight && pollEpochInFlight === epoch) return
     const bucket = store.getWorkspaceBucket(activeCwd)
     if (!bucket || bucket.snapshot === null) {
       await readFullWorkspace(activeCwd, epoch)
@@ -171,6 +178,7 @@ export function createSyncController(options: SyncControllerOptions): SyncContro
     }
 
     pollInFlight = true
+    pollEpochInFlight = epoch
     try {
       const res = await api.snapshotChanges(
         { cwd: activeCwd, sinceRev: bucket.rev, ...(bucket.etag ? { etag: bucket.etag } : {}) },
@@ -186,7 +194,7 @@ export function createSyncController(options: SyncControllerOptions): SyncContro
         await readFullWorkspace(activeCwd, epoch)
       }
     } finally {
-      pollInFlight = false
+      if (pollEpochInFlight === epoch) pollInFlight = false
     }
   }
 
@@ -220,6 +228,8 @@ export function createSyncController(options: SyncControllerOptions): SyncContro
 
   const resolveHostWorkspaces = async (rawUris: string[], adoptIfFollow: boolean): Promise<void> => {
     if (stopped) return
+    const reqSeq = ++hostResolveSeq
+    const startEpoch = api.getSwitchEpoch()
     latestHostUris = [...rawUris]
     const convId = host.getConversationId()
     const listRes = await api.call(
@@ -227,7 +237,8 @@ export function createSyncController(options: SyncControllerOptions): SyncContro
       { ...(convId ? { conversationId: convId } : {}), ...(rawUris.length > 0 ? { workspaceUris: rawUris } : {}) },
       { workspaceScoped: false, domain: 'workspace-list', abortPreviousInDomain: true },
     )
-    if (stopped || !listRes.ok) return
+    // 丢弃过期宿主列表回包，避免快速切仓或并发列表响应覆写新工作区坐标。
+    if (stopped || reqSeq !== hostResolveSeq || !listRes.ok || isStaleOrAbortedResult(listRes)) return
 
     const prevFocusedOnActive = isFocusedOnActiveProject()
     const hostResolved = listRes.data.resolvedCwd || ''
@@ -235,7 +246,7 @@ export function createSyncController(options: SyncControllerOptions): SyncContro
 
     const view = store.getState().view
     let switched = false
-    if (hostResolved && ((adoptIfFollow && view.mode === 'follow') || !view.activeCwd)) {
+    if (startEpoch === api.getSwitchEpoch() && hostResolved && ((adoptIfFollow && view.mode === 'follow') || !view.activeCwd)) {
       const same = view.activeCwd && canonicalizeWorkspaceCwd(view.activeCwd) === canonicalizeWorkspaceCwd(hostResolved)
       if (!same) {
         switched = true
@@ -291,9 +302,10 @@ export function createSyncController(options: SyncControllerOptions): SyncContro
       })
 
       const prefsRes = await api.call('/api/v1/prefs.get', undefined, { workspaceScoped: false, domain: 'prefs' })
-      if (prefsRes.ok && !stopped) store.applyPrefsEntries(prefsRes.data.prefs)
+      if (prefsRes.ok && !stopped) store.applyPrefsEntries({ ...prefsRes.data.prefs, ...pendingPrefs })
 
       const initialPaths = await host.initWorkspaces()
+      if (stopped) return
       await resolveHostWorkspaces(initialPaths.length > 0 ? initialPaths : latestHostUris, true)
 
       if (!stopped) {
@@ -317,7 +329,9 @@ export function createSyncController(options: SyncControllerOptions): SyncContro
     setContainerElement: (el) => { watcher?.setElement(el) },
     switchWorkspace,
     async syncToHostWorkspace() {
+      const startEpoch = api.getSwitchEpoch()
       await resolveHostWorkspaces(latestHostUris, true)
+      if (stopped || startEpoch !== api.getSwitchEpoch()) return
       const hostCwd = store.getState().view.hostCwd
       if (hostCwd) await switchWorkspace(hostCwd, 'follow')
     },
@@ -327,6 +341,7 @@ export function createSyncController(options: SyncControllerOptions): SyncContro
       if (!targetCwd || stopped) return
       const epoch = api.getSwitchEpoch()
       await api.call('/api/v1/snapshot.refresh', { cwd: targetCwd, reason: 'write', force: true }, { epoch, workspaceScoped: true, domain: 'snapshot-refresh', abortPreviousInDomain: true })
+      if (stopped || epoch !== api.getSwitchEpoch()) return
       await readFullWorkspace(targetCwd, epoch)
     },
     pollOnce,
