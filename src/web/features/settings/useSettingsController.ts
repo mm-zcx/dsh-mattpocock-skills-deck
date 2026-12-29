@@ -240,7 +240,8 @@ export function useSettingsController({
       const mismatchMsg = isZh
         ? `已按宿主实际状态对齐：当前详细诊断日志为「${effective ? '开' : '关'}」。`
         : `Aligned with host state: detailed logs are currently ${effective ? 'ON' : 'OFF'}.`
-      setLogsError(mismatchMsg)
+      // 状态对齐属于非阻断警告，仅写入 logsFeedback 播报，避免与 logsError 重复渲染双横幅。
+      setLogsError(null)
       setLogsFeedback({ tone: 'warning', message: mismatchMsg })
       flashToast(mismatchMsg)
       void loadLogsStatus({ preserveError: true })

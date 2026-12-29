@@ -944,6 +944,7 @@ describe('R07 配置、提示词模板与诊断日志页签优化验收', () => 
     })
     assert.equal(h.rootEl.querySelector('[data-testid="logs-switch-btn"]')?.getAttribute('aria-checked'), 'false')
     assert.ok(h.rootEl.querySelector('[data-testid="logs-error"]')?.textContent.includes('权限不足'))
+    assert.equal(h.rootEl.querySelector('[data-testid="logs-feedback"]')?.textContent, '', '错误横幅与 feedback 同文时不得重复渲染与播报')
 
     // 2. 调试开关：宿主返回 data.ok=false 时回滚且错误不被后续状态刷新抹掉
     h.setHandler('/api/v1/logs.switch.set', async () => ({ ok: true, data: { ok: false, enabled: true } }))
@@ -953,8 +954,9 @@ describe('R07 配置、提示词模板与诊断日志页签优化验收', () => 
     })
     assert.equal(h.rootEl.querySelector('[data-testid="logs-switch-btn"]')?.getAttribute('aria-checked'), 'false')
     assert.ok(h.rootEl.querySelector('[data-testid="logs-error"]')?.textContent.includes('宿主未接受'), '宿主拒收原因应持续可见')
+    assert.equal(h.rootEl.querySelector('[data-testid="logs-feedback"]')?.textContent, '', '宿主拒收错误不得在 feedback 中重复渲染')
 
-    // 3. 调试开关：宿主实际状态与请求不一致时按宿主返回值对齐并提示
+    // 3. 调试开关：宿主实际状态与请求不一致时按宿主返回值对齐并提示（仅展示一处 warning 横幅）
     h.setLogsStatusValue({ enabled: false, level: 'info', logDir: '/cache/logs', fileCount: 2 })
     h.setHandler('/api/v1/logs.switch.set', async () => ({ ok: true, data: { ok: true, enabled: false } }))
     await React.act(async () => {
@@ -962,6 +964,7 @@ describe('R07 配置、提示词模板与诊断日志页签优化验收', () => 
       await flush(10)
     })
     assert.equal(h.rootEl.querySelector('[data-testid="logs-switch-btn"]')?.getAttribute('aria-checked'), 'false')
+    assert.equal(h.rootEl.querySelector('[data-testid="logs-error"]'), null, '状态对齐仅展示 warning feedback，不叠加 error 横幅')
     assert.ok(h.rootEl.querySelector('[data-testid="logs-feedback"]')?.textContent.includes('已按宿主实际状态对齐'))
     h.clearHandler('/api/v1/logs.switch.set')
 

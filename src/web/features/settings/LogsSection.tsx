@@ -65,6 +65,8 @@ export function LogsSection({
   const restoreFocusRef = React.useRef(false)
   const isBusy = busyAction !== null
   const enabled = Boolean(status?.enabled)
+  // 当 error 与 feedback 文案相同时仅展示一处 role="alert" 横幅，避免视觉重复与读屏双重播报。
+  const showFeedback = Boolean(feedback && (!error || feedback.message !== error))
 
   React.useEffect(() => {
     if (confirmingClear) {
@@ -129,12 +131,12 @@ export function LogsSection({
       )}
 
       <div
-        className={feedback ? `ms-settings-feedback is-${feedback.tone}` : 'ms-sr-only'}
+        className={showFeedback && feedback ? `ms-settings-feedback is-${feedback.tone}` : 'ms-sr-only'}
         role="status"
         aria-live="polite"
         data-testid="logs-feedback"
       >
-        {feedback?.message ?? ''}
+        {showFeedback && feedback ? feedback.message : ''}
       </div>
 
       <div className="ms-logs-box" data-testid="logs-status-card">
