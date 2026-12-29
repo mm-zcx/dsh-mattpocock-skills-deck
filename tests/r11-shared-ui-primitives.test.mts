@@ -437,6 +437,21 @@ describe('safe-markdown 渲染加固与 XSS 严防', () => {
     assert.equal(html.includes('dangerouslySetInnerHTML'), false)
     assert.equal((html.match(/href="https:\/\/example\.com\/safe"/g) ?? []).length, 1, '伪造占位符不得复制链接')
   })
+
+  it('链接内行内代码/转义字符与图片 alt 不得丢失或泄露内部占位符', () => {
+    const md = [
+      '[`code`](https://example.com) [a\\*b](https://example.com) [a\\]b](https://example.com)',
+      '![alt with `code`](https://example.com/a.png) ![](https://example.com/empty.png)',
+    ].join('\n')
+    const html = renderToStaticMarkup(renderSafeMarkdown({ md }))
+    assert.ok(html.includes('<code class="ms-md-inline-code">code</code></a>'))
+    assert.ok(html.includes('>a*b</a>'))
+    assert.ok(html.includes('>a]b</a>'))
+    assert.ok(html.includes('alt="alt with code"'))
+    assert.ok(html.includes('alt="图片"'))
+    assert.equal(html.includes('\u0002'), false, '渲染结果严禁残留控制占位符')
+    assert.equal(html.includes('A0'), false, '渲染结果严禁残留占位符索引文本 A0')
+  })
 })
 
 describe('CardMoreMenu 原生 details 交互完善', () => {

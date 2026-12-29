@@ -29,6 +29,7 @@ export interface RenderInlineOptions {
   readonly onOpenExternalUrl?: (url: string) => void
   readonly inlineHooks?: SafeMarkdownInlineHooks
   readonly sharedAtoms?: React.ReactNode[]
+  readonly sharedAtomTexts?: string[]
 }
 
 const DANGEROUS_SCHEME_RE = /^(?:javascript|vbscript|data|blob|file|about|filesystem|livescript|mocha)\s*:/i
@@ -191,13 +192,22 @@ export function renderMarkdownInline({
   onOpenExternalUrl,
   inlineHooks,
   sharedAtoms,
+  sharedAtomTexts,
 }: RenderInlineOptions): React.ReactNode[] {
   const h = React.createElement
   const atoms: React.ReactNode[] = sharedAtoms ?? []
-  const mark = (node: React.ReactNode): string => {
+  const atomTexts: string[] = sharedAtomTexts ?? []
+  const mark = (node: React.ReactNode, plainText = ''): string => {
     atoms.push(node)
+    atomTexts.push(plainText)
     return `\u0002A${atoms.length - 1}\u0002`
   }
+
+  const resolvePlainText = (raw: string): string =>
+    raw
+      .replace(/\u0002A(\d+)\u0002/g, (_m, idx: string) => atomTexts[parseInt(idx, 10)] ?? '')
+      .replace(SENTINEL_RE, '')
+      .trim()
 
   const expandAtoms = (nodes: React.ReactNode[]): React.ReactNode[] => {
     const out: React.ReactNode[] = []
@@ -260,20 +270,32 @@ export function renderMarkdownInline({
       const label = src.slice(openBracket + 1, closeBracket)
       if (isImage) {
         const safeImg = sanitizeMarkdownUrl(dest.url, false)
+        const resolvedAlt = resolvePlainText(label) || '图片'
         out += safeImg
-          ? mark(h('img', { key: nextKey(), src: safeImg, alt: label || 'Image', loading: 'lazy', className: 'ms-md-img' }))
+          ? mark(h('img', { key: nextKey(), src: safeImg, alt: resolvedAlt, loading: 'lazy', className: 'ms-md-img' }), resolvedAlt)
           : label
       } else if (inLink) {
         out += label
       } else {
         const safeHref = sanitizeMarkdownUrl(dest.url, true)
         out += safeHref
-          ? mark(buildSafeLinkElement(
-            safeHref,
-            renderMarkdownInline({ text: label, inLink: true, nextKey, onOpenExternalUrl, inlineHooks, sharedAtoms: atoms }),
-            nextKey,
-            onOpenExternalUrl,
-          ))
+          ? mark(
+            buildSafeLinkElement(
+              safeHref,
+              renderMarkdownInline({
+                text: label,
+                inLink: true,
+                nextKey,
+                onOpenExternalUrl,
+                inlineHooks,
+                sharedAtoms: atoms,
+                sharedAtomTexts: atomTexts,
+              }),
+              nextKey,
+              onOpenExternalUrl,
+            ),
+            resolvePlainText(label),
+          )
           : label
       }
       i = dest.endIndex + 1
@@ -281,26 +303,26 @@ export function renderMarkdownInline({
     return out
   }
 
-  // 先清除可能伪造原子占位的控制字符，再按优先级依次提取行内原子。
-  let rest = String(text ?? '').replace(SENTINEL_RE, '')
+  // 仅顶层入口清除输入中的 \u0002 防止伪造占位符；递归渲染链接文案时保留外层合法占位符。
+  let rest = sharedAtoms ? String(text ?? '') : String(text ?? '').replace(SENTINEL_RE, '')
   rest = rest.replace(/`([^`]+)`/g, (_all, code: string) => {
     const custom = inlineHooks?.resolveCodeAtom?.(code, inLink, nextKey) ?? null
-    return mark(custom ?? h('code', { key: nextKey(), className: 'ms-md-inline-code' }, code))
+    return mark(custom ?? h('code', { key: nextKey(), className: 'ms-md-inline-code' }, code), code)
   })
-  rest = rest.replace(/\\([*_`~\[\]()#!>\\|])/g, (_all, ch: string) => mark(ch))
+  rest = rest.replace(/\\([*_`~\[\]()#!>\\|])/g, (_all, ch: string) => mark(ch, ch))
   rest = replaceBracketConstructs(rest)
 
   if (!inLink) {
     // 尖括号自动链接：安全协议渲染外链，危险协议仅保留纯文本。
     rest = rest.replace(/<([A-Za-z][A-Za-z0-9+.-]*:[^<>\s]+)>/g, (_all, rawUrl: string) => {
       const safeHref = sanitizeMarkdownUrl(rawUrl, true)
-      return safeHref ? mark(buildSafeLinkElement(safeHref, safeHref, nextKey, onOpenExternalUrl)) : rawUrl
+      return safeHref ? mark(buildSafeLinkElement(safeHref, safeHref, nextKey, onOpenExternalUrl), safeHref) : rawUrl
     })
     // 裸长 URL 自动成链并启用断词换行，避免窄侧栏横向溢出。
     rest = rest.replace(/https?:\/\/[^\s<>\u0002]+/gi, (rawMatch: string) => {
       const { url, trailing } = trimTrailingUrlPunctuation(rawMatch)
       const safeHref = sanitizeMarkdownUrl(url, true)
-      return safeHref ? `${mark(buildSafeLinkElement(safeHref, safeHref, nextKey, onOpenExternalUrl))}${trailing}` : rawMatch
+      return safeHref ? `${mark(buildSafeLinkElement(safeHref, safeHref, nextKey, onOpenExternalUrl), safeHref)}${trailing}` : rawMatch
     })
     if (inlineHooks?.transformAfterLinks) {
       rest = inlineHooks.transformAfterLinks(rest, mark, nextKey)

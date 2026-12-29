@@ -200,7 +200,8 @@ function sanitizeServerErrorMessage(rawMessage: unknown, httpStatus: number, cod
   // 含中文时仅剔除尾随的裸 HTTP 状态括号与底层连接前缀，保留服务端业务说明。
   return firstPart
     .replace(/[（(]\s*HTTP\s*\d{3}\s*[）)]/gi, '')
-    .replace(/^Sidecar\s*连接暂不可用[:：].*$/i, '暂时无法连接本地服务，正在自动重连')
+    .replace(/Sidecar\s*连接暂不可用[:：].*$/i, '暂时无法连接本地服务，正在自动重连')
+    .replace(/调用\s*Sidecar\s*失败/gi, '本地服务调用失败')
     .trim() || mapCodeFallbackMessage(code, httpStatus)
 }
 
