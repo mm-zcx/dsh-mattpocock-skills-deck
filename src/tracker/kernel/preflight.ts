@@ -126,8 +126,8 @@ export function fail(kind: ErrorKind, message: string, raw: unknown, stage?: Tra
 
 export const PREFLIGHT = Object.freeze({ version: 1 })
 
-/** 预检短时并发合并与成功结果短缓存的默认有效期（10 秒）：足够合并 1 秒内的连续重复探测，又不会长期捂住新登录或网络变化。 */
-export const DEFAULT_PREFLIGHT_COALESCE_TTL_MS = 10_000
+/** 预检短时并发合并与成功结果短缓存的默认有效期（60 秒）：实测连续 `deck_issue_patch` 等操作每笔耗时 20–28 秒，10 秒会在下一笔开始前失效并重复触发三关预检（浪费 6–12 秒）；60 秒既能覆盖连续操作，又不会长期捂住新登录或网络变化。 */
+export const DEFAULT_PREFLIGHT_COALESCE_TTL_MS = 60_000
 /** 内存缓存最大工作区桶数：超过时先剔过期条目，仍超再删最旧项，防止长期驻留进程缓慢涨内存。 */
 const MAX_PREFLIGHT_CACHE_ENTRIES = 64
 
@@ -162,7 +162,7 @@ function bucketFor(scope?: object | null): CoalesceBucket {
 export interface PreflightCoalesceOpts {
   /** 为 true 时跳过短缓存并直接发起新一轮探测（成功后仍刷新短缓存，供后续普通探测复用）。 */
   force?: boolean
-  /** 成功结果的短缓存有效期（毫秒），缺省 10 秒。传 0 或负数表示只做并发合并、不做跨次缓存。 */
+  /** 成功结果的短缓存有效期（毫秒），缺省 60 秒。传 0 或负数表示只做并发合并、不做跨次缓存。 */
   ttlMs?: number
   /** 时钟旁路（毫秒），缺省 Date.now；仅测试或需要统一时钟的调用方传入。 */
   now?: () => number

@@ -26,6 +26,7 @@
 // `glab repo view` 兜底），所以必须经会话问它；不声明这一条，GitLab 的「仓库可达」那一行
 // 就永远没有 refId 可核对，只能显示一句「暂时确认不了」。
 import { preflightCacheKey, runPreflightCoalesced } from '../../../tracker/kernel/preflight.js'
+import { newOpId } from '../../../shared/op-id.js'
 
 type ChainReadError = { kind?: string; message?: string; raw?: string }
 /** 房间 preflight 的入参（RepoHandle 的子集：本文件只给得出目录、仓库 refId 与后端 id）。 */
@@ -302,8 +303,8 @@ export function teaAuthVerdict(pr: ChainEnvProbeReply, zh: boolean): ChainPredic
 }
 
 // ── 一次求值只问一次环境的那只探针（#1444）────────────────────────────────────────
-/** 探针可选设置：这次求值问哪个后端的环境（缺省 github，老调用方的行为不变）；force=true 时跳过短缓存重探。 */
-type ChainEnvProbeOptions = { backendId?: string; force?: boolean }
+/** 探针可选设置：这次求值问哪个后端的环境（缺省 github，老调用方的行为不变）；force=true 时跳过短缓存重探；opId 在会话上下文未带编号时作兜底透传。 */
+type ChainEnvProbeOptions = { backendId?: string; force?: boolean; opId?: string }
 
 /**
  * #1444：一次求值的环境预检探针（登录态、仓库可达、当前登录用户名三件事都收在这里）。
@@ -323,6 +324,15 @@ export function probeChainEnv(deps: ChainEnvProbeDeps, probeCwd: string, opts?: 
   const { getRepoKey, openSession } = deps
   const backend = (opts && typeof opts.backendId === 'string' && opts.backendId) ? opts.backendId : 'github'
   const forceProbe = !!(opts && opts.force === true)
+  // 兜底操作编号：优先沿用会话交来的 opId（如 session-opener.ts 已注入）；若上游未带或为空串，
+  // 才使用 opts.opId 或按本探针惰性生成一次，确保 preflight.gate / getCurrentUser / getRepoKey 能串成同一趟。
+  let fallbackOpId = (opts && typeof opts.opId === 'string' && opts.opId.trim()) ? opts.opId.trim() : ''
+  function ensureOpId(base: Record<string, unknown>): string {
+    const carried = typeof base.opId === 'string' ? base.opId.trim() : ''
+    if (carried) return carried
+    if (!fallbackOpId) fallbackOpId = newOpId()
+    return fallbackOpId
+  }
   let opened: Promise<OpenSessionReply> | null = null
   let preflight: Promise<ChainEnvProbeReply> | null = null
   let viewer: Promise<{ ok: boolean; login?: string }> | null = null
@@ -357,7 +367,7 @@ export function probeChainEnv(deps: ChainEnvProbeDeps, probeCwd: string, opts?: 
    */
   function opCtxOf(ctx: unknown, cwdStr: string): Record<string, unknown> {
     const base = (ctx && typeof ctx === 'object') ? (ctx as Record<string, unknown>) : {}
-    return Object.assign({}, base, { cwd: cwdStr })
+    return Object.assign({}, base, { cwd: cwdStr, opId: ensureOpId(base) })
   }
   /**
    * 本次求值用来核对仓库的 refId（owner/name 形状，与会话 getRepoKey 的返回同形）；解析不到就空着，

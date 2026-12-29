@@ -93,7 +93,8 @@ export function createMapTickets(deps?: any): any {
   // 为什么不写随机数：随机会让「同一个编号出现两次」变成需要验证的事；递增序号在同一进程里必然不重。
   // 为什么不带目录或电话名：编号只负责串起来，它是什么操作由同一批行里的 method 交代，重复记一份只会让编号变长。
   let opSeq = 0
-  function newOpId() { opSeq += 1; try { return Date.now().toString(36) + '-' + opSeq.toString(36) } catch (e) { return '' } }
+  // 时钟异常时退回 op-<序号>，确保任何情况下都不会产生空 opId 导致宿主行与房间行断链。
+  function newOpId() { opSeq += 1; try { return Date.now().toString(36) + '-' + opSeq.toString(36) } catch (e) { return 'op-' + opSeq.toString(36) } }
   // 电话体记一行日志（与仓库里其它电话同一条纪律：沿用既有事件，电话名写在 method，kind 是归一类别）。
   // #1052 续：这一行同时记下这一趟操作的编号（opId）与工作区短散列（cwdHash）。为什么要记 cwdHash：
   //   房间那一层的 gh.exec 早就记着它，宿主这一层从前不记，于是同一个工作区在两层里的键对不上；
@@ -161,7 +162,9 @@ export function createMapTickets(deps?: any): any {
     //   但那条出口下面还挂着别的电话，编号的含义就会随电话变；放在这条电话自己的入口最准。
     //   房间那一层拿不到宿主侧的任何标识，所以它只能靠上下文递进去：这一格随 ctx2 一起进房，
     //   房间发 gh.exec 时原样取出来记，两层因此能靠同一个键对上（宿主侧由 phoneLog 记同一个编号）。
-    const opId = newOpId()
+    // 上游若已带非空 opId 则沿用，否则在本电话入口现造一个；整趟宿主行与房间行共用同一编号。
+    const rawOpId = (args && typeof args.opId === 'string') ? args.opId.trim() : ''
+    const opId = rawOpId || newOpId()
     // 编号与目录都随返回值带回去给 phoneLog —— 它要记的是同一个编号，不能自己另生成一个。
     const logged = { opId: opId, cwd: '' }
     // #1003 空目录闸：不拿进程目录冒充去取子票，诚实失败等就绪。

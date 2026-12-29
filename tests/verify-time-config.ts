@@ -254,7 +254,7 @@ const PERMANENT: PermanentRow[] = [
   { file: 'src/web/inline/status-bar/index.tsx', snippet: "window.setTimeout(() => setFeedback((cur) => (cur === msg ? '' : cur)), 2600)", reason: 'MCP App 状态条 toast 提示自动收起展示时长（2600ms），属样式/展示类常量' },
   { file: 'src/web/shell/AppShell.tsx', snippet: "globalThis.setTimeout(() => {\n      setToast((cur) => (cur === message ? '' : cur))\n    }, 2600)", reason: '原生 Web Shell toast 提示自动收起展示时长（2600ms），属样式/展示类常量' },
   { file: 'src/web/shell/sidecar-host.ts', snippet: 'WORKSPACE_INIT_TIMEOUT_MS = 900', reason: 'Web Shell 初始化读取工作区列表的窄握手超时兜底（900ms）' },
-  { file: 'src/tracker/kernel/preflight.ts', snippet: 'DEFAULT_PREFLIGHT_COALESCE_TTL_MS = 10_000', reason: '同一工作区与后端并发预检（preflight）通过结果的进程内短防抖 TTL（10s），非业务可调旋钮' },
+  { file: 'src/tracker/kernel/preflight.ts', snippet: 'DEFAULT_PREFLIGHT_COALESCE_TTL_MS = 60_000', reason: '同一工作区与后端并发预检（preflight）通过结果的进程内短防抖 TTL（60s，覆盖连续写票 20–28s 耗时避免重复跑三关预检），非业务可调旋钮' },
 ]
 
 // ---------------------------------------------------------------------------

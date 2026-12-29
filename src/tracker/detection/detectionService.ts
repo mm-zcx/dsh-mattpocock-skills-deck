@@ -17,6 +17,7 @@ import { resolveSelection } from './selection-precedence.js'
 import { canonicalWorkspaceKey } from '../../host/workspaceKey.js'
 import { ERROR_KIND } from '../contract/vocabulary.js'
 import { fail, preflightCacheKey, runPreflightCoalesced } from '../kernel/preflight.js'
+import { newOpId } from '../../shared/op-id.js'
 // 判定链上游用的是契约里的形状，本文件跟着用同一份：跨层传的东西自己再抄一份，迟早会与契约对不上。
 import type { RepoHandle } from '../contract/contexts.js'
 import type { RepositoryRef } from '../contract/entities.js'
@@ -105,6 +106,8 @@ interface DetectOptions {
   signal?: unknown
   skipSkillProbes?: boolean
   skillScope?: string
+  /** 可选操作编号：调用方已有编号时透传进来，缺席时由 detect 生成，用来串联本趟 preflight.gate 与 read.degraded 日志。 */
+  opId?: string
 }
 /** 一次判定用的操作上下文（BackendContext & {cwd, signal} 的按需形状）。 */
 interface OpContextLike {
@@ -117,6 +120,7 @@ interface OpContextLike {
   logEvent?: (level: string, event: string, fields: Record<string, unknown>) => void
   isEnabled?: (level: string) => boolean
   caller?: string
+  opId?: string
 }
 
 // 工作区短指纹（只记散列、不记路径原文）。与 repoKeys.js / logStore.js 同一种取法，各文件自带一份是仓里既有写法。
@@ -127,7 +131,7 @@ function hash8(text: unknown) {
   return ('0000000' + h.toString(16)).slice(-8)
 }
 
-function buildOpContextBase(cwd: string, platform: PlatformLike | null, fs: FsLike | null, timers: TimersLike | null, exec: ExecLike | null | undefined, via: string, logCtx: LogCtxLike | null | undefined) {
+function buildOpContextBase(cwd: string, platform: PlatformLike | null, fs: FsLike | null, timers: TimersLike | null, exec: ExecLike | null | undefined, via: string, logCtx: LogCtxLike | null | undefined, opId?: string) {
   // 注意：本文件从前整份被门禁切碎求值，所以一直没写类型标注。裁决顺序抽到 selection-precedence.ts
   // 之后（#1169），那三条门禁改成不再切源码，这里照常写标注。
   const ctx: OpContextLike = {
@@ -142,6 +146,8 @@ function buildOpContextBase(cwd: string, platform: PlatformLike | null, fs: FsLi
     timers: timers || { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (id) => clearTimeout(id) },
     signal: undefined,
   }
+  // 透传操作编号：房间内的 preflight.gate 与 read.degraded 原样抄取该键，避免日志里大量 opId 为空导致无法串联单趟轨迹。
+  if (typeof opId === 'string' && opId) ctx.opId = opId
   // #1111 决策 9：探测这条路上也要留得下判档轨迹（每次失败判成哪一档、依据哪一档事实）。
   //   logCtx 是平台层递进来的日志出口（有 isEnabled 与 fire 两个方法，见 host/platformChannel.js）。
   //   没递就一个键都不加：判定照常做、只是留不下轨迹——与各房「有 ctx.logEvent 才记」的既有口径一致。
@@ -277,6 +283,8 @@ export function createDetectionService({ registry, getPlatform, getFs, getTimers
     const caller = (typeof opts.caller === 'string' && opts.caller) ? opts.caller : 'detection-service'
     // #1131：只有明确要素材的调用方（改色电话）能拿到判定出口的原话，见上面 outletByKey 的说明。
     const wantOutlet = opts.withOutlet === true
+    // 本次探测的操作编号：上游有传就复用，缺席时现造一个，同时喂给自动识别（matches）与惰性预检（preflight）。
+    const opId = (typeof opts.opId === 'string' && opts.opId.trim()) ? opts.opId.trim() : newOpId()
     const platform = getPlatform ? await getPlatform() : null
     const fs = getFs ? getFs() : (platform && platform.fs) || null
     const timers = getTimers ? getTimers() : null
@@ -360,7 +368,7 @@ export function createDetectionService({ registry, getPlatform, getFs, getTimers
       // 补全点之一：从这几行往下，opCtx 一定带 `caller`（调用方给了就用调用方的，
       // 没给就填 `detection-service`），形状见契约里的 `EnrichedOpContext`。下游只许读，不许再改。
       const autoHook = async function (h: HandleLike, c: { caller?: string } | null) {
-        const opCtx = buildOpContextBase(cwd, platform, fs, timers, execForThisRound, 'detect-select', logCtx)
+        const opCtx = buildOpContextBase(cwd, platform, fs, timers, execForThisRound, 'detect-select', logCtx, opId)
         if (opts.signal) opCtx.signal = opts.signal
         opCtx.caller = 'detection-service'
         return registry.select(h, Object.assign({}, opCtx, { caller: (c && c.caller) || 'detection-service' }))
@@ -398,7 +406,7 @@ export function createDetectionService({ registry, getPlatform, getFs, getTimers
       try {
         const tracker = registry.get(selection.backendId)
         if (tracker && typeof tracker.preflight === 'function') {
-          const opCtx2 = buildOpContextBase(cwd, platform, fs, timers, execForThisRound, 'detect-preflight', logCtx)
+          const opCtx2 = buildOpContextBase(cwd, platform, fs, timers, execForThisRound, 'detect-preflight', logCtx, opId)
           if (opts.signal) opCtx2.signal = opts.signal
           // preflight 可能经 ghClient 走 subprocess，需传 platform
           opCtx2.platform = platform
