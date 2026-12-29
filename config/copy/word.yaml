@@ -15,6 +15,7 @@ zh:
   skill.centerRing: 中心为推荐，环绕为相关（实心已装/空心未装），点击注入 /skill
   skill.centerTitle: 推荐 {skill}，注入 /{skill}
   skill.all: 全部技能
+  skills.matchCount: 匹配 {count} 个技能
   skill.generic: 通用建议
   skill.notes: 「{m}」Notes 指定
   skill.treat: 用 /{s} 处理
@@ -66,6 +67,9 @@ zh:
   logtoast.clearEmpty: 今日暂无日志可清
   logtoast.clearFailed: 清空失败：{err}
   logtoast.hostUnavailable: 宿主日志方法不可用，请稍后重试
+  logs.healthSummaryTitle: 今日日志状态
+  logs.healthClean: 暂无错误或告警
+  logs.healthWarnCount: 发现 {count} 条错误或告警
   toast.newSessionOpened: 已在新会话中打开并预填指令（同一工作区目录）
   toast.newSessionManual: 请手动新建会话并命名为「{title}」；指令已预填当前输入框
   toast.newSessionPresetBlocked: 新建会话预设异常，已阻止进入异常预设会话；指令已预填当前输入框，请重试或手动新建 PTC 会话
@@ -222,6 +226,7 @@ en:
   skill.centerRing: Center is recommended, ring is related (filled=installed, hollow=not), click to inject /skill
   skill.centerTitle: Recommended {skill}, click to inject /{skill}
   skill.all: All skills
+  skills.matchCount: "{count} matching skills"
   skill.generic: General suggestion
   skill.notes: Specified by "{m}" Notes
   skill.treat: Handle with /{s}
@@ -273,6 +278,9 @@ en:
   logtoast.clearEmpty: No log for today to clear
   logtoast.clearFailed: "Clear failed: {err}"
   logtoast.hostUnavailable: Host log call unavailable, please retry later
+  logs.healthSummaryTitle: Today's log status
+  logs.healthClean: No errors or warnings
+  logs.healthWarnCount: "{count} error(s) or warning(s)"
   toast.newSessionOpened: Opened in a new session with the prompt prefilled (same workspace folder)
   toast.newSessionManual: Please create a new session manually and name it "{title}"; the prompt is prefilled in the current input
   toast.newSessionPresetBlocked: New session preset abnormal — blocked from entering an unexpected preset session; the prompt is prefilled in the current input, please retry or manually create a PTC session

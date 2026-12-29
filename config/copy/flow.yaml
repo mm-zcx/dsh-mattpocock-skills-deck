@@ -74,11 +74,14 @@ zh:
   detail.reopenBtn: 重开
   detail.addLabelPlaceholder: 添加标签…
   detail.addLabelBtn: 标签
+  detail.labelRemoveAria: 移除标签 {name}
   detail.commentsTitle: 评论 ({n})
   board.newTicket: 新建
   board.searchPlaceholder: 按编号、标题或标签搜索…
   board.searchAria: 搜索工单
   board.stateOpen: 开放
+  board.shortcutHint: 按 Escape 关闭详情或清空搜索框
+  board.activeFilterSummary: 当前显示 {shown}/{total}
   map.feedDetailsSummary: 同步详情
   detail.viewOnTrackerHint: 点此打开原票查看
   detail.authFailCta: 去原平台处理后重试
@@ -122,6 +125,7 @@ zh:
   map.grpClosed: 已关闭 {n}
   map.layer: 层 {n}
   map.progressCap: 地图进度
+  map.stageProgressAria: 探索地图阶段进度
   map.curLayer: 当前：层 {n}
   map.layersPassed: "{n}/{t} 层已通过"
   map.notesCap: 正文详情
@@ -369,11 +373,14 @@ en:
   detail.reopenBtn: Reopen
   detail.addLabelPlaceholder: Add label…
   detail.addLabelBtn: Label
+  detail.labelRemoveAria: Remove label {name}
   detail.commentsTitle: Comments ({n})
   board.newTicket: New
   board.searchPlaceholder: Search #key, title, or label…
   board.searchAria: Search tickets
   board.stateOpen: Open
+  board.shortcutHint: Press Escape to close details or clear search
+  board.activeFilterSummary: Showing {shown}/{total}
   map.feedDetailsSummary: Sync details
   detail.viewOnTrackerHint: Click to open the issue
   detail.authFailCta: Resolve on the platform, then retry
@@ -417,6 +424,7 @@ en:
   map.grpClosed: Closed {n}
   map.layer: Layer {n}
   map.progressCap: Map progress
+  map.stageProgressAria: Exploration map stage progress
   map.curLayer: "Current: layer {n}"
   map.layersPassed: "{n}/{t} layers passed"
   map.notesCap: Notes
